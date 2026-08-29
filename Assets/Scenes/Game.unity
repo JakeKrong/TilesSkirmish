@@ -4184,7 +4184,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 40
+    m_MaxSize: 42
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -5754,16 +5754,6 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 0d90a93463cad8f45a5c3639c3730846, type: 3}
   - {fileID: 21300000, guid: 9defe90a3c587b84994a5d3398f975d2, type: 3}
   - {fileID: 21300000, guid: b45b25807d4dd2d43929390cf4935229, type: 3}
-  classIcons:
-  - {fileID: 21300000, guid: d0c37209f3f212f459fb114823ee56f8, type: 3}
-  - {fileID: 21300000, guid: 2f9250124a19b74479dc27a7fb61dd0a, type: 3}
-  - {fileID: 21300000, guid: 06be147317e595e4b8787bb7fcc07e61, type: 3}
-  - {fileID: 21300000, guid: 0c3e033f394e2d44ab75f7a57fa5a11c, type: 3}
-  skillIcons:
-  - {fileID: 21300000, guid: a9b782d9849f58149a31b3fa25266b84, type: 3}
-  - {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
-  - {fileID: 21300000, guid: d283aa41dff39c94dbc77b7974bc4fcc, type: 3}
-  - {fileID: 21300000, guid: 11a43a781d623f9459fcb18572627110, type: 3}
   selfSkillIcon: {fileID: 1853539967}
   skillButtonIcon: {fileID: 530371492}
 --- !u!4 &1481252673
@@ -7206,19 +7196,6 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 0d90a93463cad8f45a5c3639c3730846, type: 3}
   - {fileID: 21300000, guid: 9defe90a3c587b84994a5d3398f975d2, type: 3}
   - {fileID: 21300000, guid: b45b25807d4dd2d43929390cf4935229, type: 3}
-  classSprites:
-  - {fileID: 21300000, guid: d0c37209f3f212f459fb114823ee56f8, type: 3}
-  - {fileID: 21300000, guid: a5ddf68f4826bd04cba9827d0de3628a, type: 3}
-  - {fileID: 21300000, guid: e13886afd3293dd4ba8cfed2fa1a058f, type: 3}
-  - {fileID: 21300000, guid: 2f9250124a19b74479dc27a7fb61dd0a, type: 3}
-  - {fileID: 21300000, guid: 5bf2a5f6835802747899016c2011fc2d, type: 3}
-  - {fileID: 21300000, guid: 8844d0387582afd40bc31c455d683a35, type: 3}
-  - {fileID: 21300000, guid: 06be147317e595e4b8787bb7fcc07e61, type: 3}
-  - {fileID: 21300000, guid: 6afa5f8e27407d845ba39ab3f8d59b30, type: 3}
-  - {fileID: 21300000, guid: 7e0aecde0c2669b48bb06211ac3ebdbe, type: 3}
-  - {fileID: 21300000, guid: 0c3e033f394e2d44ab75f7a57fa5a11c, type: 3}
-  - {fileID: 21300000, guid: ac707ab1be3a59940a9ad36de8812a2a, type: 3}
-  - {fileID: 21300000, guid: 61c7da74e12298a479613da740061c56, type: 3}
   highlightSprite: {fileID: 21300000, guid: 13c7dfbf8a3b21046951dc7bd8ab0d99, type: 3}
   markerSprite: {fileID: 21300000, guid: 924fb52ffe5a59b43acf0415e9f9f570, type: 3}
   hitSprite: {fileID: 21300000, guid: 12011b50d28cf684eb08187c7de38516, type: 3}

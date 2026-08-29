@@ -24,6 +24,12 @@ namespace TileRhythm
 
         public Button[] classButtons;
         public Text[] classLabels;
+
+        /// <summary>
+        /// The portrait slot inside each class button. Which Image is a scene concern, so it stays
+        /// wired here; which sprite goes in it comes from the class asset, like the label does.
+        /// </summary>
+        public Image[] classIcons;
         public Button joinButton;
         public Text statusText;
 
@@ -36,8 +42,6 @@ namespace TileRhythm
         /// <summary>Four values sitting beside the HP / damage / range / sight icons.</summary>
         public Text[] statValues;
 
-        /// <summary>Hand-authored skill art, indexed by UnitClass.</summary>
-        public Sprite[] skillIcons;
         public Image skillArtImage;
         public Text skillNameText;
         public Text skillDetailText;
@@ -60,6 +64,12 @@ namespace TileRhythm
                 int index = i;
                 classButtons[i].onClick.AddListener(delegate { Select(index); });
                 if (i < classLabels.Length) classLabels[i].text = ClassLibrary.All[i].Name;
+
+                if (classIcons != null && i < classIcons.Length && classIcons[i] != null)
+                {
+                    classIcons[i].sprite = ClassLibrary.All[i].Icon;
+                    classIcons[i].enabled = ClassLibrary.All[i].Icon != null;
+                }
             }
             joinButton.onClick.AddListener(JoinHall);
 
@@ -87,7 +97,6 @@ namespace TileRhythm
             if (skillDetailText == null) missing.Add("skillDetailText");
             if (skillArtImage == null) missing.Add("skillArtImage");
             if (statValues == null || statValues.Length < 4) missing.Add("statValues");
-            if (skillIcons == null || skillIcons.Length < ClassLibrary.Count) missing.Add("skillIcons");
             if (missing.Count == 0) return;
 
             Debug.LogError("LobbyUI is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -152,10 +161,10 @@ namespace TileRhythm
                 statValues[3].text = def.Vision.ToString();
             }
 
-            if (skillArtImage != null && skillIcons != null && selected < skillIcons.Length)
+            if (skillArtImage != null)
             {
-                skillArtImage.sprite = skillIcons[selected];
-                skillArtImage.enabled = skillIcons[selected] != null;
+                skillArtImage.sprite = def.SkillIcon;
+                skillArtImage.enabled = def.SkillIcon != null;
             }
             if (skillNameText != null)
                 skillNameText.text = def.SkillName + "   -   cooldown " + def.SkillCooldown;

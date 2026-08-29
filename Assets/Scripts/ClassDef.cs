@@ -35,7 +35,29 @@ namespace TileRhythm
         public int SkillDamage;
         public int SkillCooldown;
 
+        [Header("Art")]
+        [Tooltip("Portrait shown in the lobby picker, the HUD and the tile inspector.")]
+        public Sprite Icon;
+
+        [Tooltip("Hand-authored skill art from Assets/Art/Skills.")]
+        public Sprite SkillIcon;
+
+        [Tooltip("Board sprite per pose. Attack and Guard fall back to Idle when left empty.")]
+        public Sprite IdlePose;
+        public Sprite AttackPose;
+        public Sprite GuardPose;
+
         [Tooltip("Authored but currently unread - unit rings colour by actor number, not by class.")]
         public Color Tint = Color.white;
+
+        /// <summary>The board sprite for a pose, falling back to Idle so a gap never renders nothing.</summary>
+        public Sprite SpriteFor(UnitPose pose)
+        {
+            Sprite chosen = pose == UnitPose.Attack ? AttackPose
+                          : pose == UnitPose.Guard ? GuardPose
+                          : IdlePose;
+
+            return chosen != null ? chosen : IdlePose;
+        }
     }
 }

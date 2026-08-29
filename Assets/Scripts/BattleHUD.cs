@@ -62,8 +62,6 @@ namespace TileRhythm
 
         [Header("Icons")]
         public Sprite[] terrainIcons;   // indexed by TerrainType
-        public Sprite[] classIcons;     // indexed by UnitClass
-        public Sprite[] skillIcons;     // indexed by UnitClass - hand-authored skill art
 
         [Header("Skill art")]
         public Image selfSkillIcon;
@@ -102,7 +100,6 @@ namespace TileRhythm
             if (inspectUnitIcon == null) missing.Add("inspectUnitIcon");
             if (leaveHallButton == null) missing.Add("leaveHallButton");
             if (forfeitButton == null) missing.Add("forfeitButton");
-            if (skillIcons == null || skillIcons.Length < ClassLibrary.Count) missing.Add("skillIcons");
             if (terrainIcons == null || terrainIcons.Length == 0) missing.Add("terrainIcons");
             if (missing.Count == 0) return;
 
@@ -346,9 +343,8 @@ namespace TileRhythm
             ClassDef def = ClassLibrary.Get(unit.Class);
             bool isYou = unit.ActorNumber == PhotonNetwork.LocalPlayer.ActorNumber;
 
-            inspectUnitIcon.enabled = classIcons != null && classIcons.Length > 0;
-            if (inspectUnitIcon.enabled)
-                inspectUnitIcon.sprite = IconForClass(unit.Class);
+            inspectUnitIcon.sprite = def.Icon;
+            inspectUnitIcon.enabled = def.Icon != null;
 
             builder.Length = 0;
             builder.AppendLine(isYou ? unit.Nick + "  (you)" : unit.Nick);
@@ -360,9 +356,7 @@ namespace TileRhythm
         /// <summary>Skill art is per class, so it is assigned at runtime rather than baked into the scene.</summary>
         void ShowSkillArt(UnitClass unitClass, bool ready)
         {
-            if (skillIcons == null || skillIcons.Length == 0) return;
-
-            Sprite art = skillIcons[Mathf.Clamp((int)unitClass, 0, skillIcons.Length - 1)];
+            Sprite art = ClassLibrary.Get(unitClass).SkillIcon;
             // Dimmed while on cooldown, so the button reads as unavailable at a glance.
             Color tint = ready ? Color.white : new Color(0.45f, 0.45f, 0.50f, 0.8f);
 
@@ -386,10 +380,9 @@ namespace TileRhythm
             if (skillButtonIcon != null) skillButtonIcon.enabled = false;
         }
 
-        Sprite IconForClass(UnitClass unitClass)
+        static Sprite IconForClass(UnitClass unitClass)
         {
-            if (classIcons == null || classIcons.Length == 0) return null;
-            return classIcons[Mathf.Clamp((int)unitClass, 0, classIcons.Length - 1)];
+            return ClassLibrary.Get(unitClass).Icon;
         }
 
         void SetOrderButtons(bool interactable)

@@ -7,7 +7,6 @@ namespace TileRhythm
     public class BattleView : MonoBehaviour
     {
         public Sprite[] terrainSprites;   // indexed by TerrainType
-        public Sprite[] classSprites;     // flat: class * ClassLibrary.PoseCount + pose
         public Sprite highlightSprite;
         public Sprite markerSprite;
         public Sprite hitSprite;
@@ -497,15 +496,9 @@ namespace TileRhythm
             return target;
         }
 
-        Sprite SpriteForUnit(UnitClass unitClass, UnitPose pose)
+        static Sprite SpriteForUnit(UnitClass unitClass, UnitPose pose)
         {
-            if (classSprites == null || classSprites.Length == 0) return null;
-
-            int index = ClassLibrary.SpriteIndex(unitClass, pose);
-            if (index >= classSprites.Length || classSprites[index] == null)
-                index = ClassLibrary.SpriteIndex(unitClass, UnitPose.Idle);
-
-            return classSprites[Mathf.Clamp(index, 0, classSprites.Length - 1)];
+            return ClassLibrary.Get(unitClass).SpriteFor(pose);
         }
 
         /// <summary>Stable per-player colour so you can tell two Knights apart.</summary>

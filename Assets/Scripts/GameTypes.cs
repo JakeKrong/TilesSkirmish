@@ -10,7 +10,7 @@ namespace TileRhythm
 
     public enum MatchPhase : byte { Waiting = 0, Planning = 1, Resolving = 2, Finished = 3 }
 
-    /// <summary>Which artwork a unit shows. Sprites are stored flat: class * PoseCount + pose.</summary>
+    /// <summary>Which artwork a unit shows. The sprite itself lives on the class asset.</summary>
     public enum UnitPose : byte { Idle = 0, Attack = 1, Guard = 2 }
 
     public enum SkillKind : byte { SelfGuard = 0, AreaBlast = 1, Teleport = 2 }

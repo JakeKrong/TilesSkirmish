@@ -1884,7 +1884,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 40
+    m_MaxSize: 52
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -3076,6 +3076,11 @@ MonoBehaviour:
   - {fileID: 1205964297}
   - {fileID: 79672532}
   - {fileID: 555536686}
+  classIcons:
+  - {fileID: 1773990637}
+  - {fileID: 769829388}
+  - {fileID: 1292168631}
+  - {fileID: 178809690}
   joinButton: {fileID: 414663976}
   statusText: {fileID: 1108304568}
   quitButton: {fileID: 1419153750}
@@ -3085,11 +3090,6 @@ MonoBehaviour:
   - {fileID: 335468912}
   - {fileID: 640094647}
   - {fileID: 554993232}
-  skillIcons:
-  - {fileID: 21300000, guid: a9b782d9849f58149a31b3fa25266b84, type: 3}
-  - {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
-  - {fileID: 21300000, guid: d283aa41dff39c94dbc77b7974bc4fcc, type: 3}
-  - {fileID: 21300000, guid: 11a43a781d623f9459fcb18572627110, type: 3}
   skillArtImage: {fileID: 1956457136}
   skillNameText: {fileID: 1767944857}
   skillDetailText: {fileID: 1232858756}

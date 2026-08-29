@@ -49,73 +49,84 @@ namespace TileRhythm
         public bool Guarding;
     }
 
-    public struct ClassDef
-    {
-        public string Name;
-        public string Blurb;
-        public int MaxHp;
-        public int MoveRange;
-        public int AttackRange;
-        public int AttackDamage;
-        public int Vision;
-        public SkillKind Skill;
-        public string SkillName;
-        public string SkillText;
-        public int SkillRange;
-        public int SkillRadius;
-        public int SkillDamage;
-        public int SkillCooldown;
-        public Color Tint;
-    }
-
+    /// <summary>
+    /// Reads the per-class assets in Assets/Resources/Classes and indexes them by
+    /// <see cref="ClassDef.Id"/>. The lookup is keyed on that field rather than on load order,
+    /// which Resources.LoadAll does not guarantee.
+    /// </summary>
     public static class ClassLibrary
     {
-        public static readonly ClassDef[] All =
-        {
-            new ClassDef
-            {
-                Name = "Knight", Blurb = "Heavy plate. Holds ground.",
-                MaxHp = 34, MoveRange = 1, AttackRange = 1, AttackDamage = 11, Vision = 4,
-                Skill = SkillKind.SelfGuard, SkillName = "Shield Wall",
-                SkillText = "Halve all damage taken this tick.",
-                SkillRange = 0, SkillRadius = 0, SkillDamage = 0, SkillCooldown = 3,
-                Tint = new Color(0.72f, 0.75f, 0.82f),
-            },
-            new ClassDef
-            {
-                Name = "Archer", Blurb = "Long sight, longer reach.",
-                MaxHp = 22, MoveRange = 1, AttackRange = 4, AttackDamage = 8, Vision = 7,
-                Skill = SkillKind.AreaBlast, SkillName = "Volley",
-                SkillText = "Arrow storm over a 3x3 area at range 5.",
-                SkillRange = 5, SkillRadius = 1, SkillDamage = 6, SkillCooldown = 3,
-                Tint = new Color(0.45f, 0.72f, 0.40f),
-            },
-            new ClassDef
-            {
-                Name = "Mage", Blurb = "Frail, but cover will not save you.",
-                MaxHp = 20, MoveRange = 1, AttackRange = 2, AttackDamage = 7, Vision = 5,
-                Skill = SkillKind.AreaBlast, SkillName = "Fireball",
-                SkillText = "3x3 blast at range 4. Ignores cover.",
-                SkillRange = 4, SkillRadius = 1, SkillDamage = 11, SkillCooldown = 4,
-                Tint = new Color(0.72f, 0.45f, 0.82f),
-            },
-            new ClassDef
-            {
-                Name = "Rogue", Blurb = "Fast. Hits hardest, dies fastest.",
-                MaxHp = 24, MoveRange = 2, AttackRange = 1, AttackDamage = 13, Vision = 5,
-                Skill = SkillKind.Teleport, SkillName = "Shadowstep",
-                SkillText = "Blink up to 4 tiles, through anything.",
-                SkillRange = 4, SkillRadius = 0, SkillDamage = 0, SkillCooldown = 3,
-                Tint = new Color(0.85f, 0.55f, 0.35f),
-            },
-        };
-
         public const int Count = 4;
         public const int PoseCount = 3;
 
+        const string ResourceFolder = "Classes";
+
+        static ClassDef[] cache;
+        static ClassDef fallback;
+
+        public static ClassDef[] All
+        {
+            get
+            {
+                if (cache == null) Load();
+                return cache;
+            }
+        }
+
+        static void Load()
+        {
+            cache = new ClassDef[Count];
+
+            ClassDef[] found = Resources.LoadAll<ClassDef>(ResourceFolder);
+            for (int i = 0; i < found.Length; i++)
+            {
+                int slot = (int)found[i].Id;
+                if (slot < 0 || slot >= Count) continue;
+
+                if (cache[slot] != null)
+                    Debug.LogError("Two class assets both claim " + found[i].Id + ": '"
+                                   + cache[slot].name + "' and '" + found[i].name
+                                   + "'.  One of them needs a different Id.");
+
+                cache[slot] = found[i];
+            }
+
+            for (int i = 0; i < Count; i++)
+            {
+                if (cache[i] != null) continue;
+
+                Debug.LogError("No class asset supplies " + (UnitClass)i + ".  Expected one in "
+                               + "Assets/Resources/" + ResourceFolder + " with its Id set to that class. "
+                               + "Falling back to placeholder stats so the match still runs.");
+                cache[i] = Fallback();
+            }
+        }
+
+        /// <summary>
+        /// Deliberately useless numbers. A missing asset should be obvious on screen rather than
+        /// quietly desyncing two clients that disagree about how hard a Knight hits.
+        /// </summary>
+        static ClassDef Fallback()
+        {
+            if (fallback != null) return fallback;
+
+            fallback = ScriptableObject.CreateInstance<ClassDef>();
+            fallback.Name = "MISSING";
+            fallback.Blurb = "This class has no asset.";
+            fallback.MaxHp = 1;
+            fallback.MoveRange = 1;
+            fallback.AttackRange = 1;
+            fallback.AttackDamage = 0;
+            fallback.Vision = 1;
+            fallback.SkillName = "None";
+            fallback.SkillText = string.Empty;
+            fallback.SkillCooldown = 99;
+            return fallback;
+        }
+
         public static ClassDef Get(UnitClass unitClass)
         {
-            return All[Mathf.Clamp((int)unitClass, 0, All.Length - 1)];
+            return All[Mathf.Clamp((int)unitClass, 0, Count - 1)];
         }
 
         public static int SpriteIndex(UnitClass unitClass, UnitPose pose)

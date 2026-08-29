@@ -50,6 +50,13 @@ cannot walk into a tile whose occupant is holding position.
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
 | Rogue | 24 | 2 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3) |
 
+These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
+that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
+while the game is running — rather than editing C#. The table above is a snapshot; the assets win.
+
+Every client reads these from its own build, so two players only agree on the numbers if they are
+running the same build. Treat a balance change as a version bump.
+
 ## Terrain
 
 | Tile | Behaviour |

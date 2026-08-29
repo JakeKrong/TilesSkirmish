@@ -1,0 +1,520 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace TileRhythm
+{
+    /// <summary>Draws the board, the fog, the zone and everyone standing on it.</summary>
+    public class BattleView : MonoBehaviour
+    {
+        public Sprite[] terrainSprites;   // indexed by TerrainType
+        public Sprite[] classSprites;     // flat: class * ClassLibrary.PoseCount + pose
+        public Sprite highlightSprite;
+        public Sprite markerSprite;
+        public Sprite hitSprite;
+        public float tileSize = 1f;
+
+        [Header("Effects")]
+        public Sprite slashSprite;
+        public Sprite arrowSprite;
+        public Sprite burstSprite;
+        public Sprite puffSprite;
+        public Sprite wardSprite;
+
+        [Header("Fog and zone")]
+        public Color fogUnseen = new Color(0.05f, 0.06f, 0.09f);
+        public Color exploredTint = new Color(0.42f, 0.44f, 0.50f);
+        public Color outsideZoneTint = new Color(0.85f, 0.35f, 0.38f);
+
+        [Tooltip("How far ground the mist has taken is pulled towards the tint. 0 leaves the tile alone, " +
+                 "1 replaces it outright.")]
+        [Range(0f, 1f)] public float outsideZoneStrength = 0.85f;
+
+        [Tooltip("How far dead ground is burned down on top of the tint. Lower is darker.")]
+        public Vector2 outsideZoneBurn = new Vector2(0.42f, 0.62f);
+
+        [Tooltip("Outline on the innermost ring of safe tiles - the wall you must not step past.")]
+        public Color zoneWallColor = new Color(1f, 0.55f, 0.46f, 0.95f);
+
+        [Tooltip("Outline on safe ground the next shrink will swallow. Only shown on the turn it matters.")]
+        public Color zoneDoomedColor = new Color(1f, 0.78f, 0.26f, 0.85f);
+
+        [Header("Targeting")]
+        public Color moveHighlight = new Color(0.42f, 0.82f, 0.95f, 0.50f);
+        public Color attackHighlight = new Color(0.95f, 0.42f, 0.38f, 0.50f);
+        public Color skillHighlight = new Color(0.78f, 0.52f, 0.95f, 0.50f);
+        public Color confirmedHighlight = new Color(1f, 0.88f, 0.40f, 0.85f);
+        public Color cursorColor = new Color(1f, 1f, 1f, 0.95f);
+        public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
+
+        [Header("Playback")]
+        public float lungeDistance = 0.42f;
+        public float hitFlashStart = 0.42f;
+
+        int width, height;
+        SpriteRenderer[] tiles;
+        readonly List<SpriteRenderer> overlays = new List<SpriteRenderer>();
+        readonly List<SpriteRenderer> units = new List<SpriteRenderer>();
+        readonly List<SpriteRenderer> rings = new List<SpriteRenderer>();
+        Transform overlayRoot, unitRoot;
+
+        public void BuildMap(BattleMap map)
+        {
+            width = map.Width;
+            height = map.Height;
+
+            if (tiles != null)
+                for (int i = 0; i < tiles.Length; i++)
+                    if (tiles[i] != null) Destroy(tiles[i].gameObject);
+
+            var tileRoot = EnsureChild("Tiles");
+            tiles = new SpriteRenderer[map.CellCount];
+
+            for (int cell = 0; cell < map.CellCount; cell++)
+            {
+                var go = new GameObject("Tile " + cell);
+                go.transform.SetParent(tileRoot, false);
+                go.transform.position = CellToWorld(cell);
+                go.transform.localScale = Vector3.one * tileSize;
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = SpriteFor(map.At(cell));
+                sr.sortingOrder = 0;
+                tiles[cell] = sr;
+            }
+
+            overlayRoot = EnsureChild("Overlays");
+            unitRoot = EnsureChild("Units");
+        }
+
+        Transform EnsureChild(string name)
+        {
+            Transform existing = transform.Find(name);
+            if (existing != null) return existing;
+
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            return go.transform;
+        }
+
+        Sprite SpriteFor(TerrainType type)
+        {
+            if (terrainSprites == null || terrainSprites.Length == 0) return null;
+            return terrainSprites[Mathf.Clamp((int)type, 0, terrainSprites.Length - 1)];
+        }
+
+        public Vector3 CellToWorld(int cell)
+        {
+            int x = cell % width, y = cell / width;
+            return transform.TransformPoint(new Vector3(
+                (x - (width - 1) * 0.5f) * tileSize,
+                (y - (height - 1) * 0.5f) * tileSize, 0f));
+        }
+
+        public bool WorldToCell(Vector3 world, out int cell)
+        {
+            cell = -1;
+            if (width <= 0) return false;
+
+            Vector3 local = transform.InverseTransformPoint(world);
+            int x = Mathf.FloorToInt(local.x / tileSize + width * 0.5f);
+            int y = Mathf.FloorToInt(local.y / tileSize + height * 0.5f);
+            if (x < 0 || y < 0 || x >= width || y >= height) return false;
+
+            cell = y * width + x;
+            return true;
+        }
+
+        public void Render(MatchController match, FogOfWar fog)
+        {
+            if (tiles == null || match.Map == null) return;
+
+            RenderTiles(match, fog);
+            RenderOverlays(match, fog);
+            RenderUnits(match, fog);
+        }
+
+        void RenderTiles(MatchController match, FogOfWar fog)
+        {
+            // One breath shared by every dead tile, so the mist reads as a single moving field
+            // rather than a per-tile shimmer.
+            float breathe = 0.5f + 0.5f * Mathf.Sin(Time.time * 2.1f);
+            float burn = Mathf.Lerp(outsideZoneBurn.x, outsideZoneBurn.y, breathe);
+
+            for (int cell = 0; cell < tiles.Length; cell++)
+            {
+                SpriteRenderer sr = tiles[cell];
+
+                if (!fog.IsExplored(cell))
+                {
+                    sr.color = fogUnseen;
+                    continue;
+                }
+
+                Color color = Color.white;
+                if (!fog.IsVisible(cell)) color = exploredTint;
+
+                if (!match.IsInZone(cell))
+                {
+                    // Ground the mist has taken is not a tint any more. It is stained hard and then
+                    // burned down, because standing there costs health every single turn and the
+                    // board should never leave that in doubt.
+                    color = Color.Lerp(color, outsideZoneTint, outsideZoneStrength);
+                    color = new Color(color.r * burn, color.g * burn, color.b * burn, color.a);
+                }
+
+                sr.color = color;
+            }
+        }
+
+        void RenderOverlays(MatchController match, FogOfWar fog)
+        {
+            int used = 0;
+
+            RenderZone(match, fog, ref used);
+
+            Color tint = HighlightColorFor(match.PendingType);
+            for (int i = 0; i < match.HighlightCells.Count; i++)
+                Paint(overlayRoot, highlightSprite, ref used, match.HighlightCells[i], tint, 2, 1f);
+
+            // A faint outline under the mouse, so hovering to inspect gives feedback even when
+            // no order is being aimed.
+            if (match.HoverCell >= 0 && match.HoverCell != match.CursorCell)
+                Paint(overlayRoot, highlightSprite, ref used, match.HoverCell, hoverColor, 1, 1f);
+
+            // The keyboard aiming cursor, pulsing so it reads apart from the range highlight.
+            if (match.CursorCell >= 0 && match.Phase == MatchPhase.Planning)
+            {
+                float pulse = 1.02f + 0.07f * Mathf.Sin(Time.time * 6f);
+                Paint(overlayRoot, highlightSprite, ref used, match.CursorCell, cursorColor, 4, pulse);
+            }
+
+            // The tile you actually committed to, so you can see your order while the clock runs.
+            if (match.OrderLocked && match.Phase == MatchPhase.Planning && match.PendingType != OrderType.Wait)
+                Paint(overlayRoot, highlightSprite, ref used, match.PendingTarget, confirmedHighlight, 3, 1f);
+
+            if (match.Phase == MatchPhase.Resolving && match.ResolveT >= hitFlashStart)
+            {
+                float t = Mathf.InverseLerp(hitFlashStart, 1f, match.ResolveT);
+                float scale = 0.75f + 0.55f * Mathf.Sin(t * Mathf.PI);
+                var flash = new Color(1f, 0.78f, 0.32f, 1f - t * 0.7f);
+
+                for (int i = 0; i < match.HitCells.Count; i++)
+                {
+                    int cell = match.HitCells[i];
+                    if (!fog.IsVisible(cell)) continue;
+                    Paint(overlayRoot, hitSprite, ref used, cell, flash, 6, scale);
+                }
+            }
+
+            RenderEffects(match, fog, ref used);
+
+            for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
+        }
+
+        /// <summary>
+        /// The wall of the closing ring, plus - only on the turn the mist is about to move - the band
+        /// of safe ground it is about to take. Both are drawn under the targeting highlights so aiming
+        /// still reads clearly on top of them.
+        /// </summary>
+        void RenderZone(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (match.Map == null || highlightSprite == null) return;
+
+            bool closing = match.ZoneShrinksNextResolve;
+            int doomedRadius = match.ZoneRadius - 1;
+
+            // Faster than the mist's own breath: this band has one turn left, and it should feel it.
+            Color doomed = zoneDoomedColor;
+            doomed.a *= 0.55f + 0.45f * Mathf.Sin(Time.time * 5.5f);
+
+            for (int cell = 0; cell < tiles.Length; cell++)
+            {
+                // Dead ground is already unmistakable from the tile burn, and unexplored ground is
+                // not ours to annotate.
+                if (!fog.IsExplored(cell) || !match.IsInZone(cell)) continue;
+
+                if (closing && !match.IsWithinZone(cell, doomedRadius))
+                    Paint(overlayRoot, highlightSprite, ref used, cell, doomed, 1, 1f);
+                else if (IsZoneWall(match, cell))
+                    Paint(overlayRoot, highlightSprite, ref used, cell, zoneWallColor, 1, 1f);
+            }
+        }
+
+        /// <summary>
+        /// A safe tile with dead ground orthogonally beside it. Only on-map neighbours count, or the
+        /// whole border of the board would light up once the mist has passed it.
+        /// </summary>
+        bool IsZoneWall(MatchController match, int cell)
+        {
+            int x = cell % width, y = cell / width;
+
+            if (x > 0 && !match.IsInZone(cell - 1)) return true;
+            if (x < width - 1 && !match.IsInZone(cell + 1)) return true;
+            if (y > 0 && !match.IsInZone(cell - width)) return true;
+            if (y < height - 1 && !match.IsInZone(cell + width)) return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// Single-frame effect sprites keyed off the playback clock: a projectile crosses before
+        /// the blow lands, a slash sweeps on impact, a blast ring expands after it.
+        /// </summary>
+        void RenderEffects(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (match.Phase != MatchPhase.Resolving) return;
+            if (match.TickActions == null || match.PrevCells == null || match.TickTargets == null) return;
+
+            float t = match.ResolveT;
+
+            for (int i = 0; i < match.Units.Count; i++)
+            {
+                if (i >= match.TickActions.Length || i >= match.PrevCells.Length
+                    || i >= match.TickTargets.Length) continue;
+
+                var action = (OrderType)match.TickActions[i];
+                if (action == OrderType.Wait || action == OrderType.Move) continue;
+
+                int from = match.PrevCells[i];
+                int target = match.TickTargets[i];
+                if (!fog.IsVisible(from) && !fog.IsVisible(target)) continue;
+
+                ClassDef def = ClassLibrary.Get(match.Units[i].Class);
+                Vector3 origin = CellToWorld(from);
+                Vector3 destination = CellToWorld(target);
+
+                if (action == OrderType.Attack)
+                {
+                    if (def.AttackRange <= 1) DrawSlash(ref used, origin, destination, t);
+                    else DrawProjectile(ref used, origin, destination, t, arrowSprite, Color.white);
+                    continue;
+                }
+
+                if (def.Skill == SkillKind.SelfGuard)
+                {
+                    DrawWard(ref used, CellToWorld(match.Units[i].Cell), t);
+                }
+                else if (def.Skill == SkillKind.AreaBlast)
+                {
+                    // A fireball travels as a glowing mote; a volley travels as an arrow.
+                    bool fiery = match.Units[i].Class == UnitClass.Mage;
+                    Color ember = fiery ? new Color(1f, 0.62f, 0.30f) : Color.white;
+
+                    DrawProjectile(ref used, origin, destination, t,
+                        fiery ? puffSprite : arrowSprite, ember);
+                    DrawBurst(ref used, destination, def.SkillRadius, t, ember);
+                }
+                else
+                {
+                    DrawBlink(ref used, origin, CellToWorld(match.Units[i].Cell), t);
+                }
+            }
+        }
+
+        void DrawSlash(ref int used, Vector3 from, Vector3 to, float t)
+        {
+            if (t < 0.32f || t > 0.72f) return;
+
+            float k = Mathf.InverseLerp(0.32f, 0.72f, t);
+            Vector3 direction = to - from;
+            float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+
+            PaintAt(overlayRoot, slashSprite, ref used, Vector3.Lerp(from, to, 0.6f),
+                new Color(1f, 1f, 1f, 1f - k), 7, tileSize * (0.75f + k * 0.45f), angle - 32f + k * 64f);
+        }
+
+        void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite, Color color)
+        {
+            if (t < 0.10f || t > 0.46f) return;
+
+            float k = Mathf.InverseLerp(0.10f, 0.46f, t);
+            Vector3 direction = to - from;
+            if (direction.sqrMagnitude < 0.0001f) return;
+
+            float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+            PaintAt(overlayRoot, sprite, ref used, Vector3.Lerp(from, to, k), color, 7, tileSize * 0.62f, angle);
+        }
+
+        void DrawBurst(ref int used, Vector3 at, int radius, float t, Color color)
+        {
+            if (t < 0.38f) return;
+
+            float k = Mathf.InverseLerp(0.38f, 1f, t);
+            float span = tileSize * (radius * 2f + 1f) * (0.35f + k * 0.8f);
+            PaintAt(overlayRoot, burstSprite, ref used, at,
+                new Color(color.r, color.g, color.b, 1f - k), 7, span, 0f);
+        }
+
+        void DrawWard(ref int used, Vector3 at, float t)
+        {
+            float pulse = 1f + 0.10f * Mathf.Sin(t * Mathf.PI * 4f);
+            PaintAt(overlayRoot, wardSprite, ref used, at,
+                new Color(0.55f, 0.85f, 0.95f, 0.85f * (1f - t * 0.4f)), 7, tileSize * 1.3f * pulse, 0f);
+        }
+
+        void DrawBlink(ref int used, Vector3 from, Vector3 to, float t)
+        {
+            if (t < 0.45f)
+            {
+                float k = Mathf.InverseLerp(0f, 0.45f, t);
+                PaintAt(overlayRoot, puffSprite, ref used, from,
+                    new Color(0.55f, 0.45f, 0.70f, 1f - k), 7, tileSize * (0.6f + k * 0.6f), 0f);
+                return;
+            }
+
+            float j = Mathf.InverseLerp(0.45f, 1f, t);
+            PaintAt(overlayRoot, puffSprite, ref used, to,
+                new Color(0.55f, 0.45f, 0.70f, 1f - j), 7, tileSize * (0.6f + j * 0.6f), 0f);
+        }
+
+        Color HighlightColorFor(OrderType type)
+        {
+            if (type == OrderType.Move) return moveHighlight;
+            if (type == OrderType.Attack) return attackHighlight;
+            return skillHighlight;
+        }
+
+        void Paint(Transform root, Sprite sprite, ref int used, int cell, Color color, int sortingOrder, float scale)
+        {
+            PaintAt(root, sprite, ref used, CellToWorld(cell), color, sortingOrder, tileSize * scale, 0f);
+        }
+
+        void PaintAt(Transform root, Sprite sprite, ref int used, Vector3 position, Color color,
+            int sortingOrder, float size, float rotation)
+        {
+            if (sprite == null) return;
+
+            while (overlays.Count <= used)
+            {
+                var go = new GameObject("Overlay " + overlays.Count);
+                go.transform.SetParent(root, false);
+                overlays.Add(go.AddComponent<SpriteRenderer>());
+            }
+
+            SpriteRenderer sr = overlays[used++];
+            sr.enabled = true;
+            sr.sprite = sprite;
+            sr.color = color;
+            sr.sortingOrder = sortingOrder;
+            sr.transform.position = position;
+            sr.transform.localScale = Vector3.one * size;
+            sr.transform.localRotation = Quaternion.Euler(0f, 0f, rotation);
+        }
+
+        void RenderUnits(MatchController match, FogOfWar fog)
+        {
+            while (units.Count < match.Units.Count)
+            {
+                var go = new GameObject("Unit " + units.Count);
+                go.transform.SetParent(unitRoot, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sortingOrder = 10;
+                units.Add(sr);
+
+                var ringGo = new GameObject("Ring " + rings.Count);
+                ringGo.transform.SetParent(unitRoot, false);
+                var ring = ringGo.AddComponent<SpriteRenderer>();
+                ring.sprite = markerSprite;
+                ring.sortingOrder = 8;
+                rings.Add(ring);
+            }
+
+            int localIndex = match.LocalUnitIndex();
+            bool playing = match.Phase == MatchPhase.Resolving;
+            float t = playing ? Mathf.Clamp01(match.ResolveT) : 1f;
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (i >= match.Units.Count)
+                {
+                    units[i].enabled = false;
+                    rings[i].enabled = false;
+                    continue;
+                }
+
+                UnitState unit = match.Units[i];
+                bool isLocal = i == localIndex;
+
+                // A unit that dies this tick stays on screen until the playback finishes.
+                bool existed = playing && match.PrevCells != null && i < match.PrevCells.Length;
+                bool alive = unit.Alive || (playing && existed);
+                bool anchoredAt = fog.IsVisible(unit.Cell)
+                                  || (existed && fog.IsVisible(match.PrevCells[i]));
+                bool show = alive && (isLocal || anchoredAt);
+
+                units[i].enabled = show;
+                rings[i].enabled = show;
+                if (!show) continue;
+
+                OrderType action = ActionFor(match, i);
+                UnitPose pose = playing ? ClassLibrary.PoseFor(unit.Class, action) : UnitPose.Idle;
+
+                units[i].sprite = SpriteForUnit(unit.Class, pose);
+                units[i].color = unit.Alive ? Color.white : new Color(1f, 1f, 1f, 0.35f);
+
+                Vector3 position = PositionFor(match, i, action, t, playing);
+                units[i].transform.position = position;
+                units[i].transform.localScale = Vector3.one * tileSize * 1.02f;
+
+                rings[i].transform.position = position + new Vector3(0f, -tileSize * 0.34f, 0f);
+                rings[i].transform.localScale = new Vector3(tileSize * 0.62f, tileSize * 0.26f, 1f);
+                rings[i].color = isLocal
+                    ? new Color(1f, 0.85f, 0.30f, 0.95f)
+                    : PlayerColor(unit.ActorNumber);
+            }
+        }
+
+        static OrderType ActionFor(MatchController match, int index)
+        {
+            if (match.TickActions == null || index >= match.TickActions.Length) return OrderType.Wait;
+            return (OrderType)match.TickActions[index];
+        }
+
+        Vector3 PositionFor(MatchController match, int index, OrderType action, float t, bool playing)
+        {
+            Vector3 target = CellToWorld(match.Units[index].Cell);
+            if (!playing || match.PrevCells == null || index >= match.PrevCells.Length) return target;
+
+            Vector3 from = CellToWorld(match.PrevCells[index]);
+
+            if (action == OrderType.Move || action == OrderType.Skill)
+            {
+                float eased = t * t * (3f - 2f * t);
+                return Vector3.Lerp(from, target, eased);
+            }
+
+            if (action == OrderType.Attack && match.TickTargets != null && index < match.TickTargets.Length)
+            {
+                Vector3 toward = CellToWorld(match.TickTargets[index]) - from;
+                if (toward.sqrMagnitude > 0.0001f)
+                {
+                    // Out on the first half of the beat, back on the second.
+                    float lunge = Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI);
+                    return from + toward.normalized * lunge * lungeDistance * tileSize;
+                }
+            }
+
+            return target;
+        }
+
+        Sprite SpriteForUnit(UnitClass unitClass, UnitPose pose)
+        {
+            if (classSprites == null || classSprites.Length == 0) return null;
+
+            int index = ClassLibrary.SpriteIndex(unitClass, pose);
+            if (index >= classSprites.Length || classSprites[index] == null)
+                index = ClassLibrary.SpriteIndex(unitClass, UnitPose.Idle);
+
+            return classSprites[Mathf.Clamp(index, 0, classSprites.Length - 1)];
+        }
+
+        /// <summary>Stable per-player colour so you can tell two Knights apart.</summary>
+        public static Color PlayerColor(int actorNumber)
+        {
+            float hue = Mathf.Repeat(actorNumber * 0.37f, 1f);
+            Color c = Color.HSVToRGB(hue, 0.62f, 0.95f);
+            c.a = 0.85f;
+            return c;
+        }
+    }
+}

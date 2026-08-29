@@ -1,0 +1,183 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace TileRhythm
+{
+    /// <summary>
+    /// xorshift32. Used instead of System.Random so every client generates byte-identical
+    /// terrain from the seed the master broadcasts, on any runtime.
+    /// </summary>
+    public struct Rng
+    {
+        uint state;
+
+        public Rng(int seed)
+        {
+            state = seed == 0 ? 2463534242u : (uint)seed;
+        }
+
+        public uint NextUInt()
+        {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            return state;
+        }
+
+        public int Range(int minInclusive, int maxExclusive)
+        {
+            if (maxExclusive <= minInclusive) return minInclusive;
+            return minInclusive + (int)(NextUInt() % (uint)(maxExclusive - minInclusive));
+        }
+    }
+
+    /// <summary>Terrain grid plus the queries the simulation needs: line of sight and reachability.</summary>
+    public class BattleMap
+    {
+        static readonly int[] NeighbourX = { 1, -1, 0, 0, 1, 1, -1, -1 };
+        static readonly int[] NeighbourY = { 0, 0, 1, -1, 1, -1, 1, -1 };
+
+        public readonly int Width;
+        public readonly int Height;
+
+        readonly TerrainType[] cells;
+        readonly int[] bfsDistance;
+        readonly Queue<int> bfsQueue = new Queue<int>();
+
+        public BattleMap(int width, int height, int seed)
+        {
+            Width = width;
+            Height = height;
+            cells = new TerrainType[width * height];
+            bfsDistance = new int[width * height];
+            Generate(seed);
+        }
+
+        public int CellCount { get { return cells.Length; } }
+
+        public int Index(int x, int y) { return y * Width + x; }
+        public int X(int cell) { return cell % Width; }
+        public int Y(int cell) { return cell / Width; }
+
+        public bool InBounds(int x, int y) { return x >= 0 && y >= 0 && x < Width && y < Height; }
+        public bool InBounds(int cell) { return cell >= 0 && cell < cells.Length; }
+
+        public TerrainType At(int cell) { return cells[cell]; }
+        public bool IsPassable(int cell) { return InBounds(cell) && TerrainLibrary.IsPassable(cells[cell]); }
+        public bool BlocksVision(int cell) { return TerrainLibrary.BlocksVision(cells[cell]); }
+
+        /// <summary>Chebyshev distance - movement and range are both 8-directional.</summary>
+        public int Distance(int a, int b)
+        {
+            return Mathf.Max(Mathf.Abs(X(a) - X(b)), Mathf.Abs(Y(a) - Y(b)));
+        }
+
+        void Generate(int seed)
+        {
+            var rng = new Rng(seed);
+            for (int i = 0; i < cells.Length; i++) cells[i] = TerrainType.Plain;
+
+            int area = Width * Height;
+            ScatterBlobs(ref rng, TerrainType.Forest, Mathf.Max(3, area / 40), 4, 10);
+            ScatterBlobs(ref rng, TerrainType.Rock, Mathf.Max(2, area / 60), 2, 6);
+            ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(1, area / 90), 3, 8);
+            ScatterBlobs(ref rng, TerrainType.Ruins, Mathf.Max(2, area / 70), 1, 4);
+        }
+
+        /// <summary>Drunkard's-walk blobs, which read as organic clumps rather than noise.</summary>
+        void ScatterBlobs(ref Rng rng, TerrainType type, int blobCount, int minSize, int maxSize)
+        {
+            for (int b = 0; b < blobCount; b++)
+            {
+                int x = rng.Range(0, Width);
+                int y = rng.Range(0, Height);
+                int size = rng.Range(minSize, maxSize + 1);
+
+                for (int step = 0; step < size; step++)
+                {
+                    if (InBounds(x, y)) cells[Index(x, y)] = type;
+                    switch (rng.Range(0, 4))
+                    {
+                        case 0: x++; break;
+                        case 1: x--; break;
+                        case 2: y++; break;
+                        default: y--; break;
+                    }
+                }
+            }
+        }
+
+        /// <summary>Bresenham. Endpoints are exempt so you can see and shoot into cover.</summary>
+        public bool HasLineOfSight(int from, int to)
+        {
+            if (from == to) return true;
+
+            int x0 = X(from), y0 = Y(from);
+            int x1 = X(to), y1 = Y(to);
+            int dx = Mathf.Abs(x1 - x0), dy = Mathf.Abs(y1 - y0);
+            int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+            int err = dx - dy;
+
+            while (true)
+            {
+                int e2 = 2 * err;
+                if (e2 > -dy) { err -= dy; x0 += sx; }
+                if (e2 < dx) { err += dx; y0 += sy; }
+                if (x0 == x1 && y0 == y1) return true;
+                if (BlocksVision(Index(x0, y0))) return false;
+            }
+        }
+
+        /// <summary>Cells reachable within <paramref name="range"/> steps, obeying impassable terrain.</summary>
+        public void ReachableCells(int start, int range, List<int> result)
+        {
+            result.Clear();
+            if (range <= 0 || !InBounds(start)) return;
+
+            for (int i = 0; i < bfsDistance.Length; i++) bfsDistance[i] = -1;
+            bfsQueue.Clear();
+
+            bfsDistance[start] = 0;
+            bfsQueue.Enqueue(start);
+
+            while (bfsQueue.Count > 0)
+            {
+                int current = bfsQueue.Dequeue();
+                int steps = bfsDistance[current];
+                if (steps >= range) continue;
+
+                int cx = X(current), cy = Y(current);
+                for (int n = 0; n < NeighbourX.Length; n++)
+                {
+                    int nx = cx + NeighbourX[n], ny = cy + NeighbourY[n];
+                    if (!InBounds(nx, ny)) continue;
+
+                    int next = Index(nx, ny);
+                    if (bfsDistance[next] >= 0 || !IsPassable(next)) continue;
+
+                    bfsDistance[next] = steps + 1;
+                    result.Add(next);
+                    bfsQueue.Enqueue(next);
+                }
+            }
+        }
+
+        /// <summary>Cells within range that the origin can actually see - used for attack and skill targeting.</summary>
+        public void CellsInSight(int origin, int range, List<int> result)
+        {
+            result.Clear();
+            int ox = X(origin), oy = Y(origin);
+
+            for (int y = oy - range; y <= oy + range; y++)
+            {
+                for (int x = ox - range; x <= ox + range; x++)
+                {
+                    if (!InBounds(x, y)) continue;
+                    int cell = Index(x, y);
+                    if (cell == origin) continue;
+                    if (HasLineOfSight(origin, cell)) result.Add(cell);
+                }
+            }
+        }
+    }
+}

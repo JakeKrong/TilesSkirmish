@@ -1,0 +1,280 @@
+using System.Collections.Generic;
+using Photon.Pun;
+using Photon.Realtime;
+using UnityEngine;
+using UnityEngine.UI;
+using Hashtable = ExitGames.Client.Photon.Hashtable;
+
+namespace TileRhythm
+{
+    /// <summary>Class picker, then straight into the one shared hall everybody meets in.</summary>
+    public class LobbyUI : MonoBehaviourPunCallbacks
+    {
+        public const string RoomName = "GREAT_HALL";
+
+        [Header("Matchmaking")]
+        [Tooltip("Every client must agree on this or Photon puts them in separate matchmaking " +
+                 "pools even with the same room name.")]
+        public string gameVersion = "1";
+
+        [Tooltip("Region every client is pinned to (eu, us, usw, asia, jp, au, sa, in, ru, cae). " +
+                 "Leave blank to pick the lowest-ping region, which puts players in different " +
+                 "parts of the world into different clusters - and therefore different rooms.")]
+        public string fixedRegion = "asia";
+
+        public Button[] classButtons;
+        public Text[] classLabels;
+        public Button joinButton;
+        public Text statusText;
+
+        /// <summary>Closes the game. Hidden on WebGL, where a page cannot shut its own tab.</summary>
+        public Button quitButton;
+
+        /// <summary>Character description. Belongs to the class, not to its skill, so it sits outside the skill card.</summary>
+        public Text blurbText;
+
+        /// <summary>Four values sitting beside the HP / damage / range / sight icons.</summary>
+        public Text[] statValues;
+
+        /// <summary>Hand-authored skill art, indexed by UnitClass.</summary>
+        public Sprite[] skillIcons;
+        public Image skillArtImage;
+        public Text skillNameText;
+        public Text skillDetailText;
+
+        public Color selectedColor = new Color(0.85f, 0.68f, 0.32f);
+        public Color normalColor = new Color(0.20f, 0.21f, 0.27f);
+
+        int selected;
+        bool busy;
+
+        void Start()
+        {
+            PhotonNetwork.AutomaticallySyncScene = true;
+            ValidateWiring();
+
+            selected = Mathf.Clamp(CharacterChoice.Index, 0, ClassLibrary.Count - 1);
+
+            for (int i = 0; i < classButtons.Length; i++)
+            {
+                int index = i;
+                classButtons[i].onClick.AddListener(delegate { Select(index); });
+                if (i < classLabels.Length) classLabels[i].text = ClassLibrary.All[i].Name;
+            }
+            joinButton.onClick.AddListener(JoinHall);
+
+            if (quitButton != null)
+            {
+                // Offered at all only where it does something. See AppExit.Supported.
+                quitButton.gameObject.SetActive(AppExit.Supported);
+                quitButton.onClick.AddListener(Quit);
+            }
+
+            Refresh();
+            ShowIdleHint();
+        }
+
+        /// <summary>
+        /// Renaming a serialized field drops whatever the scene had wired into it, and the null
+        /// guards below would then just render nothing. Say so instead of failing silently.
+        /// </summary>
+        void ValidateWiring()
+        {
+            var missing = new List<string>();
+            if (quitButton == null) missing.Add("quitButton");
+            if (blurbText == null) missing.Add("blurbText");
+            if (skillNameText == null) missing.Add("skillNameText");
+            if (skillDetailText == null) missing.Add("skillDetailText");
+            if (skillArtImage == null) missing.Add("skillArtImage");
+            if (statValues == null || statValues.Length < 4) missing.Add("statValues");
+            if (skillIcons == null || skillIcons.Length < ClassLibrary.Count) missing.Add("skillIcons");
+            if (missing.Count == 0) return;
+
+            Debug.LogError("LobbyUI is missing scene references: " + string.Join(", ", missing.ToArray())
+                           + ".  Select the LobbyUI object in Lobby.unity and reconnect them in the "
+                           + "Inspector, or 'git checkout Assets/Scenes/Lobby.unity' to restore the "
+                           + "last committed wiring.");
+        }
+
+        void Update()
+        {
+            // Tested before the busy guard: an exit that stops working while the game is busy
+            // connecting is exactly the exit you need.
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                Quit();
+                return;
+            }
+
+            if (busy) return;
+
+            if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A))
+                Select((selected - 1 + classButtons.Length) % classButtons.Length);
+            else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D))
+                Select((selected + 1) % classButtons.Length);
+            else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
+                     || Input.GetKeyDown(KeyCode.Space))
+                JoinHall();
+
+            for (int i = 0; i < classButtons.Length && i < 4; i++)
+                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
+        }
+
+        void Select(int index)
+        {
+            if (index == selected) return;
+
+            selected = index;
+            CharacterChoice.Index = index;
+            AudioBank.PlayUiMove();
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            for (int i = 0; i < classButtons.Length; i++)
+            {
+                bool active = i == selected;
+                classButtons[i].image.color = active ? selectedColor : normalColor;
+                // A small lift makes the selection obvious when navigating by keyboard.
+                classButtons[i].transform.localScale = Vector3.one * (active ? 1.10f : 1f);
+                if (i < classLabels.Length)
+                    classLabels[i].color = active ? selectedColor : new Color(0.68f, 0.66f, 0.60f);
+            }
+
+            ClassDef def = ClassLibrary.All[selected];
+
+            if (statValues != null && statValues.Length >= 4)
+            {
+                statValues[0].text = def.MaxHp.ToString();
+                statValues[1].text = def.AttackDamage.ToString();
+                statValues[2].text = def.AttackRange + "  (move " + def.MoveRange + ")";
+                statValues[3].text = def.Vision.ToString();
+            }
+
+            if (skillArtImage != null && skillIcons != null && selected < skillIcons.Length)
+            {
+                skillArtImage.sprite = skillIcons[selected];
+                skillArtImage.enabled = skillIcons[selected] != null;
+            }
+            if (skillNameText != null)
+                skillNameText.text = def.SkillName + "   -   cooldown " + def.SkillCooldown;
+            if (skillDetailText != null)
+                skillDetailText.text = def.SkillText;
+            if (blurbText != null)
+                blurbText.text = def.Blurb;
+        }
+
+        void JoinHall()
+        {
+            if (busy) return;
+            SetBusy(true);
+            AudioBank.PlayUiConfirm();
+
+            CharacterChoice.Index = selected;
+            ClassDef def = ClassLibrary.All[selected];
+
+            PhotonNetwork.NickName = def.Name + " " + Random.Range(100, 1000);
+            PhotonNetwork.LocalPlayer.SetCustomProperties(new Hashtable { { "cls", (byte)selected } });
+
+            if (PhotonNetwork.IsConnectedAndReady)
+            {
+                statusText.text = "Entering the hall...";
+                EnterRoom();
+            }
+            else
+            {
+                statusText.text = "Connecting...";
+                Connect();
+            }
+        }
+
+        void Connect()
+        {
+            // Copy the asset's settings so pinning the region does not dirty the shared asset.
+            AppSettings settings = PhotonNetwork.PhotonServerSettings.AppSettings.CopyTo(new AppSettings());
+            if (!string.IsNullOrEmpty(fixedRegion)) settings.FixedRegion = fixedRegion;
+
+            PhotonNetwork.ConnectUsingSettings(settings);
+
+            // ConnectUsingSettings assigns GameVersion from the asset (which is blank), so ours has
+            // to be applied afterwards. It is only sent at the Authenticate step, so this still lands.
+            PhotonNetwork.GameVersion = gameVersion;
+        }
+
+        void EnterRoom()
+        {
+            PhotonNetwork.JoinOrCreateRoom(RoomName, new RoomOptions { MaxPlayers = 8 }, TypedLobby.Default);
+        }
+
+        void SetBusy(bool value)
+        {
+            busy = value;
+            joinButton.interactable = !value;
+        }
+
+        void Quit()
+        {
+            // Nothing to do where quitting is meaningless, and nothing was advertised either.
+            if (!AppExit.Supported) return;
+
+            AudioBank.PlayUiConfirm();
+            AppExit.Quit();
+        }
+
+        void ShowIdleHint()
+        {
+            statusText.text = "[1-4] or [arrows] choose a class        [Enter] enter the hall"
+                              + (AppExit.Supported ? "        [Esc] quit" : string.Empty);
+        }
+
+        public override void OnConnectedToMaster()
+        {
+            // Photon fires this on the first connect AND every time we come back from a room.
+            // Without this guard, leaving a match drops us here and we immediately rejoin it.
+            if (!busy)
+            {
+                ShowIdleHint();
+                return;
+            }
+
+            statusText.text = "Entering the hall...";
+            EnterRoom();
+        }
+
+        public override void OnJoinedRoom()
+        {
+            statusText.text = "Joined " + PhotonNetwork.CurrentRoom.Name;
+            if (PhotonNetwork.IsMasterClient) PhotonNetwork.LoadLevel("Game");
+        }
+
+        public override void OnJoinRoomFailed(short returnCode, string message)
+        {
+            SetBusy(false);
+            statusText.text = "Could not join (" + returnCode + "): " + message;
+        }
+
+        public override void OnCreateRoomFailed(short returnCode, string message)
+        {
+            SetBusy(false);
+            statusText.text = "Could not create the hall (" + returnCode + "): " + message;
+
+            // Both codes mean the dashboard application has a server plugin / WebHook configured.
+            // A plain PUN game needs neither, so the App Id points at the wrong kind of app.
+            if (returnCode == 32752)
+                Debug.LogError("PluginReportedError (32752): the Photon application this App Id belongs to is " +
+                               "configured with a server plugin, and the cloud could not load it. Clear the app's " +
+                               "Plugin Setup and WebHooks on the Photon dashboard, or create a fresh application of " +
+                               "type PUN and use that App Id instead.");
+            else if (returnCode == 32751)
+                Debug.LogError("PluginMismatch (32751): the room's expected plugin does not match the loaded one. " +
+                               "PUN never requests a plugin, so check the app's Plugin Setup on the Photon dashboard.");
+        }
+
+        public override void OnDisconnected(DisconnectCause cause)
+        {
+            SetBusy(false);
+            statusText.text = "Disconnected: " + cause;
+        }
+    }
+}

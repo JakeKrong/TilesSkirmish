@@ -1,0 +1,1064 @@
+using System.IO;
+using TileRhythm;
+using UnityEditor;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+/// <summary>
+/// Regenerates the procedural sprites under Assets/Art and the synthesised sound effects under
+/// Assets/Audio.
+///
+/// This tool owns assets only. The Lobby and Game scenes are hand-authored source kept under
+/// version control, and are never rewritten from here. Re-running it repaints each PNG and WAV
+/// in place, which leaves the file's .meta - and therefore its GUID - untouched, so every scene
+/// and prefab reference to that sprite survives the regeneration.
+/// </summary>
+public static class TileRhythmSetup
+{
+    const string ArtDir = "Assets/Art";
+    const string SkillDir = "Assets/Art/Skills";
+    const string AudioDir = "Assets/Audio";
+
+    const int TileSize = 64;
+    const int CharacterSize = 96;
+
+    static readonly Color Parchment = new Color(0.91f, 0.89f, 0.83f);
+
+    // Character palette
+    static readonly Color Skin = new Color(0.85f, 0.69f, 0.53f);
+    static readonly Color Steel = new Color(0.74f, 0.78f, 0.84f);
+    static readonly Color SteelDark = new Color(0.42f, 0.46f, 0.54f);
+    static readonly Color Leather = new Color(0.46f, 0.32f, 0.20f);
+    static readonly Color LeatherDark = new Color(0.26f, 0.18f, 0.12f);
+    static readonly Color Wood = new Color(0.50f, 0.36f, 0.22f);
+    static readonly Color Gold = new Color(0.86f, 0.70f, 0.30f);
+    static readonly Color Shade = new Color(0f, 0f, 0f, 0.28f);
+    static readonly Color KnightBlue = new Color(0.26f, 0.38f, 0.62f);
+    static readonly Color ArcherGreen = new Color(0.28f, 0.46f, 0.28f);
+    static readonly Color MagePurple = new Color(0.42f, 0.30f, 0.58f);
+    static readonly Color RogueDark = new Color(0.30f, 0.30f, 0.39f);
+    static readonly Color Arcane = new Color(0.55f, 0.85f, 0.95f);
+    static readonly Color Crimson = new Color(0.70f, 0.22f, 0.22f);
+
+    [MenuItem("TileRhythm/Regenerate Art and Audio")]
+    public static void RegenerateArtAndAudio()
+    {
+        EnsureFolder(ArtDir);
+        EnsureFolder(SkillDir);
+        EnsureFolder(AudioDir);
+
+        PaintSolid("ui_solid");
+        PaintFrames();
+        SynthesiseSounds();
+
+        PaintTerrain("terrain_plain", new Color(0.42f, 0.50f, 0.33f), PlainMotif);
+        PaintTerrain("terrain_forest", new Color(0.26f, 0.36f, 0.24f), ForestMotif);
+        PaintTerrain("terrain_rock", new Color(0.34f, 0.34f, 0.38f), RockMotif);
+        PaintTerrain("terrain_water", new Color(0.18f, 0.34f, 0.47f), WaterMotif);
+        PaintTerrain("terrain_ruins", new Color(0.45f, 0.41f, 0.34f), RuinsMotif);
+
+        PaintCharacters();
+        PaintOutline("ui_highlight");
+        PaintRing("ui_marker");
+        PaintBurst("ui_hit");
+        PaintEffects();
+        PaintIcons();
+
+        // Not painted - hand-authored art that only needs its import settings enforced.
+        ImportSkillArt();
+
+        AssetDatabase.SaveAssets();
+        AssetDatabase.Refresh();
+        Debug.Log("TileRhythm art and audio regenerated in place. "
+                  + "Sprite GUIDs are unchanged, so scene and prefab references still resolve.");
+    }
+
+    // ================================================================ drawing surface
+
+    /// <summary>
+    /// Signed-distance canvas. Each primitive is evaluated per pixel and blended with coverage
+    /// antialiasing, which is what makes the generated characters read as drawn rather than blocky.
+    /// </summary>
+    class Canvas2D
+    {
+        public readonly int Size;
+        public readonly Color[] Pixels;
+        readonly float pixel;
+
+        public Canvas2D(int size)
+        {
+            Size = size;
+            Pixels = new Color[size * size];
+            pixel = 2f / size;
+        }
+
+        public void Draw(System.Func<Vector2, float> distance, Color color)
+        {
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                {
+                    var p = new Vector2((x + 0.5f) * pixel - 1f, (y + 0.5f) * pixel - 1f);
+                    float coverage = Mathf.Clamp01(0.5f - distance(p) / pixel);
+                    if (coverage <= 0f) continue;
+                    Blend(y * Size + x, color, coverage * color.a);
+                }
+            }
+        }
+
+        void Blend(int index, Color src, float alpha)
+        {
+            Color dst = Pixels[index];
+            float outAlpha = alpha + dst.a * (1f - alpha);
+            if (outAlpha <= 0.0001f)
+            {
+                Pixels[index] = new Color(0f, 0f, 0f, 0f);
+                return;
+            }
+
+            float inv = dst.a * (1f - alpha);
+            Pixels[index] = new Color(
+                (src.r * alpha + dst.r * inv) / outAlpha,
+                (src.g * alpha + dst.g * inv) / outAlpha,
+                (src.b * alpha + dst.b * inv) / outAlpha,
+                outAlpha);
+        }
+
+        public void Ellipse(float cx, float cy, float rx, float ry, Color color)
+        {
+            Draw(p =>
+            {
+                var q = new Vector2((p.x - cx) / rx, (p.y - cy) / ry);
+                return (q.magnitude - 1f) * Mathf.Min(rx, ry);
+            }, color);
+        }
+
+        public void Box(float cx, float cy, float hw, float hh, float round, Color color)
+        {
+            Draw(p =>
+            {
+                var q = new Vector2(Mathf.Abs(p.x - cx) - (hw - round), Mathf.Abs(p.y - cy) - (hh - round));
+                return new Vector2(Mathf.Max(q.x, 0f), Mathf.Max(q.y, 0f)).magnitude
+                       + Mathf.Min(Mathf.Max(q.x, q.y), 0f) - round;
+            }, color);
+        }
+
+        public void Capsule(float x0, float y0, float x1, float y1, float radius, Color color)
+        {
+            var a = new Vector2(x0, y0);
+            var ba = new Vector2(x1 - x0, y1 - y0);
+            float baLen = Vector2.Dot(ba, ba);
+
+            Draw(p =>
+            {
+                Vector2 pa = p - a;
+                float h = baLen <= 0.0001f ? 0f : Mathf.Clamp01(Vector2.Dot(pa, ba) / baLen);
+                return (pa - ba * h).magnitude - radius;
+            }, color);
+        }
+
+        public void Tri(Vector2 a, Vector2 b, Vector2 c, Color color)
+        {
+            Draw(p => TriangleDistance(p, a, b, c), color);
+        }
+
+        /// <summary>Rounded-rect outline, drawn as the annulus of the box distance field.</summary>
+        public void BoxOutline(float cx, float cy, float hw, float hh, float round, float thickness, Color color)
+        {
+            Draw(p =>
+            {
+                var q = new Vector2(Mathf.Abs(p.x - cx) - (hw - round), Mathf.Abs(p.y - cy) - (hh - round));
+                float d = new Vector2(Mathf.Max(q.x, 0f), Mathf.Max(q.y, 0f)).magnitude
+                          + Mathf.Min(Mathf.Max(q.x, q.y), 0f) - round;
+                return Mathf.Abs(d) - thickness * 0.5f;
+            }, color);
+        }
+
+        static float TriangleDistance(Vector2 p, Vector2 p0, Vector2 p1, Vector2 p2)
+        {
+            Vector2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2;
+            Vector2 v0 = p - p0, v1 = p - p1, v2 = p - p2;
+
+            Vector2 q0 = v0 - e0 * Mathf.Clamp01(Vector2.Dot(v0, e0) / Vector2.Dot(e0, e0));
+            Vector2 q1 = v1 - e1 * Mathf.Clamp01(Vector2.Dot(v1, e1) / Vector2.Dot(e1, e1));
+            Vector2 q2 = v2 - e2 * Mathf.Clamp01(Vector2.Dot(v2, e2) / Vector2.Dot(e2, e2));
+
+            float s = Mathf.Sign(e0.x * e2.y - e0.y * e2.x);
+            float dist = Mathf.Min(Mathf.Min(Vector2.Dot(q0, q0), Vector2.Dot(q1, q1)), Vector2.Dot(q2, q2));
+            float sign = Mathf.Min(Mathf.Min(
+                    s * (v0.x * e0.y - v0.y * e0.x),
+                    s * (v1.x * e1.y - v1.y * e1.x)),
+                s * (v2.x * e2.y - v2.y * e2.x));
+
+            return -Mathf.Sqrt(dist) * Mathf.Sign(sign);
+        }
+    }
+
+    static void Arc(Canvas2D c, float cx, float cy, float radius, float fromDegrees, float toDegrees,
+        float thickness, Color color, int segments)
+    {
+        float prevX = 0f, prevY = 0f;
+        for (int i = 0; i <= segments; i++)
+        {
+            float angle = Mathf.Deg2Rad * Mathf.Lerp(fromDegrees, toDegrees, i / (float)segments);
+            float x = cx + Mathf.Cos(angle) * radius;
+            float y = cy + Mathf.Sin(angle) * radius;
+            if (i > 0) c.Capsule(prevX, prevY, x, y, thickness, color);
+            prevX = x;
+            prevY = y;
+        }
+    }
+
+    // ================================================================ characters
+
+    static Sprite[] PaintCharacters()
+    {
+        var result = new Sprite[ClassLibrary.Count * ClassLibrary.PoseCount];
+        string[] classNames = { "knight", "archer", "mage", "rogue" };
+        string[] poseNames = { "idle", "attack", "guard" };
+
+        for (int cls = 0; cls < ClassLibrary.Count; cls++)
+        {
+            for (int p = 0; p < ClassLibrary.PoseCount; p++)
+            {
+                var canvas = new Canvas2D(CharacterSize);
+                var pose = (UnitPose)p;
+
+                switch ((UnitClass)cls)
+                {
+                    case UnitClass.Knight: DrawKnight(canvas, pose); break;
+                    case UnitClass.Archer: DrawArcher(canvas, pose); break;
+                    case UnitClass.Mage: DrawMage(canvas, pose); break;
+                    default: DrawRogue(canvas, pose); break;
+                }
+
+                result[ClassLibrary.SpriteIndex((UnitClass)cls, pose)] = Encode(
+                    "unit_" + classNames[cls] + "_" + poseNames[p],
+                    CharacterSize, canvas.Pixels, CharacterSize);
+            }
+        }
+        return result;
+    }
+
+    static void DrawKnight(Canvas2D c, UnitPose pose)
+    {
+        float lean = pose == UnitPose.Attack ? 0.08f : 0f;
+        float drop = pose == UnitPose.Guard ? -0.07f : 0f;
+
+        c.Ellipse(0f, -0.86f, 0.38f, 0.09f, Shade);
+        c.Capsule(lean - 0.14f, -0.76f + drop, lean - 0.12f, -0.34f + drop, 0.085f, SteelDark);
+        c.Capsule(lean + 0.14f, -0.76f + drop, lean + 0.12f, -0.34f + drop, 0.085f, SteelDark);
+
+        c.Box(lean, -0.08f + drop, 0.25f, 0.29f, 0.09f, Steel);
+        c.Box(lean, -0.12f + drop, 0.11f, 0.25f, 0.03f, KnightBlue);
+        c.Ellipse(lean - 0.27f, 0.13f + drop, 0.13f, 0.10f, Steel);
+        c.Ellipse(lean + 0.27f, 0.13f + drop, 0.13f, 0.10f, Steel);
+
+        c.Ellipse(lean, 0.38f + drop, 0.19f, 0.20f, Steel);
+        c.Box(lean, 0.36f + drop, 0.17f, 0.045f, 0.02f, new Color(0.13f, 0.14f, 0.18f));
+        c.Box(lean, 0.61f + drop, 0.035f, 0.11f, 0.02f, Crimson);
+
+        if (pose == UnitPose.Guard)
+        {
+            c.Capsule(lean + 0.30f, -0.42f + drop, lean + 0.44f, 0.05f + drop, 0.04f, Steel);
+            c.Box(lean, -0.06f + drop, 0.30f, 0.34f, 0.09f, SteelDark);
+            c.Box(lean, -0.06f + drop, 0.24f, 0.28f, 0.07f, KnightBlue);
+            c.Box(lean, -0.06f + drop, 0.045f, 0.24f, 0.02f, Gold);
+            c.Box(lean, 0.02f + drop, 0.20f, 0.045f, 0.02f, Gold);
+            return;
+        }
+
+        float shieldX = pose == UnitPose.Attack ? -0.34f : -0.40f;
+        c.Box(lean + shieldX, -0.05f + drop, 0.15f, 0.27f, 0.07f, SteelDark);
+        c.Box(lean + shieldX, -0.05f + drop, 0.10f, 0.22f, 0.05f, KnightBlue);
+
+        if (pose == UnitPose.Attack)
+        {
+            c.Capsule(lean + 0.26f, 0.14f, lean + 0.76f, 0.72f, 0.05f, Steel);
+            c.Capsule(lean + 0.18f, 0.28f, lean + 0.38f, 0.06f, 0.038f, Gold);
+        }
+        else
+        {
+            c.Capsule(lean + 0.40f, -0.30f, lean + 0.40f, 0.56f, 0.045f, Steel);
+            c.Capsule(lean + 0.28f, 0.16f, lean + 0.52f, 0.16f, 0.038f, Gold);
+            c.Ellipse(lean + 0.40f, -0.36f, 0.06f, 0.06f, Gold);
+        }
+    }
+
+    static void DrawArcher(Canvas2D c, UnitPose pose)
+    {
+        float lean = pose == UnitPose.Attack ? 0.05f : 0f;
+        float drop = pose == UnitPose.Guard ? -0.09f : 0f;
+
+        c.Ellipse(0f, -0.86f, 0.36f, 0.09f, Shade);
+        c.Capsule(lean - 0.13f, -0.76f + drop, lean - 0.11f, -0.34f + drop, 0.08f, LeatherDark);
+        c.Capsule(lean + 0.13f, -0.76f + drop, lean + 0.11f, -0.34f + drop, 0.08f, LeatherDark);
+
+        c.Box(lean - 0.27f, 0.02f + drop, 0.07f, 0.20f, 0.03f, Leather);
+        for (int i = -1; i <= 1; i++)
+            c.Capsule(lean - 0.27f + i * 0.05f, 0.18f + drop, lean - 0.30f + i * 0.06f, 0.40f + drop, 0.016f, Wood);
+
+        c.Box(lean, -0.10f + drop, 0.22f, 0.28f, 0.08f, ArcherGreen);
+        c.Box(lean, -0.26f + drop, 0.235f, 0.05f, 0.02f, Leather);
+
+        c.Ellipse(lean, 0.36f + drop, 0.20f, 0.20f, ArcherGreen);
+        c.Ellipse(lean + 0.04f, 0.33f + drop, 0.135f, 0.135f, Skin);
+
+        if (pose == UnitPose.Attack)
+        {
+            Arc(c, lean + 0.28f, 0.02f + drop, 0.40f, -72f, 72f, 0.034f, Wood, 7);
+            c.Capsule(lean + 0.18f, 0.40f + drop, lean + 0.18f, -0.36f + drop, 0.012f, Parchment);
+            c.Capsule(lean + 0.14f, 0.02f + drop, lean + 0.82f, 0.02f + drop, 0.020f, Wood);
+            c.Tri(new Vector2(lean + 0.78f, -0.05f + drop), new Vector2(lean + 0.78f, 0.09f + drop),
+                new Vector2(lean + 0.92f, 0.02f + drop), Steel);
+            return;
+        }
+
+        if (pose == UnitPose.Guard)
+        {
+            Arc(c, lean - 0.06f, 0.00f + drop, 0.36f, 108f, 252f, 0.033f, Wood, 7);
+            c.Capsule(lean + 0.04f, 0.34f + drop, lean + 0.04f, -0.34f + drop, 0.012f, Parchment);
+            return;
+        }
+
+        Arc(c, lean - 0.32f, 0.02f, 0.38f, 108f, 252f, 0.033f, Wood, 7);
+        c.Capsule(lean - 0.22f, 0.38f, lean - 0.22f, -0.34f, 0.012f, Parchment);
+    }
+
+    static void DrawMage(Canvas2D c, UnitPose pose)
+    {
+        float lean = pose == UnitPose.Attack ? 0.05f : 0f;
+        float drop = pose == UnitPose.Guard ? -0.05f : 0f;
+
+        c.Ellipse(0f, -0.86f, 0.38f, 0.09f, Shade);
+
+        c.Tri(new Vector2(lean - 0.38f, -0.78f + drop), new Vector2(lean + 0.38f, -0.78f + drop),
+            new Vector2(lean, 0.26f + drop), MagePurple);
+        c.Box(lean, -0.74f + drop, 0.36f, 0.06f, 0.03f, MagePurple);
+        c.Box(lean, -0.22f + drop, 0.28f, 0.045f, 0.02f, Gold);
+
+        c.Ellipse(lean, 0.34f + drop, 0.16f, 0.16f, Skin);
+        c.Ellipse(lean, 0.19f + drop, 0.12f, 0.10f, new Color(0.88f, 0.88f, 0.86f));
+
+        c.Capsule(lean - 0.29f, 0.46f + drop, lean + 0.29f, 0.46f + drop, 0.05f, MagePurple);
+        c.Tri(new Vector2(lean - 0.25f, 0.44f + drop), new Vector2(lean + 0.25f, 0.44f + drop),
+            new Vector2(lean + 0.07f, 0.95f + drop), MagePurple);
+
+        if (pose == UnitPose.Guard)
+        {
+            Arc(c, lean, -0.02f + drop, 0.46f, -78f, 78f, 0.045f,
+                new Color(Arcane.r, Arcane.g, Arcane.b, 0.72f), 9);
+            c.Capsule(lean + 0.34f, -0.70f, lean + 0.34f, 0.30f, 0.035f, Wood);
+            return;
+        }
+
+        float staffTop = pose == UnitPose.Attack ? 0.76f : 0.56f;
+        c.Capsule(lean + 0.38f, -0.72f, lean + 0.38f, staffTop, 0.038f, Wood);
+
+        float orb = pose == UnitPose.Attack ? 0.155f : 0.10f;
+        c.Ellipse(lean + 0.38f, staffTop + 0.08f, orb, orb, Arcane);
+        if (pose == UnitPose.Attack)
+            c.Ellipse(lean + 0.38f, staffTop + 0.08f, orb * 0.52f, orb * 0.52f, Color.white);
+    }
+
+    static void DrawRogue(Canvas2D c, UnitPose pose)
+    {
+        float lean = pose == UnitPose.Attack ? 0.10f : 0f;
+        float drop = pose == UnitPose.Guard ? -0.12f : 0f;
+
+        c.Ellipse(0f, -0.86f, 0.34f, 0.08f, Shade);
+        c.Tri(new Vector2(lean - 0.36f, -0.78f + drop), new Vector2(lean + 0.08f, -0.78f + drop),
+            new Vector2(lean - 0.06f, 0.34f + drop), new Color(0.22f, 0.22f, 0.30f));
+
+        c.Capsule(lean - 0.12f, -0.76f + drop, lean - 0.10f, -0.34f + drop, 0.075f, RogueDark);
+        c.Capsule(lean + 0.12f, -0.76f + drop, lean + 0.10f, -0.34f + drop, 0.075f, RogueDark);
+
+        c.Box(lean, -0.10f + drop, 0.20f, 0.27f, 0.08f, RogueDark);
+        c.Box(lean, -0.24f + drop, 0.215f, 0.045f, 0.02f, Leather);
+        c.Capsule(lean - 0.16f, 0.10f + drop, lean + 0.16f, -0.17f + drop, 0.033f, Leather);
+
+        c.Ellipse(lean, 0.36f + drop, 0.20f, 0.20f, RogueDark);
+        c.Ellipse(lean + 0.05f, 0.33f + drop, 0.13f, 0.12f, new Color(0.11f, 0.11f, 0.15f));
+        c.Box(lean + 0.07f, 0.35f + drop, 0.05f, 0.017f, 0.008f, new Color(0.95f, 0.75f, 0.35f));
+
+        if (pose == UnitPose.Attack)
+        {
+            c.Capsule(lean + 0.14f, 0.02f + drop, lean + 0.72f, 0.10f + drop, 0.034f, Steel);
+            c.Capsule(lean + 0.08f, 0.00f + drop, lean + 0.20f, 0.04f + drop, 0.05f, Leather);
+            return;
+        }
+
+        if (pose == UnitPose.Guard)
+        {
+            c.Tri(new Vector2(lean - 0.34f, -0.70f + drop), new Vector2(lean + 0.34f, -0.70f + drop),
+                new Vector2(lean, 0.28f + drop), new Color(0.25f, 0.25f, 0.33f));
+            return;
+        }
+
+        c.Capsule(lean + 0.30f, -0.30f, lean + 0.32f, 0.10f, 0.032f, Steel);
+        c.Capsule(lean + 0.30f, -0.34f, lean + 0.30f, -0.22f, 0.045f, Leather);
+    }
+
+    // ================================================================ effect sprites
+
+    /// <summary>Order: slash, arrow, burst, puff, ward.</summary>
+    static Sprite[] PaintEffects()
+    {
+        var slash = new Canvas2D(CharacterSize);
+        Arc(slash, -0.30f, 0f, 0.72f, -52f, 52f, 0.10f, new Color(1f, 1f, 1f, 0.85f), 9);
+        Arc(slash, -0.30f, 0f, 0.72f, -38f, 38f, 0.045f, Color.white, 9);
+
+        var arrow = new Canvas2D(CharacterSize);
+        arrow.Capsule(-0.58f, 0f, 0.30f, 0f, 0.045f, Wood);
+        arrow.Tri(new Vector2(0.24f, -0.17f), new Vector2(0.24f, 0.17f), new Vector2(0.72f, 0f), Steel);
+        arrow.Tri(new Vector2(-0.62f, -0.20f), new Vector2(-0.62f, 0.20f), new Vector2(-0.30f, 0f), Parchment);
+
+        var burst = new Canvas2D(CharacterSize);
+        Arc(burst, 0f, 0f, 0.66f, 0f, 360f, 0.11f, new Color(1f, 1f, 1f, 0.95f), 26);
+        Arc(burst, 0f, 0f, 0.42f, 0f, 360f, 0.05f, new Color(1f, 1f, 1f, 0.55f), 20);
+
+        var puff = new Canvas2D(CharacterSize);
+        puff.Ellipse(-0.26f, -0.10f, 0.34f, 0.30f, new Color(1f, 1f, 1f, 0.55f));
+        puff.Ellipse(0.22f, 0.06f, 0.30f, 0.27f, new Color(1f, 1f, 1f, 0.55f));
+        puff.Ellipse(0.02f, 0.30f, 0.26f, 0.23f, new Color(1f, 1f, 1f, 0.50f));
+        puff.Ellipse(0.04f, -0.28f, 0.28f, 0.22f, new Color(1f, 1f, 1f, 0.45f));
+
+        var ward = new Canvas2D(CharacterSize);
+        Arc(ward, 0f, 0f, 0.74f, 0f, 360f, 0.06f, new Color(1f, 1f, 1f, 0.9f), 28);
+        for (int i = 0; i < 6; i++)
+        {
+            float a = Mathf.Deg2Rad * (i * 60f);
+            float cx = Mathf.Cos(a), cy = Mathf.Sin(a);
+            ward.Capsule(cx * 0.62f, cy * 0.62f, cx * 0.86f, cy * 0.86f, 0.035f, new Color(1f, 1f, 1f, 0.75f));
+        }
+
+        return new[]
+        {
+            Encode("fx_slash", CharacterSize, slash.Pixels, CharacterSize),
+            Encode("fx_arrow", CharacterSize, arrow.Pixels, CharacterSize),
+            Encode("fx_burst", CharacterSize, burst.Pixels, CharacterSize),
+            Encode("fx_puff", CharacterSize, puff.Pixels, CharacterSize),
+            Encode("fx_ward", CharacterSize, ward.Pixels, CharacterSize),
+        };
+    }
+
+    // ================================================================ interface icons
+
+    // Index into the array returned by PaintIcons.
+    const int IconMove = 0, IconAttack = 1, IconSkill = 2, IconHold = 3, IconHp = 4;
+    const int IconRange = 5, IconSight = 6, IconClock = 7, IconPlayers = 8, IconZone = 9;
+
+    /// <summary>Flat white glyphs so the UI can tint them. Placeholders - swap the PNGs to restyle.</summary>
+    static Sprite[] PaintIcons()
+    {
+        Color w = Color.white;
+
+        var move = new Canvas2D(TileSize);
+        move.Capsule(-0.40f, 0f, 0.40f, 0f, 0.09f, w);
+        move.Capsule(0f, -0.40f, 0f, 0.40f, 0.09f, w);
+        move.Tri(new Vector2(0.38f, -0.26f), new Vector2(0.38f, 0.26f), new Vector2(0.88f, 0f), w);
+        move.Tri(new Vector2(-0.38f, -0.26f), new Vector2(-0.38f, 0.26f), new Vector2(-0.88f, 0f), w);
+        move.Tri(new Vector2(-0.26f, 0.38f), new Vector2(0.26f, 0.38f), new Vector2(0f, 0.88f), w);
+        move.Tri(new Vector2(-0.26f, -0.38f), new Vector2(0.26f, -0.38f), new Vector2(0f, -0.88f), w);
+
+        var attack = new Canvas2D(TileSize);
+        attack.Capsule(0f, -0.12f, 0f, 0.70f, 0.10f, w);
+        attack.Tri(new Vector2(-0.11f, 0.66f), new Vector2(0.11f, 0.66f), new Vector2(0f, 0.93f), w);
+        attack.Capsule(-0.34f, -0.20f, 0.34f, -0.20f, 0.085f, w);
+        attack.Capsule(0f, -0.60f, 0f, -0.26f, 0.065f, w);
+        attack.Ellipse(0f, -0.70f, 0.12f, 0.12f, w);
+
+        var skill = new Canvas2D(TileSize);
+        skill.Capsule(0f, -0.84f, 0f, 0.84f, 0.07f, w);
+        skill.Capsule(-0.84f, 0f, 0.84f, 0f, 0.07f, w);
+        skill.Capsule(-0.50f, -0.50f, 0.50f, 0.50f, 0.05f, w);
+        skill.Capsule(-0.50f, 0.50f, 0.50f, -0.50f, 0.05f, w);
+        skill.Ellipse(0f, 0f, 0.21f, 0.21f, w);
+
+        var hold = new Canvas2D(TileSize);
+        hold.Tri(new Vector2(-0.44f, 0.60f), new Vector2(0.44f, 0.60f), new Vector2(0f, 0.02f), w);
+        hold.Tri(new Vector2(-0.44f, -0.60f), new Vector2(0.44f, -0.60f), new Vector2(0f, -0.02f), w);
+        hold.Capsule(-0.56f, 0.70f, 0.56f, 0.70f, 0.09f, w);
+        hold.Capsule(-0.56f, -0.70f, 0.56f, -0.70f, 0.09f, w);
+
+        var hp = new Canvas2D(TileSize);
+        hp.Ellipse(-0.30f, 0.26f, 0.36f, 0.34f, w);
+        hp.Ellipse(0.30f, 0.26f, 0.36f, 0.34f, w);
+        hp.Tri(new Vector2(-0.64f, 0.22f), new Vector2(0.64f, 0.22f), new Vector2(0f, -0.80f), w);
+
+        var range = new Canvas2D(TileSize);
+        Arc(range, 0f, 0f, 0.78f, 0f, 360f, 0.09f, w, 26);
+        Arc(range, 0f, 0f, 0.44f, 0f, 360f, 0.08f, w, 20);
+        range.Ellipse(0f, 0f, 0.14f, 0.14f, w);
+
+        var sight = new Canvas2D(TileSize);
+        Arc(sight, 0f, -0.52f, 0.95f, 33f, 147f, 0.085f, w, 14);
+        Arc(sight, 0f, 0.52f, 0.95f, -147f, -33f, 0.085f, w, 14);
+        sight.Ellipse(0f, 0f, 0.26f, 0.26f, w);
+
+        var clock = new Canvas2D(TileSize);
+        Arc(clock, 0f, 0f, 0.76f, 0f, 360f, 0.10f, w, 26);
+        clock.Capsule(0f, 0f, 0f, 0.44f, 0.075f, w);
+        clock.Capsule(0f, 0f, 0.32f, 0f, 0.065f, w);
+
+        var players = new Canvas2D(TileSize);
+        players.Ellipse(-0.40f, 0.56f, 0.21f, 0.21f, w);
+        players.Capsule(-0.40f, -0.66f, -0.40f, -0.08f, 0.25f, w);
+        players.Ellipse(0.40f, 0.56f, 0.21f, 0.21f, w);
+        players.Capsule(0.40f, -0.66f, 0.40f, -0.08f, 0.25f, w);
+
+        var zone = new Canvas2D(TileSize);
+        Arc(zone, 0f, 0f, 0.72f, 0f, 360f, 0.075f, w, 26);
+        zone.Tri(new Vector2(-0.18f, 0.98f), new Vector2(0.18f, 0.98f), new Vector2(0f, 0.50f), w);
+        zone.Tri(new Vector2(-0.18f, -0.98f), new Vector2(0.18f, -0.98f), new Vector2(0f, -0.50f), w);
+        zone.Tri(new Vector2(0.98f, -0.18f), new Vector2(0.98f, 0.18f), new Vector2(0.50f, 0f), w);
+        zone.Tri(new Vector2(-0.98f, -0.18f), new Vector2(-0.98f, 0.18f), new Vector2(-0.50f, 0f), w);
+
+        return new[]
+        {
+            Encode("icon_move", TileSize, move.Pixels, TileSize),
+            Encode("icon_attack", TileSize, attack.Pixels, TileSize),
+            Encode("icon_skill", TileSize, skill.Pixels, TileSize),
+            Encode("icon_hold", TileSize, hold.Pixels, TileSize),
+            Encode("icon_hp", TileSize, hp.Pixels, TileSize),
+            Encode("icon_range", TileSize, range.Pixels, TileSize),
+            Encode("icon_sight", TileSize, sight.Pixels, TileSize),
+            Encode("icon_clock", TileSize, clock.Pixels, TileSize),
+            Encode("icon_players", TileSize, players.Pixels, TileSize),
+            Encode("icon_zone", TileSize, zone.Pixels, TileSize),
+        };
+    }
+
+    // ================================================================ sound
+
+    /// <summary>Tiny software synth: additive tones plus filtered noise, written straight to WAV.</summary>
+    class Synth
+    {
+        public const int Rate = 44100;
+        public readonly float[] Data;
+
+        public Synth(float seconds)
+        {
+            Data = new float[Mathf.Max(1, (int)(Rate * seconds))];
+        }
+
+        public void Tone(float start, float duration, float from, float to, float amp, float decay, int wave)
+        {
+            int offset = (int)(start * Rate), count = (int)(duration * Rate);
+            float phase = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                int index = offset + i;
+                if (index < 0 || index >= Data.Length) continue;
+
+                float u = i / (float)count;
+                phase += Mathf.Lerp(from, to, u) / Rate;
+                Data[index] += Shape(phase, wave) * amp * Mathf.Exp(-decay * u);
+            }
+        }
+
+        static float Shape(float phase, int wave)
+        {
+            float p = phase - Mathf.Floor(phase);
+            if (wave == 1) return p < 0.5f ? 1f : -1f;
+            if (wave == 2) return 4f * Mathf.Abs(p - 0.5f) - 1f;
+            if (wave == 3) return 2f * p - 1f;
+            return Mathf.Sin(p * Mathf.PI * 2f);
+        }
+
+        public void Noise(float start, float duration, float amp, float decay, float smoothing)
+        {
+            int offset = (int)(start * Rate), count = (int)(duration * Rate);
+            float previous = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                int index = offset + i;
+                if (index < 0 || index >= Data.Length) continue;
+
+                float u = i / (float)count;
+                previous = Mathf.Lerp(previous, Random.value * 2f - 1f, smoothing);
+                Data[index] += previous * amp * Mathf.Exp(-decay * u);
+            }
+        }
+
+        /// <summary>Normalise and taper both ends so nothing clicks.</summary>
+        public void Finish(float peak)
+        {
+            float loudest = 0f;
+            for (int i = 0; i < Data.Length; i++) loudest = Mathf.Max(loudest, Mathf.Abs(Data[i]));
+            if (loudest <= 0.0001f) return;
+
+            float gain = peak / loudest;
+            int fade = Mathf.Max(1, Mathf.Min(Data.Length / 2, (int)(Rate * 0.006f)));
+
+            for (int i = 0; i < Data.Length; i++)
+            {
+                float v = Data[i] * gain;
+                if (i < fade) v *= i / (float)fade;
+
+                int tail = Data.Length - i;
+                if (tail < fade) v *= tail / (float)fade;
+
+                Data[i] = v;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The percussive sounds are built from filtered noise, so without a fixed seed every
+    /// regeneration would emit different bytes for the same clip and show up as a spurious diff.
+    /// Seeding here keeps the whole pass reproducible; the editor's own RNG state is restored after.
+    /// </summary>
+    static AudioClip[] SynthesiseSounds()
+    {
+        Random.State entryState = Random.state;
+        Random.InitState(20260829);
+
+        try { return SynthesiseAll(); }
+        finally { Random.state = entryState; }
+    }
+
+    static AudioClip[] SynthesiseAll()
+    {
+        return new[]
+        {
+            SaveWav("sfx_ui_move", UiMove()),
+            SaveWav("sfx_ui_confirm", UiConfirm()),
+            SaveWav("sfx_ui_cancel", UiCancel()),
+            SaveWav("sfx_step", Step()),
+            SaveWav("sfx_sword", Sword()),
+            SaveWav("sfx_bow", Bow()),
+            SaveWav("sfx_impact", Impact()),
+            SaveWav("sfx_fire", Fire()),
+            SaveWav("sfx_shield", Shield()),
+            SaveWav("sfx_teleport", Teleport()),
+            SaveWav("sfx_death", Death()),
+            SaveWav("sfx_tick", TickWarning()),
+            SaveWav("sfx_start", MatchStart()),
+            SaveWav("sfx_victory", Victory()),
+            SaveWav("sfx_defeat", Defeat()),
+        };
+    }
+
+    static Synth UiMove()
+    {
+        var s = new Synth(0.07f);
+        s.Tone(0f, 0.06f, 720f, 760f, 0.6f, 7f, 0);
+        s.Finish(0.5f);
+        return s;
+    }
+
+    static Synth UiConfirm()
+    {
+        var s = new Synth(0.18f);
+        s.Tone(0f, 0.07f, 520f, 540f, 0.6f, 4f, 0);
+        s.Tone(0.06f, 0.11f, 780f, 800f, 0.6f, 4f, 0);
+        s.Finish(0.6f);
+        return s;
+    }
+
+    static Synth UiCancel()
+    {
+        var s = new Synth(0.14f);
+        s.Tone(0f, 0.12f, 420f, 250f, 0.6f, 5f, 2);
+        s.Finish(0.55f);
+        return s;
+    }
+
+    static Synth Step()
+    {
+        var s = new Synth(0.14f);
+        s.Tone(0f, 0.10f, 150f, 95f, 0.7f, 7f, 0);
+        s.Noise(0f, 0.09f, 0.35f, 12f, 0.25f);
+        s.Finish(0.55f);
+        return s;
+    }
+
+    static Synth Sword()
+    {
+        var s = new Synth(0.26f);
+        s.Noise(0f, 0.13f, 0.8f, 9f, 0.75f);           // the swing
+        s.Tone(0.09f, 0.16f, 1400f, 900f, 0.35f, 9f, 0); // steel ring
+        s.Tone(0.09f, 0.10f, 320f, 210f, 0.4f, 12f, 2);
+        s.Finish(0.8f);
+        return s;
+    }
+
+    static Synth Bow()
+    {
+        var s = new Synth(0.24f);
+        s.Tone(0f, 0.09f, 330f, 150f, 0.7f, 14f, 3);   // string pluck
+        s.Noise(0.03f, 0.16f, 0.4f, 8f, 0.55f);        // shaft whistle
+        s.Finish(0.7f);
+        return s;
+    }
+
+    static Synth Impact()
+    {
+        var s = new Synth(0.22f);
+        s.Noise(0f, 0.14f, 0.85f, 14f, 0.35f);
+        s.Tone(0f, 0.14f, 210f, 90f, 0.7f, 11f, 2);
+        s.Finish(0.85f);
+        return s;
+    }
+
+    static Synth Fire()
+    {
+        var s = new Synth(0.5f);
+        s.Noise(0f, 0.42f, 0.8f, 5f, 0.5f);
+        s.Tone(0f, 0.34f, 320f, 70f, 0.6f, 5f, 3);
+        s.Tone(0.02f, 0.20f, 140f, 60f, 0.5f, 7f, 1);
+        s.Finish(0.9f);
+        return s;
+    }
+
+    static Synth Shield()
+    {
+        var s = new Synth(0.3f);
+        s.Tone(0f, 0.22f, 540f, 500f, 0.5f, 8f, 1);
+        s.Tone(0f, 0.26f, 810f, 760f, 0.35f, 7f, 1);
+        s.Noise(0f, 0.07f, 0.5f, 16f, 0.8f);
+        s.Finish(0.7f);
+        return s;
+    }
+
+    static Synth Teleport()
+    {
+        var s = new Synth(0.32f);
+        s.Tone(0f, 0.26f, 240f, 1250f, 0.6f, 3f, 0);
+        s.Noise(0.10f, 0.18f, 0.3f, 7f, 0.6f);
+        s.Finish(0.7f);
+        return s;
+    }
+
+    static Synth Death()
+    {
+        var s = new Synth(0.6f);
+        s.Tone(0f, 0.52f, 420f, 85f, 0.7f, 3.5f, 3);
+        s.Tone(0f, 0.40f, 210f, 60f, 0.5f, 4f, 0);
+        s.Finish(0.85f);
+        return s;
+    }
+
+    static Synth TickWarning()
+    {
+        var s = new Synth(0.10f);
+        s.Tone(0f, 0.08f, 900f, 900f, 0.6f, 6f, 0);
+        s.Finish(0.45f);
+        return s;
+    }
+
+    static Synth MatchStart()
+    {
+        var s = new Synth(0.75f);
+        s.Tone(0.00f, 0.22f, 392f, 392f, 0.55f, 3f, 2);
+        s.Tone(0.18f, 0.22f, 523f, 523f, 0.55f, 3f, 2);
+        s.Tone(0.36f, 0.36f, 659f, 659f, 0.6f, 2.5f, 2);
+        s.Finish(0.8f);
+        return s;
+    }
+
+    static Synth Victory()
+    {
+        var s = new Synth(0.95f);
+        s.Tone(0.00f, 0.20f, 523f, 523f, 0.5f, 3f, 2);
+        s.Tone(0.16f, 0.20f, 659f, 659f, 0.5f, 3f, 2);
+        s.Tone(0.32f, 0.20f, 784f, 784f, 0.5f, 3f, 2);
+        s.Tone(0.48f, 0.42f, 1047f, 1047f, 0.6f, 2f, 2);
+        s.Finish(0.85f);
+        return s;
+    }
+
+    static Synth Defeat()
+    {
+        var s = new Synth(0.9f);
+        s.Tone(0.00f, 0.26f, 392f, 392f, 0.5f, 3f, 2);
+        s.Tone(0.22f, 0.26f, 330f, 330f, 0.5f, 3f, 2);
+        s.Tone(0.44f, 0.44f, 247f, 247f, 0.55f, 2.5f, 2);
+        s.Finish(0.8f);
+        return s;
+    }
+
+    static AudioClip SaveWav(string name, Synth synth)
+    {
+        string path = AudioDir + "/" + name + ".wav";
+        int samples = synth.Data.Length;
+
+        using (var stream = new FileStream(path, FileMode.Create))
+        using (var w = new BinaryWriter(stream))
+        {
+            w.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+            w.Write(36 + samples * 2);
+            w.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+            w.Write(System.Text.Encoding.ASCII.GetBytes("fmt "));
+            w.Write(16);
+            w.Write((short)1);              // PCM
+            w.Write((short)1);              // mono
+            w.Write(Synth.Rate);
+            w.Write(Synth.Rate * 2);        // byte rate
+            w.Write((short)2);              // block align
+            w.Write((short)16);             // bits
+            w.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+            w.Write(samples * 2);
+
+            for (int i = 0; i < samples; i++)
+                w.Write((short)(Mathf.Clamp(synth.Data[i], -1f, 1f) * 32000f));
+        }
+
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+
+        var importer = (AudioImporter)AssetImporter.GetAtPath(path);
+        AudioImporterSampleSettings settings = importer.defaultSampleSettings;
+        settings.loadType = AudioClipLoadType.DecompressOnLoad;
+        settings.compressionFormat = AudioCompressionFormat.PCM;
+        importer.defaultSampleSettings = settings;
+        importer.forceToMono = true;
+        importer.SaveAndReimport();
+
+        return AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+    }
+
+    // ================================================================ terrain and UI art
+
+    delegate bool Shape(float u, float v, float r);
+
+    static readonly Shape Circle = (u, v, r) => u * u + v * v <= r * r;
+
+    static readonly Shape RoundedSquare = (u, v, r) =>
+        Mathf.Pow(Mathf.Abs(u), 5f) + Mathf.Pow(Mathf.Abs(v), 5f) <= Mathf.Pow(r, 5f);
+
+    static readonly Shape Burst = (u, v, r) =>
+    {
+        float a = (u + v) * 0.7071f, b = (u - v) * 0.7071f;
+        return (Mathf.Abs(a) <= r * 0.20f && Mathf.Abs(b) <= r)
+               || (Mathf.Abs(b) <= r * 0.20f && Mathf.Abs(a) <= r);
+    };
+
+    static float Coverage(Shape shape, float u, float v, float step, float r)
+    {
+        int hits = 0;
+        for (int sy = -1; sy <= 1; sy++)
+            for (int sx = -1; sx <= 1; sx++)
+                if (shape(u + sx * step / 3f, v + sy * step / 3f, r)) hits++;
+        return hits / 9f;
+    }
+
+    delegate Color Motif(Color baseColor, float u, float v);
+
+    static float Hash(float u, float v)
+    {
+        float n = Mathf.Sin(u * 91.7f + v * 47.3f) * 43758.5453f;
+        return n - Mathf.Floor(n);
+    }
+
+    static Color Shift(Color c, float amount)
+    {
+        return new Color(Mathf.Clamp01(c.r + amount), Mathf.Clamp01(c.g + amount), Mathf.Clamp01(c.b + amount), c.a);
+    }
+
+    static bool Blob(float u, float v, float cx, float cy, float r)
+    {
+        float du = u - cx, dv = v - cy;
+        return du * du + dv * dv <= r * r;
+    }
+
+    static bool BoxTest(float u, float v, float cx, float cy, float hw, float hh)
+    {
+        return Mathf.Abs(u - cx) <= hw && Mathf.Abs(v - cy) <= hh;
+    }
+
+    static bool TreeTest(float u, float v, float cx, float cy, float h)
+    {
+        float dv = v - cy;
+        if (dv < -h * 0.55f || dv > h) return false;
+        return Mathf.Abs(u - cx) <= h * 0.60f * ((h - dv) / (h * 1.55f));
+    }
+
+    static readonly Motif PlainMotif = (c, u, v) => Hash(u, v) > 0.88f ? Shift(c, 0.07f) : c;
+
+    static readonly Motif ForestMotif = (c, u, v) =>
+    {
+        if (TreeTest(u, v, -0.38f, -0.12f, 0.46f) || TreeTest(u, v, 0.32f, 0.14f, 0.50f)
+            || TreeTest(u, v, 0.04f, -0.52f, 0.34f))
+            return new Color(0.14f, 0.26f, 0.15f);
+        return c;
+    };
+
+    static readonly Motif RockMotif = (c, u, v) =>
+    {
+        if (Blob(u, v, -0.24f, -0.14f, 0.44f) || Blob(u, v, 0.30f, 0.22f, 0.34f))
+            return new Color(0.49f, 0.49f, 0.54f);
+        return c;
+    };
+
+    static readonly Motif WaterMotif = (c, u, v) =>
+    {
+        float band = Mathf.Sin(v * 7.5f) * 0.5f + 0.5f;
+        return band > 0.78f && Mathf.Abs(u) < 0.62f ? Shift(c, 0.16f) : c;
+    };
+
+    static readonly Motif RuinsMotif = (c, u, v) =>
+    {
+        if (BoxTest(u, v, -0.52f, -0.08f, 0.24f, 0.52f) || BoxTest(u, v, 0.18f, 0.30f, 0.40f, 0.22f)
+            || BoxTest(u, v, 0.28f, -0.46f, 0.26f, 0.26f))
+            return new Color(0.66f, 0.61f, 0.50f);
+        return c;
+    };
+
+    delegate Color Painter(float u, float v, float step);
+
+    static Sprite PaintTerrain(string name, Color baseColor, Motif motif)
+    {
+        return Paint(name, TileSize, TileSize, (u, v, step) =>
+        {
+            float cov = Coverage(RoundedSquare, u, v, step, 0.94f);
+            if (cov <= 0f) return new Color(0f, 0f, 0f, 0f);
+
+            Color c = motif(baseColor, u, v);
+            c.a = cov;
+            return c;
+        });
+    }
+
+    static Sprite PaintOutline(string name)
+    {
+        return Paint(name, TileSize, TileSize, (u, v, step) =>
+        {
+            Color c = Color.white;
+            c.a = Mathf.Clamp01(Coverage(RoundedSquare, u, v, step, 0.95f)
+                                - Coverage(RoundedSquare, u, v, step, 0.80f));
+            return c;
+        });
+    }
+
+    static Sprite PaintRing(string name)
+    {
+        return Paint(name, TileSize, TileSize, (u, v, step) =>
+        {
+            Color c = Color.white;
+            c.a = Mathf.Clamp01(Coverage(Circle, u, v, step, 0.95f) - Coverage(Circle, u, v, step, 0.72f));
+            return c;
+        });
+    }
+
+    static Sprite PaintBurst(string name)
+    {
+        return Paint(name, TileSize, TileSize, (u, v, step) =>
+        {
+            Color c = Color.white;
+            c.a = Coverage(Burst, u, v, step, 0.85f);
+            return c;
+        });
+    }
+
+    static Sprite PaintSolid(string name)
+    {
+        return Paint(name, 8, 8, (u, v, step) => Color.white);
+    }
+
+    /// <summary>
+    /// The 9-sliced frame pair every panel and button is built from: a rounded fill and a matching
+    /// outline, kept separate so each can be tinted independently.
+    /// </summary>
+    static void PaintFrames()
+    {
+        const int size = 48;
+        const float slice = 14f;
+
+        var fill = new Canvas2D(size);
+        fill.Box(0f, 0f, 0.94f, 0.94f, 0.40f, Color.white);
+        Encode("ui_frame_fill", size, fill.Pixels, size, slice);
+
+        var edge = new Canvas2D(size);
+        edge.BoxOutline(0f, 0f, 0.94f, 0.94f, 0.40f, 0.075f, Color.white);
+        Encode("ui_frame_edge", size, edge.Pixels, size, slice);
+    }
+
+    static Sprite Paint(string name, int size, int pixelsPerUnit, Painter painter)
+    {
+        var pixels = new Color[size * size];
+        float step = 2f / size;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float u = (x + 0.5f) * step - 1f;
+                float v = (y + 0.5f) * step - 1f;
+                pixels[y * size + x] = painter(u, v, step);
+            }
+        }
+
+        return Encode(name, size, pixels, pixelsPerUnit);
+    }
+
+    static Sprite Encode(string name, int size, Color[] pixels, int pixelsPerUnit)
+    {
+        return Encode(name, size, pixels, pixelsPerUnit, 0f);
+    }
+
+    static Sprite Encode(string name, int size, Color[] pixels, int pixelsPerUnit, float slice)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.SetPixels(pixels);
+        tex.Apply();
+
+        string path = ArtDir + "/" + name + ".png";
+        File.WriteAllBytes(path, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        importer.textureType = TextureImporterType.Sprite;
+        importer.spriteImportMode = SpriteImportMode.Single;
+        importer.spritePixelsPerUnit = pixelsPerUnit;
+        importer.alphaIsTransparency = true;
+        importer.mipmapEnabled = false;
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.filterMode = FilterMode.Bilinear;
+        importer.textureCompression = TextureImporterCompression.Uncompressed;
+        // A non-zero slice makes this a 9-sliced sprite, so panels keep crisp corners at any size.
+        if (slice > 0f) importer.spriteBorder = new Vector4(slice, slice, slice, slice);
+        importer.SaveAndReimport();
+
+        return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
+
+    /// <summary>
+    /// Enforces the import settings on the hand-authored skill art dropped into Assets/Art/Skills.
+    /// These PNGs are never painted - they are source art - so this only corrects how they import.
+    /// </summary>
+    static void ImportSkillArt()
+    {
+        string[] files = { "Shield_Wall", "Volley", "Fireball", "Shadow_Step" };
+
+        for (int i = 0; i < files.Length; i++)
+        {
+            string path = SkillDir + "/" + files[i] + ".png";
+            if (!File.Exists(path))
+            {
+                Debug.LogWarning("Skill art missing: " + path + " - that skill will show no icon.");
+                continue;
+            }
+
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            if (importer == null) continue;
+
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.maxTextureSize = 256;   // shown at ~50px; 512 is wasted download
+            importer.mipmapEnabled = false;
+            importer.alphaIsTransparency = true;
+            importer.SaveAndReimport();
+        }
+    }
+
+    static void EnsureFolder(string path)
+    {
+        if (AssetDatabase.IsValidFolder(path)) return;
+        int split = path.LastIndexOf('/');
+        AssetDatabase.CreateFolder(path.Substring(0, split), path.Substring(split + 1));
+    }
+}

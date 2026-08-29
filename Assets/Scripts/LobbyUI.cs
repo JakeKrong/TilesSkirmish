@@ -75,8 +75,8 @@ namespace TileRhythm
         }
 
         /// <summary>
-        /// A scene built by an older setup script loses references when fields are renamed, and the
-        /// null guards below would then just render nothing. Say so instead of failing silently.
+        /// Renaming a serialized field drops whatever the scene had wired into it, and the null
+        /// guards below would then just render nothing. Say so instead of failing silently.
         /// </summary>
         void ValidateWiring()
         {
@@ -91,8 +91,9 @@ namespace TileRhythm
             if (missing.Count == 0) return;
 
             Debug.LogError("LobbyUI is missing scene references: " + string.Join(", ", missing.ToArray())
-                           + ".  The Lobby scene was built by an older version of the setup script - "
-                           + "run TileRhythm > Set Up Game to rebuild it.");
+                           + ".  Select the LobbyUI object in Lobby.unity and reconnect them in the "
+                           + "Inspector, or 'git checkout Assets/Scenes/Lobby.unity' to restore the "
+                           + "last committed wiring.");
         }
 
         void Update()

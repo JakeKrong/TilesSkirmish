@@ -6,10 +6,23 @@ action, the clock runs out, and every player's action resolves *simultaneously*.
 
 ## Running it
 
-1. Open the project in Unity **2022.3.16f1** (PUN 2.55 is already imported).
+1. Open the project in Unity **6000.5.10f1** (PUN 2.55 and URP 17.5 are already imported).
 2. Put a working **PUN** App Id in `Window > Photon Unity Networking > Highlight Server Settings`.
-3. Menu: **TileRhythm > Set Up Game** — paints the art, builds both scenes, sets Build Settings.
-4. Press Play on the Lobby scene. For a second player, `File > Build and Run` alongside the editor.
+3. Open `Assets/Scenes/Lobby.unity` and press Play. For a second player, `File > Build and Run`
+   alongside the editor.
+
+The scenes are committed, hand-authored source — open and edit them like any Unity scene. Nothing
+needs generating before a first run.
+
+### Regenerating the art
+
+**TileRhythm > Regenerate Art and Audio** repaints the procedural sprites in `Assets/Art` and
+re-synthesises the sound effects in `Assets/Audio`. It touches assets only, never scenes. Each file
+is rewritten in place so its `.meta` — and therefore its GUID — is preserved, which is what keeps
+every existing scene reference pointing at the right sprite.
+
+Only run it after changing a painting routine in `Assets/Editor/TileRhythmSetup.cs`. The skill art
+in `Assets/Art/Skills` is hand-drawn and never painted over; that pass only enforces import settings.
 
 ## The loop
 

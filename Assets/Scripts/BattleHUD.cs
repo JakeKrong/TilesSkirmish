@@ -92,7 +92,7 @@ namespace TileRhythm
             Refresh();
         }
 
-        /// <summary>Same guard as the lobby: a stale scene should complain, not quietly render blanks.</summary>
+        /// <summary>Same guard as the lobby: a broken scene should complain, not quietly render blanks.</summary>
         void ValidateWiring()
         {
             var missing = new List<string>();
@@ -107,8 +107,9 @@ namespace TileRhythm
             if (missing.Count == 0) return;
 
             Debug.LogError("BattleHUD is missing scene references: " + string.Join(", ", missing.ToArray())
-                           + ".  The Game scene was built by an older version of the setup script - "
-                           + "run TileRhythm > Set Up Game to rebuild it.");
+                           + ".  Select the HUD object in Game.unity and reconnect them in the "
+                           + "Inspector, or 'git checkout Assets/Scenes/Game.unity' to restore the "
+                           + "last committed wiring.");
         }
 
         void Leave()

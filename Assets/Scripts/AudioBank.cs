@@ -4,7 +4,7 @@ namespace TileRhythm
 {
     /// <summary>
     /// Every sound in the game, played through a small voice pool so overlapping hits do not
-    /// cut each other off. Clips are synthesised by the editor setup script.
+    /// cut each other off. Clips are synthesised by TileRhythm > Regenerate Art and Audio.
     /// </summary>
     public class AudioBank : MonoBehaviour
     {

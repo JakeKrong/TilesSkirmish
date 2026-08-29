@@ -56,33 +56,68 @@ namespace TileRhythm
         readonly List<SpriteRenderer> rings = new List<SpriteRenderer>();
         Transform overlayRoot, unitRoot;
 
+        /// <summary>
+        /// Lays the board out, reusing the renderers already on it.
+        ///
+        /// This used to destroy every tile and build a fresh set. Destroy is deferred to the end of
+        /// the frame, so the discarded board stayed alive and visible alongside its replacement -
+        /// two full sets of sprites at identical positions and the same sorting order, with no
+        /// stable tie-break between them. A client that received match state mid-session, which is
+        /// what happens when you join a room someone is already hosting, drew both boards for that
+        /// frame and the screen jittered. Reusing the renderers means there is only ever one board.
+        /// </summary>
         public void BuildMap(BattleMap map)
         {
             width = map.Width;
             height = map.Height;
 
-            if (tiles != null)
-                for (int i = 0; i < tiles.Length; i++)
-                    if (tiles[i] != null) Destroy(tiles[i].gameObject);
-
             var tileRoot = EnsureChild("Tiles");
-            tiles = new SpriteRenderer[map.CellCount];
+
+            if (tiles == null || tiles.Length != map.CellCount)
+            {
+                var replacement = new SpriteRenderer[map.CellCount];
+                int carried = tiles == null ? 0 : Mathf.Min(tiles.Length, map.CellCount);
+
+                for (int i = 0; i < carried; i++) replacement[i] = tiles[i];
+                for (int i = carried; i < map.CellCount; i++) replacement[i] = NewTile(tileRoot, i);
+
+                // Destroy is deferred, so a surplus tile would keep drawing at its old position for
+                // the rest of the frame. Switch it off first and it leaves immediately.
+                if (tiles != null)
+                {
+                    for (int i = map.CellCount; i < tiles.Length; i++)
+                    {
+                        if (tiles[i] == null) continue;
+                        tiles[i].enabled = false;
+                        Destroy(tiles[i].gameObject);
+                    }
+                }
+
+                tiles = replacement;
+            }
 
             for (int cell = 0; cell < map.CellCount; cell++)
             {
-                var go = new GameObject("Tile " + cell);
-                go.transform.SetParent(tileRoot, false);
-                go.transform.position = CellToWorld(cell);
-                go.transform.localScale = Vector3.one * tileSize;
-
-                var sr = go.AddComponent<SpriteRenderer>();
+                SpriteRenderer sr = tiles[cell];
+                sr.transform.position = CellToWorld(cell);
+                sr.transform.localScale = Vector3.one * tileSize;
                 sr.sprite = SpriteFor(map.At(cell));
-                sr.sortingOrder = 0;
-                tiles[cell] = sr;
+                sr.color = Color.white;
+                sr.enabled = true;
             }
 
             overlayRoot = EnsureChild("Overlays");
             unitRoot = EnsureChild("Units");
+        }
+
+        SpriteRenderer NewTile(Transform tileRoot, int cell)
+        {
+            var go = new GameObject("Tile " + cell);
+            go.transform.SetParent(tileRoot, false);
+
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sortingOrder = 0;
+            return sr;
         }
 
         Transform EnsureChild(string name)

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Hashtable = ExitGames.Client.Photon.Hashtable;
 
@@ -32,6 +33,13 @@ namespace TileRhythm
         public Image[] classIcons;
         public Button joinButton;
         public Text statusText;
+
+        /// <summary>
+        /// Name the player goes by in the hall. Left blank, they get the old auto-generated
+        /// "Rogue 421" so the field is never a gate on getting into a match.
+        /// </summary>
+        public InputField nameInput;
+        public Text namePlaceholder;
 
         /// <summary>Closes the game. Hidden on WebGL, where a page cannot shut its own tab.</summary>
         public Button quitButton;
@@ -73,6 +81,13 @@ namespace TileRhythm
             }
             joinButton.onClick.AddListener(JoinHall);
 
+            if (nameInput != null)
+            {
+                nameInput.characterLimit = CharacterChoice.MaxNameLength;
+                nameInput.text = CharacterChoice.PlayerName;
+                nameInput.onValueChanged.AddListener(OnNameTyped);
+            }
+
             if (quitButton != null)
             {
                 // Offered at all only where it does something. See AppExit.Supported.
@@ -97,6 +112,7 @@ namespace TileRhythm
             if (skillDetailText == null) missing.Add("skillDetailText");
             if (skillArtImage == null) missing.Add("skillArtImage");
             if (statValues == null || statValues.Length < 4) missing.Add("statValues");
+            if (nameInput == null) missing.Add("nameInput");
             if (missing.Count == 0) return;
 
             Debug.LogError("LobbyUI is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -105,8 +121,33 @@ namespace TileRhythm
                            + "last committed wiring.");
         }
 
+        /// <summary>Remembered as it is typed, so a name survives a crash or an alt-F4.</summary>
+        void OnNameTyped(string value)
+        {
+            CharacterChoice.PlayerName = CharacterChoice.Sanitise(value);
+        }
+
         void Update()
         {
+            // While the name field has focus the letter keys belong to it. Without this, typing
+            // "Dave" would step the class picker on the D and A, and Escape would quit the game
+            // mid-word.
+            bool typing = nameInput != null && nameInput.isFocused;
+
+            if (typing)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape))
+                {
+                    nameInput.DeactivateInputField();
+                    EventSystem.current.SetSelectedGameObject(null);
+                }
+                else if (!busy && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
+                {
+                    JoinHall();
+                }
+                return;
+            }
+
             // Tested before the busy guard: an exit that stops working while the game is busy
             // connecting is exactly the exit you need.
             if (Input.GetKeyDown(KeyCode.Escape))
@@ -183,7 +224,14 @@ namespace TileRhythm
             CharacterChoice.Index = selected;
             ClassDef def = ClassLibrary.All[selected];
 
-            PhotonNetwork.NickName = def.Name + " " + Random.Range(100, 1000);
+            string chosen = CharacterChoice.Sanitise(nameInput != null ? nameInput.text : string.Empty);
+            CharacterChoice.PlayerName = chosen;
+
+            // An empty field is not an error - fall back to the old generated handle so nobody is
+            // blocked from playing by a form field.
+            PhotonNetwork.NickName = string.IsNullOrEmpty(chosen)
+                ? def.Name + " " + Random.Range(100, 1000)
+                : chosen;
             PhotonNetwork.LocalPlayer.SetCustomProperties(new Hashtable { { "cls", (byte)selected } });
 
             if (PhotonNetwork.IsConnectedAndReady)

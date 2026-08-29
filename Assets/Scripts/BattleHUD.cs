@@ -40,6 +40,12 @@ namespace TileRhythm
         public Text selfSkillText;
 
         [Header("Tile inspector")]
+        [Tooltip("The panel itself. Grown downwards to fit whatever the trait list needs.")]
+        public RectTransform inspectPanel;
+
+        [Tooltip("Divider between the terrain block and the occupant block. Follows the trait text.")]
+        public RectTransform inspectUnitRule;
+
         public Text inspectTitleText;
         public Image inspectTerrainIcon;
         public Text inspectTerrainText;
@@ -278,6 +284,69 @@ namespace TileRhythm
             if (cell == lastInspected) return;
             lastInspected = cell;
 
+            RebuildInspector(cell);
+            LayOutInspector();
+        }
+
+        /// <summary>
+        /// Slides the occupant block to sit directly under the trait list and sizes the panel to
+        /// match, keeping its top edge pinned.
+        ///
+        /// The trait list runs from two lines on open ground to five on woods that the mist has
+        /// taken, and wraps on top of that - up to 117px against the 62px box it was given. With
+        /// vertical overflow left on, the surplus printed straight through the divider and over the
+        /// occupant's name. Measuring the text instead fixes the overlap without leaving a hole
+        /// under the short cases.
+        /// </summary>
+        void LayOutInspector()
+        {
+            if (inspectTraitsText == null || inspectUnitRule == null) return;
+
+            const float ruleGap = 10f;      // trait text to divider
+            const float blockGap = 12f;     // divider to occupant block
+            const float bottomPad = 14f;    // occupant block to panel edge
+
+            RectTransform traits = inspectTraitsText.rectTransform;
+            float traitsBottom = traits.anchoredPosition.y - inspectTraitsText.preferredHeight;
+
+            float ruleY = traitsBottom - ruleGap;
+            inspectUnitRule.anchoredPosition =
+                new Vector2(inspectUnitRule.anchoredPosition.x, ruleY);
+
+            float blockTop = ruleY - blockGap;
+            if (inspectUnitIcon != null)
+            {
+                RectTransform icon = inspectUnitIcon.rectTransform;
+                icon.anchoredPosition = new Vector2(icon.anchoredPosition.x, blockTop - 2f);
+            }
+
+            float contentBottom = blockTop;
+            if (inspectUnitText != null)
+            {
+                RectTransform unit = inspectUnitText.rectTransform;
+                unit.anchoredPosition = new Vector2(unit.anchoredPosition.x, blockTop);
+
+                // An occupant is three lines, but a long nickname can wrap it to four.
+                float unitHeight = Mathf.Max(inspectUnitText.preferredHeight,
+                    inspectUnitIcon != null && inspectUnitIcon.enabled
+                        ? inspectUnitIcon.rectTransform.rect.height : 0f);
+                contentBottom = blockTop - unitHeight;
+            }
+
+            if (inspectPanel == null) return;
+
+            // Pivot is centred, so the panel has to be moved by half of whatever it grows by for
+            // its top edge to stay where it is.
+            float top = inspectPanel.anchoredPosition.y + inspectPanel.sizeDelta.y * 0.5f;
+            float height = Mathf.Max(120f, -contentBottom + bottomPad);
+
+            inspectPanel.sizeDelta = new Vector2(inspectPanel.sizeDelta.x, height);
+            inspectPanel.anchoredPosition =
+                new Vector2(inspectPanel.anchoredPosition.x, top - height * 0.5f);
+        }
+
+        void RebuildInspector(int cell)
+        {
             if (cell < 0 || match.Map == null)
             {
                 inspectTitleText.text = "Tile";

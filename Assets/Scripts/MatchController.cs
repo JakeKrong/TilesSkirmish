@@ -96,11 +96,23 @@ namespace TileRhythm
         void Start()
         {
             cam = Camera.main;
+
+            // AutomaticallySyncScene can pull a client into this scene a frame or two before its
+            // own room join has completed. Bouncing straight back to the lobby in that window sends
+            // it Lobby -> Game -> Lobby -> Game, which reads on screen as a hard flicker. Wait for
+            // OnJoinedRoom instead, and only leave once Photon has actually dropped us.
             if (!PhotonNetwork.InRoom)
             {
-                SceneManager.LoadScene("Lobby");
+                if (!PhotonNetwork.IsConnected) SceneManager.LoadScene("Lobby");
                 return;
             }
+
+            hud.Refresh();
+        }
+
+        public override void OnJoinedRoom()
+        {
+            // Only reached when the join landed after this scene had already loaded.
             hud.Refresh();
         }
 

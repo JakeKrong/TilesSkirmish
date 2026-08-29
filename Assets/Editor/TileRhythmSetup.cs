@@ -974,6 +974,17 @@ public static class TileRhythmSetup
         var edge = new Canvas2D(size);
         edge.BoxOutline(0f, 0f, 0.94f, 0.94f, 0.40f, 0.075f, Color.white);
         Encode("ui_frame_edge", size, edge.Pixels, size, slice);
+
+        // The title strip sits 3px inside the panel, so at the top it has to follow the panel's own
+        // corner - one radius tighter - while its bottom edge stays square where the divider meets
+        // it. A square strip in a rounded panel is what made the corners look broken. Drawn as a
+        // tall rounded box whose lower corners fall below the canvas, leaving only the top pair
+        // curved, and sliced with almost no bottom border since that edge is flat.
+        const float headerRound = 0.275f;   // (panel 9.6px radius - 3px inset) / 24px half-canvas
+
+        var header = new Canvas2D(size);
+        header.Box(0f, -1f, 0.94f, 1.90f, headerRound, Color.white);
+        Encode("ui_frame_header", size, header.Pixels, size, new Vector4(12f, 2f, 12f, 12f));
     }
 
     static Sprite Paint(string name, int size, int pixelsPerUnit, Painter painter)
@@ -1001,6 +1012,13 @@ public static class TileRhythmSetup
 
     static Sprite Encode(string name, int size, Color[] pixels, int pixelsPerUnit, float slice)
     {
+        return Encode(name, size, pixels, pixelsPerUnit,
+            slice > 0f ? new Vector4(slice, slice, slice, slice) : Vector4.zero);
+    }
+
+    /// <summary>Border order is Unity's: left, bottom, right, top.</summary>
+    static Sprite Encode(string name, int size, Color[] pixels, int pixelsPerUnit, Vector4 border)
+    {
         var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
         tex.SetPixels(pixels);
         tex.Apply();
@@ -1019,8 +1037,8 @@ public static class TileRhythmSetup
         importer.wrapMode = TextureWrapMode.Clamp;
         importer.filterMode = FilterMode.Bilinear;
         importer.textureCompression = TextureImporterCompression.Uncompressed;
-        // A non-zero slice makes this a 9-sliced sprite, so panels keep crisp corners at any size.
-        if (slice > 0f) importer.spriteBorder = new Vector4(slice, slice, slice, slice);
+        // A non-zero border makes this a 9-sliced sprite, so panels keep crisp corners at any size.
+        if (border != Vector4.zero) importer.spriteBorder = border;
         importer.SaveAndReimport();
 
         return AssetDatabase.LoadAssetAtPath<Sprite>(path);

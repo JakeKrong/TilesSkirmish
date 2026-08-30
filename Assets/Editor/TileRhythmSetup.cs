@@ -63,11 +63,11 @@ public static class TileRhythmSetup
         PaintFrames();
         SynthesiseSounds();
 
-        PaintTerrain("terrain_plain", new Color(0.42f, 0.50f, 0.33f), PlainMotif);
-        PaintTerrain("terrain_forest", new Color(0.26f, 0.36f, 0.24f), ForestMotif);
-        PaintTerrain("terrain_rock", new Color(0.34f, 0.34f, 0.38f), RockMotif);
-        PaintTerrain("terrain_water", new Color(0.18f, 0.34f, 0.47f), WaterMotif);
-        PaintTerrain("terrain_ruins", new Color(0.45f, 0.41f, 0.34f), RuinsMotif);
+        PaintTerrain("terrain_plain", new Color(0.42f, 0.50f, 0.33f), PlainDetail);
+        PaintTerrain("terrain_forest", new Color(0.26f, 0.36f, 0.24f), ForestDetail);
+        PaintTerrain("terrain_rock", new Color(0.34f, 0.34f, 0.38f), RockDetail);
+        PaintTerrain("terrain_water", new Color(0.18f, 0.34f, 0.47f), WaterDetail);
+        PaintTerrain("terrain_ruins", new Color(0.45f, 0.41f, 0.34f), RuinsDetail);
 
         PaintCharacters();
         PaintOutline("ui_highlight");
@@ -1034,81 +1034,273 @@ public static class TileRhythmSetup
         return hits / 9f;
     }
 
-    delegate Color Motif(Color baseColor, float u, float v);
-
-    static float Hash(float u, float v)
-    {
-        float n = Mathf.Sin(u * 91.7f + v * 47.3f) * 43758.5453f;
-        return n - Mathf.Floor(n);
-    }
-
     static Color Shift(Color c, float amount)
     {
         return new Color(Mathf.Clamp01(c.r + amount), Mathf.Clamp01(c.g + amount), Mathf.Clamp01(c.b + amount), c.a);
     }
 
-    static bool Blob(float u, float v, float cx, float cy, float r)
+    /// <summary>Deterministic 0..1 value at an integer lattice point.</summary>
+    static float LatticeHash(int x, int y)
     {
-        float du = u - cx, dv = v - cy;
-        return du * du + dv * dv <= r * r;
+        float n = Mathf.Sin(x * 127.1f + y * 311.7f) * 43758.5453f;
+        return n - Mathf.Floor(n);
     }
 
-    static bool BoxTest(float u, float v, float cx, float cy, float hw, float hh)
+    /// <summary>
+    /// Smoothly interpolated lattice noise. The old terrain hashed every pixel independently, which
+    /// is white noise - it read as television static rather than as a surface. Interpolating between
+    /// lattice points gives blobs at a controllable scale instead.
+    /// </summary>
+    static float ValueNoise(float x, float y)
     {
-        return Mathf.Abs(u - cx) <= hw && Mathf.Abs(v - cy) <= hh;
+        int xi = Mathf.FloorToInt(x);
+        int yi = Mathf.FloorToInt(y);
+        float fx = x - xi;
+        float fy = y - yi;
+
+        float sx = fx * fx * (3f - 2f * fx);
+        float sy = fy * fy * (3f - 2f * fy);
+
+        float a = LatticeHash(xi, yi);
+        float b = LatticeHash(xi + 1, yi);
+        float c = LatticeHash(xi, yi + 1);
+        float d = LatticeHash(xi + 1, yi + 1);
+
+        return Mathf.Lerp(Mathf.Lerp(a, b, sx), Mathf.Lerp(c, d, sx), sy);
     }
 
-    static bool TreeTest(float u, float v, float cx, float cy, float h)
+    /// <summary>Three octaves of <see cref="ValueNoise"/>, centred on zero so it can be added as a tint shift.</summary>
+    static float Grain(float x, float y)
     {
-        float dv = v - cy;
-        if (dv < -h * 0.55f || dv > h) return false;
-        return Mathf.Abs(u - cx) <= h * 0.60f * ((h - dv) / (h * 1.55f));
+        float sum = 0f;
+        float amplitude = 0.5f;
+        float frequency = 1f;
+
+        for (int i = 0; i < 3; i++)
+        {
+            sum += ValueNoise(x * frequency, y * frequency) * amplitude;
+            amplitude *= 0.5f;
+            frequency *= 2.13f;
+        }
+
+        return sum - 0.4375f;
     }
-
-    static readonly Motif PlainMotif = (c, u, v) => Hash(u, v) > 0.88f ? Shift(c, 0.07f) : c;
-
-    static readonly Motif ForestMotif = (c, u, v) =>
-    {
-        if (TreeTest(u, v, -0.38f, -0.12f, 0.46f) || TreeTest(u, v, 0.32f, 0.14f, 0.50f)
-            || TreeTest(u, v, 0.04f, -0.52f, 0.34f))
-            return new Color(0.14f, 0.26f, 0.15f);
-        return c;
-    };
-
-    static readonly Motif RockMotif = (c, u, v) =>
-    {
-        if (Blob(u, v, -0.24f, -0.14f, 0.44f) || Blob(u, v, 0.30f, 0.22f, 0.34f))
-            return new Color(0.49f, 0.49f, 0.54f);
-        return c;
-    };
-
-    static readonly Motif WaterMotif = (c, u, v) =>
-    {
-        float band = Mathf.Sin(v * 7.5f) * 0.5f + 0.5f;
-        return band > 0.78f && Mathf.Abs(u) < 0.62f ? Shift(c, 0.16f) : c;
-    };
-
-    static readonly Motif RuinsMotif = (c, u, v) =>
-    {
-        if (BoxTest(u, v, -0.52f, -0.08f, 0.24f, 0.52f) || BoxTest(u, v, 0.18f, 0.30f, 0.40f, 0.22f)
-            || BoxTest(u, v, 0.28f, -0.46f, 0.26f, 0.26f))
-            return new Color(0.66f, 0.61f, 0.50f);
-        return c;
-    };
 
     delegate Color Painter(float u, float v, float step);
 
-    static Sprite PaintTerrain(string name, Color baseColor, Motif motif)
-    {
-        return Paint(name, TileSize, TileSize, (u, v, step) =>
-        {
-            float cov = Coverage(RoundedSquare, u, v, step, 0.94f);
-            if (cov <= 0f) return new Color(0f, 0f, 0f, 0f);
+    /// <summary>Detail drawn on top of a tile's base surface, in the same SDF canvas the units use.</summary>
+    delegate void TerrainDetail(Canvas2D c);
 
-            Color c = motif(baseColor, u, v);
-            c.a = cov;
-            return c;
-        });
+    /// <summary>
+    /// A tile is a noise-tinted, edge-darkened base with antialiased detail drawn over it.
+    ///
+    /// The detail used to be boolean point tests returning a flat colour, which meant hard aliased
+    /// edges - the "trees" were three jagged triangles. Drawing it on a <see cref="Canvas2D"/> instead
+    /// gets the same coverage antialiasing the characters already use, and lets the shapes actually be
+    /// shaped.
+    /// </summary>
+    static Sprite PaintTerrain(string name, Color baseColor, TerrainDetail detail)
+    {
+        var ground = new Color[TileSize * TileSize];
+        float step = 2f / TileSize;
+
+        for (int y = 0; y < TileSize; y++)
+        {
+            for (int x = 0; x < TileSize; x++)
+            {
+                float u = (x + 0.5f) * step - 1f;
+                float v = (y + 0.5f) * step - 1f;
+
+                float cov = Coverage(RoundedSquare, u, v, step, 0.94f);
+                if (cov <= 0f) continue;
+
+                // Toward the rim, not the corners: a radial falloff would round off a square tile.
+                float edge = Mathf.Max(Mathf.Abs(u), Mathf.Abs(v));
+                float vignette = Mathf.SmoothStep(0.45f, 1f, edge) * 0.09f;
+
+                Color c = Shift(baseColor, Grain(u * 3.4f, v * 3.4f) * 0.11f - vignette);
+                c.a = cov;
+                ground[y * TileSize + x] = c;
+            }
+        }
+
+        var motif = new Canvas2D(TileSize);
+        detail(motif);
+
+        return Encode(name, TileSize, Over(Mask(motif.Pixels, ground), ground), TileSize);
+    }
+
+    /// <summary>
+    /// Clips <paramref name="pixels"/> to the silhouette of <paramref name="shape"/>, so tile detail
+    /// cannot spill past the tile's own rounded corners.
+    /// </summary>
+    static Color[] Mask(Color[] pixels, Color[] shape)
+    {
+        var result = new Color[pixels.Length];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            Color c = pixels[i];
+            c.a *= shape[i].a;
+            result[i] = c;
+        }
+        return result;
+    }
+
+    // ================================================================ terrain detail
+    //
+    // Detail is kept clear of the tile's middle where it can be: a unit stands there and covers it.
+    // Everything stays inside about +/-0.78 so the rounded corners never clip a shape in half.
+
+    static readonly Color GrassLight = new Color(0.51f, 0.59f, 0.37f);
+    static readonly Color GrassDark = new Color(0.33f, 0.41f, 0.26f);
+    static readonly Color Canopy = new Color(0.16f, 0.30f, 0.17f);
+    static readonly Color CanopyLit = new Color(0.25f, 0.43f, 0.25f);
+    static readonly Color Trunk = new Color(0.30f, 0.22f, 0.14f);
+    static readonly Color Stone = new Color(0.47f, 0.47f, 0.52f);
+    static readonly Color StoneLit = new Color(0.59f, 0.59f, 0.64f);
+    static readonly Color StoneDark = new Color(0.27f, 0.27f, 0.31f);
+    static readonly Color Ripple = new Color(0.34f, 0.52f, 0.65f);
+    static readonly Color Masonry = new Color(0.63f, 0.59f, 0.49f);
+    static readonly Color MasonryLit = new Color(0.73f, 0.69f, 0.58f);
+    static readonly Color Mortar = new Color(0.33f, 0.30f, 0.25f);
+
+    /// <summary>Scattered tufts. Short strokes rather than speckles, so it reads as growth.</summary>
+    static void PlainDetail(Canvas2D c)
+    {
+        float[,] tufts =
+        {
+            { -0.58f, -0.34f, 1f }, { 0.47f, 0.36f, 1f }, { -0.22f, 0.57f, 0f },
+            { 0.64f, -0.47f, 0f }, { -0.64f, 0.30f, 1f }, { 0.12f, -0.64f, 1f },
+            { 0.30f, 0.04f, 0f }, { -0.06f, -0.16f, 1f }, { 0.58f, 0.62f, 0f },
+            { -0.40f, -0.62f, 0f }
+        };
+
+        for (int i = 0; i < tufts.GetLength(0); i++)
+        {
+            float x = tufts[i, 0];
+            float y = tufts[i, 1];
+            Color tint = tufts[i, 2] > 0.5f ? GrassLight : GrassDark;
+
+            c.Capsule(x, y, x - 0.035f, y + 0.10f, 0.017f, tint);
+            c.Capsule(x + 0.05f, y, x + 0.075f, y + 0.075f, 0.015f, tint);
+        }
+    }
+
+    /// <summary>Three trees of different sizes: trunk, canopy, and a lit side to give the canopy volume.</summary>
+    static void ForestDetail(Canvas2D c)
+    {
+        Tree(c, -0.42f, -0.14f, 0.31f);
+        Tree(c, 0.38f, 0.20f, 0.34f);
+        Tree(c, 0.06f, -0.56f, 0.23f);
+    }
+
+    /// <summary>
+    /// The canopy sits high enough to leave the trunk visible - overlapping them fully turns the tree
+    /// into a floating green disc - and is built from three offset ellipses so the silhouette is lumpy
+    /// rather than a perfect circle.
+    /// </summary>
+    static void Tree(Canvas2D c, float x, float groundY, float spread)
+    {
+        c.Ellipse(x, groundY - spread * 0.26f, spread * 0.70f, spread * 0.18f, Shade);
+        c.Capsule(x, groundY - spread * 0.28f, x, groundY + spread * 0.62f, spread * 0.15f, Trunk);
+
+        c.Ellipse(x, groundY + spread * 1.24f, spread * 0.92f, spread * 0.86f, Canopy);
+        c.Ellipse(x - spread * 0.52f, groundY + spread * 1.02f, spread * 0.52f, spread * 0.50f, Canopy);
+        c.Ellipse(x + spread * 0.50f, groundY + spread * 1.10f, spread * 0.48f, spread * 0.46f, Canopy);
+
+        // Lit rim, not a second disc: small and pushed out to the upper-left edge of the mass.
+        c.Ellipse(x - spread * 0.34f, groundY + spread * 1.62f, spread * 0.34f, spread * 0.24f, CanopyLit);
+        c.Ellipse(x + spread * 0.16f, groundY + spread * 1.70f, spread * 0.22f, spread * 0.16f, CanopyLit);
+    }
+
+    /// <summary>Faceted boulders. A lit cap and a dark skirt do more for solidity than any amount of outline.</summary>
+    static void RockDetail(Canvas2D c)
+    {
+        Boulder(c, -0.34f, -0.22f, 0.30f, 0.22f);
+        Boulder(c, 0.32f, 0.16f, 0.25f, 0.19f);
+        Boulder(c, 0.02f, 0.56f, 0.15f, 0.12f);
+
+        c.Ellipse(-0.58f, 0.42f, 0.07f, 0.05f, StoneDark);
+        c.Ellipse(0.62f, -0.48f, 0.08f, 0.06f, StoneDark);
+        c.Ellipse(-0.16f, -0.62f, 0.06f, 0.045f, StoneDark);
+    }
+
+    /// <summary>
+    /// An irregular pentagon, fanned out of triangles, with a lit face on the left and a shadowed one
+    /// on the right.
+    ///
+    /// Earlier attempts drew the mass as a rounded box and shaded it. That never worked: whatever the
+    /// shading, a rectangular silhouette lying on the ground reads as a UI panel. The silhouette
+    /// itself has to be irregular before it reads as stone.
+    /// </summary>
+    static void Boulder(Canvas2D c, float x, float y, float hw, float hh)
+    {
+        Vector2 At(float nx, float ny) { return new Vector2(x + nx * hw, y + ny * hh); }
+
+        Vector2 baseLeft = At(-1.00f, -0.85f);
+        Vector2 baseRight = At(1.00f, -0.85f);
+        Vector2 shoulderRight = At(0.86f, 0.16f);
+        Vector2 peak = At(0.12f, 0.95f);
+        Vector2 shoulderLeft = At(-0.92f, 0.30f);
+
+        c.Ellipse(x, y - hh * 0.88f, hw * 1.00f, hh * 0.22f, Shade);
+
+        c.Tri(baseLeft, baseRight, shoulderRight, Stone);
+        c.Tri(baseLeft, shoulderRight, peak, Stone);
+        c.Tri(baseLeft, peak, shoulderLeft, Stone);
+
+        c.Tri(shoulderLeft, peak, At(-0.18f, -0.20f), StoneLit);
+        c.Tri(baseRight, shoulderRight, At(0.18f, -0.40f), StoneDark);
+    }
+
+    /// <summary>
+    /// Near-flat ripples. A tightly curved arc reads as a smile; sampling a small angular slice off a
+    /// large circle gives a line that is only just bowed, which is what a ripple actually looks like.
+    /// </summary>
+    static void WaterDetail(Canvas2D c)
+    {
+        Ripples(c, -0.10f, 0.34f, 0.46f, 0.032f);
+        Ripples(c, 0.26f, -0.06f, 0.38f, 0.028f);
+        Ripples(c, -0.34f, -0.44f, 0.34f, 0.026f);
+        Ripples(c, 0.34f, 0.62f, 0.30f, 0.024f);
+        Ripples(c, -0.02f, -0.68f, 0.26f, 0.022f);
+
+        c.Ellipse(-0.56f, 0.56f, 0.030f, 0.022f, new Color(0.64f, 0.80f, 0.88f, 0.85f));
+        c.Ellipse(0.60f, 0.10f, 0.026f, 0.019f, new Color(0.64f, 0.80f, 0.88f, 0.70f));
+    }
+
+    /// <summary>One shallow crest of the given half-width, centred on (x, y).</summary>
+    static void Ripples(Canvas2D c, float x, float y, float halfWidth, float thickness)
+    {
+        // Radius chosen so the 70..110 degree slice spans 2*halfWidth and rises only a few percent.
+        float radius = halfWidth / 0.342f;
+        Arc(c, x, y - radius * 0.940f, radius, 70f, 110f, thickness, Ripple, 9);
+    }
+
+    /// <summary>A broken wall, a snapped column and a toppled block, with mortar joints to sell the scale.</summary>
+    static void RuinsDetail(Canvas2D c)
+    {
+        // Low wall, left. Mortar lines are drawn over it so the courses read as separate stones.
+        c.Box(-0.34f, -0.30f, 0.34f, 0.22f, 0.03f, Masonry);
+        c.Box(-0.34f, -0.13f, 0.34f, 0.05f, 0.02f, MasonryLit);
+        c.Capsule(-0.68f, -0.30f, 0.00f, -0.30f, 0.011f, Mortar);
+        c.Capsule(-0.44f, -0.52f, -0.44f, -0.30f, 0.011f, Mortar);
+        c.Capsule(-0.18f, -0.30f, -0.18f, -0.08f, 0.011f, Mortar);
+
+        // Snapped column, right.
+        c.Box(0.38f, -0.16f, 0.12f, 0.32f, 0.02f, Masonry);
+        c.Box(0.38f, 0.18f, 0.17f, 0.055f, 0.02f, MasonryLit);
+        c.Capsule(0.26f, -0.02f, 0.50f, -0.02f, 0.010f, Mortar);
+        c.Capsule(0.26f, -0.30f, 0.50f, -0.30f, 0.010f, Mortar);
+
+        // Toppled block, upper left.
+        c.Box(-0.16f, 0.48f, 0.20f, 0.13f, 0.03f, Masonry);
+        c.Box(-0.16f, 0.57f, 0.20f, 0.04f, 0.02f, MasonryLit);
+
+        // Rubble.
+        c.Ellipse(0.14f, -0.58f, 0.07f, 0.05f, Masonry);
+        c.Ellipse(0.58f, 0.46f, 0.06f, 0.045f, Masonry);
+        c.Ellipse(-0.62f, 0.16f, 0.05f, 0.04f, Masonry);
     }
 
     static Sprite PaintOutline(string name)

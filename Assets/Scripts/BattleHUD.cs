@@ -76,6 +76,15 @@ namespace TilesSkirmish
         readonly StringBuilder builder = new StringBuilder();
         int lastInspected = -2;
 
+        /// <summary>Health reads as a fraction, not a count - 8 HP is healthy on one class and dire on another.</summary>
+        static string HpColour(int hp, int max)
+        {
+            float left = max <= 0 ? 0f : hp / (float)max;
+            if (left <= 0.34f) return Ink.Bad;
+            if (left <= 0.67f) return Ink.Warn;
+            return Ink.Good;
+        }
+
         void Start()
         {
             // Before any wiring: a stale scene would otherwise throw on the first null reference
@@ -128,7 +137,7 @@ namespace TilesSkirmish
             if (match.Phase == MatchPhase.Resolving)
             {
                 timerFill.fillAmount = 1f;
-                tickText.text = "Tick " + match.TickNumber + "  -  resolving";
+                tickText.text = TickLabel() + Ink.Tint(Ink.Warn, "resolving");
                 UpdateInspector();
                 return;
             }
@@ -137,8 +146,20 @@ namespace TilesSkirmish
 
             float fraction = match.planningSeconds <= 0f ? 0f : match.TimeLeft / match.planningSeconds;
             timerFill.fillAmount = Mathf.Clamp01(fraction);
-            tickText.text = "Tick " + match.TickNumber + "  -  " + match.TimeLeft.ToString("0.0") + "s";
+
+            // The last couple of seconds turn red: the tick fires whether or not an order is in.
+            tickText.text = TickLabel() + Ink.Loud(match.TimeLeft <= 2f ? Ink.Bad : Ink.Cool,
+                                              match.TimeLeft.ToString("0.0") + "s");
             UpdateInspector();
+        }
+
+        /// <summary>A keycap, so the bracketed keys stop reading as part of the sentence.</summary>
+        static string Key(string key) { return Ink.Loud(Ink.Keys, "[" + key + "]"); }
+
+        string TickLabel()
+        {
+            return Ink.Tint(Ink.Mute, "Tick ") + Ink.Bold(match.TickNumber.ToString())
+                   + Ink.Tint(Ink.Mute, "  -  ");
         }
 
         /// <summary>Enter drives the primary action on each panel; Escape backs out of the room.</summary>
@@ -194,7 +215,9 @@ namespace TilesSkirmish
             if (!PhotonNetwork.InRoom) return;
 
             builder.Length = 0;
-            builder.AppendLine("In the hall (" + PhotonNetwork.CurrentRoom.PlayerCount + "):");
+            builder.AppendLine(Ink.Tint(Ink.Mute, "In the hall (")
+                               + Ink.Loud(Ink.Cool, PhotonNetwork.CurrentRoom.PlayerCount.ToString())
+                               + Ink.Tint(Ink.Mute, "):"));
 
             Player[] players = PhotonNetwork.PlayerList;
             for (int i = 0; i < players.Length; i++)
@@ -209,16 +232,23 @@ namespace TilesSkirmish
                     ? "Player " + players[i].ActorNumber
                     : players[i].NickName;
 
-                builder.AppendLine("  " + nick + "  -  " + ClassLibrary.Get((UnitClass)classId).Name
-                                   + (players[i].IsMasterClient ? "  (host)" : string.Empty));
+                bool isYou = players[i].ActorNumber == PhotonNetwork.LocalPlayer.ActorNumber;
+
+                builder.AppendLine("  " + Ink.Loud(isYou ? Ink.You : Ink.Cool, nick)
+                                   + Ink.Tint(Ink.Mute, "  -  " + ClassLibrary.Get((UnitClass)classId).Name)
+                                   + (players[i].IsMasterClient
+                                       ? Ink.Tint(Ink.Warn, "  (host)")
+                                       : string.Empty));
             }
             rosterText.text = builder.ToString();
 
             bool enough = PhotonNetwork.CurrentRoom.PlayerCount >= 2;
             startButton.interactable = enough;
             startHintText.text = enough
-                ? "Anyone may call the muster.        [Enter] begin        [Esc] leave"
-                : "At least two combatants are needed.        [Esc] leave";
+                ? Ink.Tint(Ink.Mute, "Anyone may call the muster.        ") + Key("Enter")
+                  + Ink.Tint(Ink.Mute, " begin        ") + Key("Esc") + Ink.Tint(Ink.Mute, " leave")
+                : Ink.Tint(Ink.Warn, "At least two combatants are needed.")
+                  + Ink.Tint(Ink.Mute, "        ") + Key("Esc") + Ink.Tint(Ink.Mute, " leave");
         }
 
         void RefreshBattle()
@@ -231,8 +261,11 @@ namespace TilesSkirmish
                 selfClassIcon.enabled = me != null;
                 if (me != null) selfClassIcon.sprite = IconForClass(me.Class);
 
-                selfNameText.text = me == null ? "Spectating" : "Fallen";
-                selfHpText.text = me == null ? "Joined after the muster" : "You fight again next round";
+                selfNameText.text = me == null
+                    ? Ink.Tint(Ink.Mute, "Spectating")
+                    : Ink.Loud(Ink.Bad, "Fallen");
+                selfHpText.text = Ink.Tint(Ink.Mute,
+                    me == null ? "Joined after the muster" : "You fight again next round");
                 selfDamageText.text = string.Empty;
                 selfRangeText.text = string.Empty;
                 selfSightText.text = string.Empty;
@@ -248,32 +281,52 @@ namespace TilesSkirmish
 
                 selfClassIcon.enabled = true;
                 selfClassIcon.sprite = IconForClass(me.Class);
-                selfNameText.text = def.Name;
+                selfNameText.text = Ink.Bold(def.Name);
 
-                selfHpText.text = me.Hp + " / " + def.MaxHp;
-                selfDamageText.text = def.AttackDamage.ToString();
-                selfRangeText.text = def.AttackRange.ToString() + "   (move " + def.MoveRange + ")";
-                selfSightText.text = def.Vision.ToString();
-                selfSkillText.text = def.SkillName + (me.Cooldown > 0 ? "\nready in " + me.Cooldown : "\nready");
+                selfHpText.text = Ink.Loud(HpColour(me.Hp, def.MaxHp), me.Hp.ToString())
+                                  + Ink.Tint(Ink.Mute, " / " + def.MaxHp);
+                selfDamageText.text = Ink.Loud(Ink.Bad, def.AttackDamage.ToString());
+                selfRangeText.text = Ink.Loud(Ink.Cool, def.AttackRange.ToString())
+                                     + Ink.Tint(Ink.Mute, "   (move ")
+                                     + Ink.Loud(Ink.Cool, def.MoveRange.ToString())
+                                     + Ink.Tint(Ink.Mute, ")");
+                selfSightText.text = Ink.Loud(Ink.Cool, def.Vision.ToString());
+                selfSkillText.text = Ink.Bold(def.SkillName) + "\n"
+                                     + (me.Cooldown > 0
+                                         ? Ink.Tint(Ink.Warn, "ready in " + me.Cooldown)
+                                         : Ink.Loud(Ink.Good, "ready"));
                 ShowSkillArt(me.Class, me.Cooldown <= 0);
 
                 SetOrderButtons(!resolving);
                 if (!resolving) skillButton.interactable = me.Cooldown <= 0;
 
                 if (resolving)
-                    orderHintText.text = "The tick plays out...";
+                    orderHintText.text = Ink.Tint(Ink.Warn, "The tick plays out...");
                 else if (match.OrderLocked)
-                    orderHintText.text = "Order set: " + match.PendingType
-                                         + ".  Waiting for the tick - pick again to change it.";
+                    orderHintText.text = Ink.Tint(Ink.Mute, "Order set: ")
+                                         + Ink.Loud(Ink.Good, match.PendingType.ToString())
+                                         + Ink.Tint(Ink.Mute, ".  Waiting for the tick - pick again to change it.");
                 else if (match.HighlightCells.Count > 0)
-                    orderHintText.text = "Aiming " + match.PendingType
-                                         + " - click a tile, or [arrows] to aim and [Enter] to commit, [Esc] to back out.";
+                    orderHintText.text = Ink.Tint(Ink.Mute, "Aiming ")
+                                         + Ink.Loud(Ink.Warn, match.PendingType.ToString())
+                                         + Ink.Tint(Ink.Mute, " - click a tile, or ") + Key("arrows")
+                                         + Ink.Tint(Ink.Mute, " to aim and ") + Key("Enter")
+                                         + Ink.Tint(Ink.Mute, " to commit, ") + Key("Esc")
+                                         + Ink.Tint(Ink.Mute, " to back out.");
                 else
-                    orderHintText.text = "Choose an action:  [1] Move   [2] Attack   [3] Skill   [4] Hold";
+                    orderHintText.text = Ink.Tint(Ink.Mute, "Choose an action:  ")
+                                         + Key("1") + Ink.Tint(Ink.Mute, " Move   ")
+                                         + Key("2") + Ink.Tint(Ink.Mute, " Attack   ")
+                                         + Key("3") + Ink.Tint(Ink.Mute, " Skill   ")
+                                         + Key("4") + Ink.Tint(Ink.Mute, " Hold");
             }
 
-            aliveText.text = match.AliveCount() + " / " + match.Units.Count;
-            zoneText.text = "safe radius " + match.ZoneRadius;
+            // Amber once the field is down to the last few: the endgame is worth noticing.
+            int alive = match.AliveCount();
+            aliveText.text = Ink.Loud(alive <= 2 ? Ink.Warn : Ink.Good, alive.ToString())
+                             + Ink.Tint(Ink.Mute, " / " + match.Units.Count);
+            zoneText.text = Ink.Tint(Ink.Mute, "safe radius ")
+                            + Ink.Loud(Ink.Warn, match.ZoneRadius.ToString());
             logText.text = match.Log;
         }
 
@@ -351,7 +404,7 @@ namespace TilesSkirmish
             {
                 inspectTitleText.text = "Tile";
                 inspectTerrainIcon.enabled = false;
-                inspectTerrainText.text = "Hover a tile";
+                inspectTerrainText.text = Ink.Tint(Ink.Mute, "Hover a tile");
                 inspectTraitsText.text = string.Empty;
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
@@ -359,14 +412,15 @@ namespace TilesSkirmish
             }
 
             TerrainType terrain = match.Map.At(cell);
-            inspectTitleText.text = "Tile " + match.Map.X(cell) + "," + match.Map.Y(cell);
+            inspectTitleText.text = Ink.Tint(Ink.Mute, "Tile ")
+                                    + Ink.Bold(match.Map.X(cell) + "," + match.Map.Y(cell));
 
             bool known = match.Fog == null || match.Fog.IsExplored(cell);
             if (!known)
             {
                 inspectTerrainIcon.enabled = false;
-                inspectTerrainText.text = "Unscouted";
-                inspectTraitsText.text = "You have not seen this ground.";
+                inspectTerrainText.text = Ink.Loud(Ink.Mute, "Unscouted");
+                inspectTraitsText.text = Ink.Tint(Ink.Mute, "You have not seen this ground.");
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
                 return;
@@ -376,22 +430,59 @@ namespace TilesSkirmish
             if (inspectTerrainIcon.enabled)
                 inspectTerrainIcon.sprite = terrainIcons[Mathf.Clamp((int)terrain, 0, terrainIcons.Length - 1)];
 
-            inspectTerrainText.text = TerrainLibrary.Name(terrain);
+            inspectTerrainText.text = Ink.Bold(TerrainLibrary.Name(terrain));
 
             builder.Length = 0;
-            builder.Append(TerrainLibrary.Traits(terrain));
+            AppendTraits(terrain);
             builder.AppendLine();
-            builder.Append(match.IsInZone(cell) ? "Safe ground" : "In the mists - takes damage");
+            builder.Append(match.IsInZone(cell)
+                ? Ink.Loud(Ink.Good, "Safe ground")
+                : Ink.Loud(Ink.Bad, "In the mists - takes damage"));
 
             UnitState me = match.LocalUnit();
             if (me != null)
             {
                 builder.AppendLine();
-                builder.Append(match.Map.Distance(me.Cell, cell) + " tiles away");
+                builder.Append(Ink.Loud(Ink.Cool, match.Map.Distance(me.Cell, cell).ToString())
+                               + Ink.Tint(Ink.Mute, " tiles away"));
             }
             inspectTraitsText.text = builder.ToString();
 
             DescribeOccupant(cell);
+        }
+
+        /// <summary>
+        /// The tile's rules, in the colours the rest of the HUD uses: green helps you, red is against
+        /// you, grey is the absence of either.
+        ///
+        /// Built from the same predicates the simulation reads - <see cref="TerrainLibrary"/>'s
+        /// <c>BlocksVision</c>, <c>CoverPercent</c> and <c>IsPassable</c> - rather than from a
+        /// hand-written sentence per terrain type, so a line here cannot drift from the rule it
+        /// describes. Which lines appear is unchanged: a sight line only where sight is remarkable,
+        /// and no cover line on ground you cannot stand on.
+        /// </summary>
+        void AppendTraits(TerrainType terrain)
+        {
+            bool passable = TerrainLibrary.IsPassable(terrain);
+
+            if (TerrainLibrary.BlocksVision(terrain))
+                builder.AppendLine(Ink.Loud(Ink.Bad, "Blocks line of sight"));
+            else if (!passable)
+                // Water is the one tile you can see across but not walk into, and that distinction is
+                // the whole reason to inspect it.
+                builder.AppendLine(Ink.Tint(Ink.Mute, "You can see over it"));
+
+            if (passable)
+            {
+                int cover = TerrainLibrary.CoverPercent(terrain);
+                builder.AppendLine(cover > 0
+                    ? Ink.Loud(Ink.Good, cover + "% cover")
+                    : Ink.Tint(Ink.Mute, "No cover"));
+            }
+
+            builder.Append(passable
+                ? Ink.Loud(Ink.Good, "Passable")
+                : Ink.Loud(Ink.Bad, "Impassable"));
         }
 
         void DescribeOccupant(int cell)
@@ -403,8 +494,8 @@ namespace TilesSkirmish
             {
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = match.Fog != null && !match.Fog.IsVisible(cell)
-                    ? "Out of sight - anything could be here."
-                    : "No one here.";
+                    ? Ink.Tint(Ink.Warn, "Out of sight - anything could be here.")
+                    : Ink.Tint(Ink.Mute, "No one here.");
                 return;
             }
 
@@ -416,9 +507,15 @@ namespace TilesSkirmish
             inspectUnitIcon.enabled = def.Icon != null;
 
             builder.Length = 0;
-            builder.AppendLine(isYou ? unit.Nick + "  (you)" : unit.Nick);
-            builder.AppendLine(def.Name + "   " + unit.Hp + " / " + def.MaxHp + " HP");
-            builder.Append("hits for " + def.AttackDamage + " at range " + def.AttackRange);
+            builder.AppendLine(Ink.Loud(isYou ? Ink.You : Ink.Cool, unit.Nick)
+                               + (isYou ? Ink.Tint(Ink.You, "  (you)") : string.Empty));
+            builder.AppendLine(Ink.Tint(Ink.Mute, def.Name + "   ")
+                               + Ink.Loud(HpColour(unit.Hp, def.MaxHp), unit.Hp + " / " + def.MaxHp)
+                               + Ink.Tint(Ink.Mute, " HP"));
+            builder.Append(Ink.Tint(Ink.Mute, "hits for ")
+                           + Ink.Loud(Ink.Bad, def.AttackDamage.ToString())
+                           + Ink.Tint(Ink.Mute, " at range ")
+                           + Ink.Loud(Ink.Cool, def.AttackRange.ToString()));
             inspectUnitText.text = builder.ToString();
         }
 
@@ -468,7 +565,7 @@ namespace TilesSkirmish
 
             if (match.WinnerActor < 0)
             {
-                resultText.text = "No one is left standing.\n\n[Enter] fight again        [Esc] leave";
+                resultText.text = Ink.Loud(Ink.Mute, "No one is left standing.") + "\n\n" + ResultKeys();
                 return;
             }
 
@@ -480,9 +577,15 @@ namespace TilesSkirmish
                 if (match.Units[i].ActorNumber == match.WinnerActor) name = match.Units[i].Nick;
 
             resultText.text = (isLocal
-                                  ? "You hold the field.\nVictory."
-                                  : name + " holds the field.")
-                              + "\n\n[Enter] fight again        [Esc] leave";
+                                  ? Ink.Tint(Ink.Good, "You hold the field.\n") + Ink.Loud(Ink.Good, "Victory.")
+                                  : Ink.Loud(Ink.Cool, name) + Ink.Tint(Ink.Mute, " holds the field."))
+                              + "\n\n" + ResultKeys();
+        }
+
+        static string ResultKeys()
+        {
+            return Key("Enter") + Ink.Tint(Ink.Mute, " fight again        ")
+                   + Key("Esc") + Ink.Tint(Ink.Mute, " leave");
         }
     }
 }

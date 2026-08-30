@@ -788,7 +788,7 @@ namespace TilesSkirmish
             // Evaluated after the increment, so this is a warning about the turn players are about
             // to plan - not the one just resolved.
             if (ZoneShrinksNextResolve)
-                log.AppendLine(LogInk.Tint(LogInk.ZoneWarn,
+                log.AppendLine(Ink.Tint(Ink.ZoneWarn,
                     "The mists stir. Safe ground shrinks at the end of this turn."));
 
             BroadcastTick(acting, hits, log.ToString(), startCells, startAlive);
@@ -964,7 +964,7 @@ namespace TilesSkirmish
             if (ZoneShrinksNextResolve)
             {
                 ZoneRadius--;
-                log.AppendLine(LogInk.Loud(LogInk.Zone,
+                log.AppendLine(Ink.Loud(Ink.Zone,
                     "The mists close in. Safe ground shrinks to " + ZoneRadius + "."));
             }
 
@@ -973,7 +973,7 @@ namespace TilesSkirmish
             {
                 if (!Units[i].Alive || IsInZone(Units[i].Cell)) continue;
                 damage[i] += tickDamage;
-                log.AppendLine(LogInk.Tint(LogInk.Wither,
+                log.AppendLine(Ink.Tint(Ink.Wither,
                     Units[i].Nick + " is withering in the mist (" + tickDamage + ")."));
             }
         }

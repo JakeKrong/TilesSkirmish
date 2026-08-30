@@ -23,6 +23,17 @@ public static class ArtPreview
     /// <summary>Output pixels per world unit. Big enough to judge detail, small enough to eyeball whole.</summary>
     const int Cell = 160;
 
+    /// <summary>
+    /// Roughly how many screen pixels one world unit covers in play: the Game camera is orthographic
+    /// at size 10.2, so 20.4 world units fill the screen height - about 53px per unit at 1080p and 35
+    /// at 720p. The 96px source sprites are therefore shown at well under half size, which is the only
+    /// scale at which readability actually matters.
+    /// </summary>
+    const int TrueCell = 48;
+
+    /// <summary>Nearest-neighbour magnification applied *after* compositing at true size.</summary>
+    const int TrueZoom = 3;
+
     /// <summary>Matches BattleView's unit scale, so relative sizing here is not a lie.</summary>
     const float UnitScale = 1.02f;
 
@@ -50,6 +61,7 @@ public static class ArtPreview
         Directory.CreateDirectory(OutDir);
 
         BuildUnitSheet();
+        BuildTrueSizeSheet();
         BuildTerrainSheet();
         BuildUiSheet();
 
@@ -97,6 +109,39 @@ public static class ArtPreview
         sheet.Save(OutDir + "/art_units.png");
         Debug.Log("art_units.png columns: " + string.Join(", ", labels.ToArray())
                   + "  |  rows top-to-bottom: " + string.Join(", ", Terrain));
+    }
+
+    /// <summary>
+    /// The same grid composited at true on-screen size and only then magnified, so the downscaling
+    /// the GPU does in play is baked in. Detail that survives here is detail a player will actually
+    /// see; anything that only reads on the big sheet is being drawn for nobody.
+    /// </summary>
+    static void BuildTrueSizeSheet()
+    {
+        var tiles = new List<Layer>();
+        foreach (string t in Terrain) tiles.Add(Load(ArtDir + "/terrain_" + t + ".png"));
+
+        var units = new List<Layer>();
+        foreach (string cls in Classes)
+            foreach (string pose in Poses)
+                units.Add(Load(ArtDir + "/unit_" + cls + "_" + pose + ".png"));
+
+        var sheet = new Sheet(units.Count * TrueCell, tiles.Count * TrueCell, Backdrop);
+
+        for (int r = 0; r < tiles.Count; r++)
+        {
+            for (int c = 0; c < units.Count; c++)
+            {
+                int y = (tiles.Count - 1 - r) * TrueCell;
+                sheet.Draw(tiles[r], c * TrueCell, y, TrueCell, TrueCell);
+
+                int unitSize = Mathf.RoundToInt(TrueCell * UnitScale);
+                int inset = (TrueCell - unitSize) / 2;
+                sheet.Draw(units[c], c * TrueCell + inset, y + inset, unitSize, unitSize);
+            }
+        }
+
+        sheet.SaveMagnified(OutDir + "/art_truesize.png", TrueZoom);
     }
 
     /// <summary>Tiles alone at generous scale, for judging surface texture rather than readability.</summary>
@@ -234,8 +279,30 @@ public static class ArtPreview
 
         public void Save(string path)
         {
-            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
-            tex.SetPixels(pixels);
+            Write(path, pixels, width, height);
+        }
+
+        /// <summary>
+        /// Blows the sheet up by a whole-number factor with no interpolation, so what you inspect is
+        /// exactly the pixels that were composited - just bigger.
+        /// </summary>
+        public void SaveMagnified(string path, int factor)
+        {
+            int w = width * factor;
+            int h = height * factor;
+            var big = new Color[w * h];
+
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    big[y * w + x] = pixels[(y / factor) * width + (x / factor)];
+
+            Write(path, big, w, h);
+        }
+
+        static void Write(string path, Color[] data, int w, int h)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.SetPixels(data);
             tex.Apply();
             File.WriteAllBytes(path, tex.EncodeToPNG());
             Object.DestroyImmediate(tex);

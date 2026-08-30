@@ -40,6 +40,18 @@ public static class TileRhythmSetup
     static readonly Color Arcane = new Color(0.55f, 0.85f, 0.95f);
     static readonly Color Crimson = new Color(0.70f, 0.22f, 0.22f);
 
+    // Character finishing. Flat fills of similar value to the tile beneath them - steel on rock,
+    // green on forest - lose their silhouette entirely without a contour, so every unit gets one.
+    // Near-black rather than black: pure black crushes against the darker tiles.
+    static readonly Color Contour = new Color(0.09f, 0.08f, 0.12f, 1f);
+    const float ContourWidth = 2f;
+
+    /// <summary>
+    /// How far the figure is shrunk before outlining, to leave the contour somewhere to go. The
+    /// contour then grows it back, so the unit's apparent size on the board barely changes.
+    /// </summary>
+    const float FigureInset = 0.94f;
+
     [MenuItem("TileRhythm/Regenerate Art and Audio")]
     public static void RegenerateArtAndAudio()
     {
@@ -293,6 +305,55 @@ public static class TileRhythmSetup
     }
 
     /// <summary>
+    /// Shrinks the image about its centre, leaving transparent margin at the edges.
+    ///
+    /// Outlining grows a silhouette outwards, and several poses already run right up to the canvas
+    /// edge - the mage's raised orb reaches within a quarter-pixel of the top - so the contour would
+    /// be sliced off without this. Resampling the finished buffer avoids having to re-derive every
+    /// coordinate inside the four drawing routines.
+    /// </summary>
+    static Color[] Inset(Color[] pixels, int size, float scale)
+    {
+        var result = new Color[pixels.Length];
+        float centre = (size - 1) * 0.5f;
+
+        for (int y = 0; y < size; y++)
+        {
+            float sy = centre + (y - centre) / scale;
+
+            for (int x = 0; x < size; x++)
+            {
+                float sx = centre + (x - centre) / scale;
+                result[y * size + x] = SampleClear(pixels, size, sx, sy);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Bilinear sample that reads as fully transparent outside the buffer.</summary>
+    static Color SampleClear(Color[] pixels, int size, float x, float y)
+    {
+        int x0 = Mathf.FloorToInt(x);
+        int y0 = Mathf.FloorToInt(y);
+        float tx = x - x0;
+        float ty = y - y0;
+
+        Color c00 = TexelClear(pixels, size, x0, y0);
+        Color c10 = TexelClear(pixels, size, x0 + 1, y0);
+        Color c01 = TexelClear(pixels, size, x0, y0 + 1);
+        Color c11 = TexelClear(pixels, size, x0 + 1, y0 + 1);
+
+        return Color.Lerp(Color.Lerp(c00, c10, tx), Color.Lerp(c01, c11, tx), ty);
+    }
+
+    static Color TexelClear(Color[] pixels, int size, int x, int y)
+    {
+        if (x < 0 || x >= size || y < 0 || y >= size) return new Color(0f, 0f, 0f, 0f);
+        return pixels[y * size + x];
+    }
+
+    /// <summary>
     /// Multiplies a top-lit vertical ramp through the buffer, so flat fills gain a sense of a light
     /// source. Row 0 is the bottom of the image, matching <see cref="Canvas2D"/> and Texture2D.
     /// Alpha is left alone - only the shading changes.
@@ -335,21 +396,41 @@ public static class TileRhythmSetup
             {
                 var canvas = new Canvas2D(CharacterSize);
                 var pose = (UnitPose)p;
+                float shadow;
 
                 switch ((UnitClass)cls)
                 {
-                    case UnitClass.Knight: DrawKnight(canvas, pose); break;
-                    case UnitClass.Archer: DrawArcher(canvas, pose); break;
-                    case UnitClass.Mage: DrawMage(canvas, pose); break;
-                    default: DrawRogue(canvas, pose); break;
+                    case UnitClass.Knight: DrawKnight(canvas, pose); shadow = 0.38f; break;
+                    case UnitClass.Archer: DrawArcher(canvas, pose); shadow = 0.36f; break;
+                    case UnitClass.Mage: DrawMage(canvas, pose); shadow = 0.38f; break;
+                    default: DrawRogue(canvas, pose); shadow = 0.34f; break;
                 }
 
                 result[ClassLibrary.SpriteIndex((UnitClass)cls, pose)] = Encode(
                     "unit_" + classNames[cls] + "_" + poseNames[p],
-                    CharacterSize, canvas.Pixels, CharacterSize);
+                    CharacterSize, FinishCharacter(canvas.Pixels, shadow), CharacterSize);
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Turns a raw figure into a finished unit sprite: shrink to make room for the contour, shade,
+    /// outline, then slide the ground shadow in underneath.
+    ///
+    /// The shadow is composited last, and deliberately not outlined - a contoured ellipse under every
+    /// unit stops reading as a shadow and starts reading as a second object lying on the tile.
+    /// </summary>
+    static Color[] FinishCharacter(Color[] figure, float shadowRadius)
+    {
+        Color[] body = Inset(figure, CharacterSize, FigureInset);
+        body = ShadeVertical(body, CharacterSize, 0.10f, 0.14f);
+        body = Outline(body, CharacterSize, Contour, ContourWidth);
+
+        var ground = new Canvas2D(CharacterSize);
+        ground.Ellipse(0f, -0.86f, shadowRadius, shadowRadius * 0.24f, Shade);
+
+        return Over(body, ground.Pixels);
     }
 
     static void DrawKnight(Canvas2D c, UnitPose pose)
@@ -357,7 +438,6 @@ public static class TileRhythmSetup
         float lean = pose == UnitPose.Attack ? 0.08f : 0f;
         float drop = pose == UnitPose.Guard ? -0.07f : 0f;
 
-        c.Ellipse(0f, -0.86f, 0.38f, 0.09f, Shade);
         c.Capsule(lean - 0.14f, -0.76f + drop, lean - 0.12f, -0.34f + drop, 0.085f, SteelDark);
         c.Capsule(lean + 0.14f, -0.76f + drop, lean + 0.12f, -0.34f + drop, 0.085f, SteelDark);
 
@@ -402,7 +482,6 @@ public static class TileRhythmSetup
         float lean = pose == UnitPose.Attack ? 0.05f : 0f;
         float drop = pose == UnitPose.Guard ? -0.09f : 0f;
 
-        c.Ellipse(0f, -0.86f, 0.36f, 0.09f, Shade);
         c.Capsule(lean - 0.13f, -0.76f + drop, lean - 0.11f, -0.34f + drop, 0.08f, LeatherDark);
         c.Capsule(lean + 0.13f, -0.76f + drop, lean + 0.11f, -0.34f + drop, 0.08f, LeatherDark);
 
@@ -442,7 +521,6 @@ public static class TileRhythmSetup
         float lean = pose == UnitPose.Attack ? 0.05f : 0f;
         float drop = pose == UnitPose.Guard ? -0.05f : 0f;
 
-        c.Ellipse(0f, -0.86f, 0.38f, 0.09f, Shade);
 
         c.Tri(new Vector2(lean - 0.38f, -0.78f + drop), new Vector2(lean + 0.38f, -0.78f + drop),
             new Vector2(lean, 0.26f + drop), MagePurple);
@@ -478,7 +556,6 @@ public static class TileRhythmSetup
         float lean = pose == UnitPose.Attack ? 0.10f : 0f;
         float drop = pose == UnitPose.Guard ? -0.12f : 0f;
 
-        c.Ellipse(0f, -0.86f, 0.34f, 0.08f, Shade);
         c.Tri(new Vector2(lean - 0.36f, -0.78f + drop), new Vector2(lean + 0.08f, -0.78f + drop),
             new Vector2(lean - 0.06f, 0.34f + drop), new Color(0.22f, 0.22f, 0.30f));
 

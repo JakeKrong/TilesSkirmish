@@ -209,6 +209,118 @@ public static class TileRhythmSetup
         }
     }
 
+    // ================================================================ pixel post-processing
+
+    /// <summary>
+    /// Straight-alpha "src over dst", matching <see cref="Canvas2D.Blend"/>. Kept as a free function
+    /// because the post-process passes below composite whole buffers rather than single primitives.
+    /// </summary>
+    static Color OverOne(Color src, Color dst)
+    {
+        float outAlpha = src.a + dst.a * (1f - src.a);
+        if (outAlpha <= 0.0001f) return new Color(0f, 0f, 0f, 0f);
+
+        float inv = dst.a * (1f - src.a);
+        return new Color(
+            (src.r * src.a + dst.r * inv) / outAlpha,
+            (src.g * src.a + dst.g * inv) / outAlpha,
+            (src.b * src.a + dst.b * inv) / outAlpha,
+            outAlpha);
+    }
+
+    /// <summary>Lays <paramref name="top"/> over <paramref name="bottom"/> into a fresh buffer.</summary>
+    static Color[] Over(Color[] top, Color[] bottom)
+    {
+        var result = new Color[top.Length];
+        for (int i = 0; i < top.Length; i++) result[i] = OverOne(top[i], bottom[i]);
+        return result;
+    }
+
+    /// <summary>
+    /// Grows the source silhouette by <paramref name="thickness"/> pixels and returns the grown shape
+    /// in <paramref name="color"/>, ready to sit *behind* the original. Flat-colour figures read as
+    /// mush against a busy tile without this contour.
+    ///
+    /// The grow is distance-weighted rather than a plain neighbourhood max, so the outer edge stays
+    /// antialiased instead of turning into a staircase.
+    /// </summary>
+    static Color[] OutlineLayer(Color[] pixels, int size, Color color, float thickness)
+    {
+        var layer = new Color[pixels.Length];
+        int reach = Mathf.CeilToInt(thickness) + 1;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float grown = 0f;
+
+                for (int dy = -reach; dy <= reach && grown < 1f; dy++)
+                {
+                    int sy = y + dy;
+                    if (sy < 0 || sy >= size) continue;
+
+                    for (int dx = -reach; dx <= reach; dx++)
+                    {
+                        int sx = x + dx;
+                        if (sx < 0 || sx >= size) continue;
+
+                        float alpha = pixels[sy * size + sx].a;
+                        if (alpha <= 0f) continue;
+
+                        float falloff = Mathf.Clamp01(thickness + 0.5f - Mathf.Sqrt(dx * dx + dy * dy));
+                        if (falloff <= 0f) continue;
+
+                        grown = Mathf.Max(grown, alpha * falloff);
+                        if (grown >= 1f) break;
+                    }
+                }
+
+                layer[y * size + x] = new Color(color.r, color.g, color.b, color.a * grown);
+            }
+        }
+
+        return layer;
+    }
+
+    /// <summary>
+    /// Convenience wrapper: contour <paramref name="pixels"/> in place by compositing it over its own
+    /// outline layer.
+    /// </summary>
+    static Color[] Outline(Color[] pixels, int size, Color color, float thickness)
+    {
+        return Over(pixels, OutlineLayer(pixels, size, color, thickness));
+    }
+
+    /// <summary>
+    /// Multiplies a top-lit vertical ramp through the buffer, so flat fills gain a sense of a light
+    /// source. Row 0 is the bottom of the image, matching <see cref="Canvas2D"/> and Texture2D.
+    /// Alpha is left alone - only the shading changes.
+    /// </summary>
+    static Color[] ShadeVertical(Color[] pixels, int size, float topLift, float bottomDrop)
+    {
+        var result = new Color[pixels.Length];
+
+        for (int y = 0; y < size; y++)
+        {
+            float height = size <= 1 ? 1f : y / (float)(size - 1);
+            float factor = Mathf.Lerp(1f - bottomDrop, 1f + topLift, height);
+
+            for (int x = 0; x < size; x++)
+            {
+                int i = y * size + x;
+                Color c = pixels[i];
+                result[i] = new Color(
+                    Mathf.Clamp01(c.r * factor),
+                    Mathf.Clamp01(c.g * factor),
+                    Mathf.Clamp01(c.b * factor),
+                    c.a);
+            }
+        }
+
+        return result;
+    }
+
     // ================================================================ characters
 
     static Sprite[] PaintCharacters()

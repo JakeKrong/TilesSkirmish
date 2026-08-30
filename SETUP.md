@@ -1,4 +1,4 @@
-# TileRhythm — a medieval skirmish of tiles
+# TilesSkirmish — a medieval battle royale on a grid
 
 Grid-based multiplayer battle royale. Everyone meets in one hall, picks a class, and any player
 can call the muster once two are present. The match then runs on a **5-second tick**: you plan one
@@ -16,12 +16,12 @@ needs generating before a first run.
 
 ### Regenerating the art
 
-**TileRhythm > Regenerate Art and Audio** repaints the procedural sprites in `Assets/Art` and
+**TilesSkirmish > Regenerate Art and Audio** repaints the procedural sprites in `Assets/Art` and
 re-synthesises the sound effects in `Assets/Audio`. It touches assets only, never scenes. Each file
 is rewritten in place so its `.meta` — and therefore its GUID — is preserved, which is what keeps
 every existing scene reference pointing at the right sprite.
 
-Only run it after changing a painting routine in `Assets/Editor/TileRhythmSetup.cs`. The skill art
+Only run it after changing a painting routine in `Assets/Editor/TilesSkirmishSetup.cs`. The skill art
 in `Assets/Art/Skills` is hand-drawn and never painted over; that pass only enforces import settings.
 
 ## The loop
@@ -140,7 +140,7 @@ generated programmatically.
 | [BattleView.cs](Assets/Scripts/BattleView.cs) | Board, fog, zone, units, targeting overlays |
 | [BattleHUD.cs](Assets/Scripts/BattleHUD.cs) | Waiting room, order bar, result screen |
 | [LobbyUI.cs](Assets/Scripts/LobbyUI.cs) | Class picker, joins the one shared hall |
-| [TileRhythmSetup.cs](Assets/Editor/TileRhythmSetup.cs) | The generator described above |
+| [TilesSkirmishSetup.cs](Assets/Editor/TilesSkirmishSetup.cs) | The generator described above |
 
 Terrain comes from a **seed the master broadcasts**, rebuilt locally by every client through an
 xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.

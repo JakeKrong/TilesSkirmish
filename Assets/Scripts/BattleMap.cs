@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>
     /// xorshift32. Used instead of System.Random so every client generates byte-identical

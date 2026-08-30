@@ -1,5 +1,5 @@
 using System.IO;
-using TileRhythm;
+using TilesSkirmish;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 /// in place, which leaves the file's .meta - and therefore its GUID - untouched, so every scene
 /// and prefab reference to that sprite survives the regeneration.
 /// </summary>
-public static class TileRhythmSetup
+public static class TilesSkirmishSetup
 {
     const string ArtDir = "Assets/Art";
     const string SkillDir = "Assets/Art/Skills";
@@ -52,7 +52,7 @@ public static class TileRhythmSetup
     /// </summary>
     const float FigureInset = 0.94f;
 
-    [MenuItem("TileRhythm/Regenerate Art and Audio")]
+    [MenuItem("TilesSkirmish/Regenerate Art and Audio")]
     public static void RegenerateArtAndAudio()
     {
         EnsureFolder(ArtDir);
@@ -81,7 +81,7 @@ public static class TileRhythmSetup
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        Debug.Log("TileRhythm art and audio regenerated in place. "
+        Debug.Log("TilesSkirmish art and audio regenerated in place. "
                   + "Sprite GUIDs are unchanged, so scene and prefab references still resolve.");
     }
 

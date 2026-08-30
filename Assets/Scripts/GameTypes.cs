@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     public enum TerrainType : byte { Plain = 0, Forest = 1, Rock = 2, Water = 3, Ruins = 4 }
 

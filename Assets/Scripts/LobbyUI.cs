@@ -6,7 +6,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Hashtable = ExitGames.Client.Photon.Hashtable;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>Class picker, then straight into the one shared hall everybody meets in.</summary>
     public class LobbyUI : MonoBehaviourPunCallbacks

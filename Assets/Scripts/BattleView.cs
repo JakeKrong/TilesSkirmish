@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>Draws the board, the fog, the zone and everyone standing on it.</summary>
     public class BattleView : MonoBehaviour

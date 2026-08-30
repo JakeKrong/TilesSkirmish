@@ -2113,7 +2113,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 1
     m_LineSpacing: 1.1
-  m_Text: TileRhythm
+  m_Text: TilesSkirmish
 --- !u!222 &683509727
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -3364,7 +3364,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 0bbfc6ff948863e4096004579a1496ed, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TileRhythm.LobbyUI
+  m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.LobbyUI
   gameVersion: 1
   fixedRegion: asia
   classButtons:
@@ -4432,7 +4432,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2c50005f74272fe43a142e225c47b81d, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TileRhythm.AudioBank
+  m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.AudioBank
   uiMove: {fileID: 8300000, guid: 1507952d89f967c47ae00f52edf14e97, type: 3}
   uiConfirm: {fileID: 8300000, guid: faa478ba058ae074ba5d8a363c630f44, type: 3}
   uiCancel: {fileID: 8300000, guid: 69c9ae9968315ce40bc88c5d7fbf4f3c, type: 3}

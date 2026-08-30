@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>Survives the Lobby -> Game scene load and remembers the pick between sessions.</summary>
     public static class CharacterChoice

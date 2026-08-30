@@ -147,7 +147,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 0e1e4978a85f3a34bb6e1e82a8ae601c, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TileRhythm.MatchController
+  m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.MatchController
   view: {fileID: 1804913123}
   hud: {fileID: 1481252672}
   mapWidth: 14
@@ -4758,7 +4758,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2c50005f74272fe43a142e225c47b81d, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TileRhythm.AudioBank
+  m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.AudioBank
   uiMove: {fileID: 8300000, guid: 1507952d89f967c47ae00f52edf14e97, type: 3}
   uiConfirm: {fileID: 8300000, guid: faa478ba058ae074ba5d8a363c630f44, type: 3}
   uiCancel: {fileID: 8300000, guid: 69c9ae9968315ce40bc88c5d7fbf4f3c, type: 3}
@@ -5712,7 +5712,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6692a8792f9dc6b4b998317dc60ec9d2, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TileRhythm.BattleHUD
+  m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.BattleHUD
   match: {fileID: 2715734}
   waitingPanel: {fileID: 1892364885}
   battlePanel: {fileID: 1978327817}
@@ -7191,7 +7191,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2900e44425d650c439e7845ca14150ed, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TileRhythm.BattleView
+  m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.BattleView
   terrainSprites:
   - {fileID: 21300000, guid: 4550eb60dd5083f42abaa714932c2b44, type: 3}
   - {fileID: 21300000, guid: c9460391a16f6f9459760d0560685dc2, type: 3}

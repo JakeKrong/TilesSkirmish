@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d98f64cd856f47a45a10ff87f7c87a96, type: 3}
   m_Name: Class_Mage
-  m_EditorClassIdentifier: Assembly-CSharp::TileRhythm.ClassDef
+  m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.ClassDef
   Id: 2
   Name: Mage
   Blurb: Frail, but cover will not save you.

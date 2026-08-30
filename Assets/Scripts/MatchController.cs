@@ -8,7 +8,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using Hashtable = ExitGames.Client.Photon.Hashtable;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>
     /// Drives the match. The master client is the only authority: it collects one order per player

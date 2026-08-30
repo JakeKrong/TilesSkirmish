@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>
     /// Per-client visibility. Terrain stays drawn once explored; enemies are only drawn while

@@ -5,7 +5,7 @@ using Photon.Realtime;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>Waiting room, order bar, tile inspector and result screen. Never mutates match state.</summary>
     public class BattleHUD : MonoBehaviour

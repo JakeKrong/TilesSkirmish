@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>
     /// Closing the game down. Three build targets behave differently enough that the call sites

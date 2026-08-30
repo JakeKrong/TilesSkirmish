@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     /// <summary>
     /// One playable class, authored as an asset under Assets/Resources/Classes so balance can be
@@ -9,7 +9,7 @@ namespace TileRhythm
     /// Every client resolves these from its own build, so two players only agree on the numbers if
     /// they are running the same build. Treat a change here as a version bump, not a hot fix.
     /// </summary>
-    [CreateAssetMenu(fileName = "Class_", menuName = "TileRhythm/Class Definition")]
+    [CreateAssetMenu(fileName = "Class_", menuName = "TilesSkirmish/Class Definition")]
     public class ClassDef : ScriptableObject
     {
         [Tooltip("Which enum member this asset supplies. The lookup is keyed on this, not on file order.")]

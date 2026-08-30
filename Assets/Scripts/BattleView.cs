@@ -49,6 +49,12 @@ namespace TilesSkirmish
         public float lungeDistance = 0.42f;
         public float hitFlashStart = 0.42f;
 
+        [Header("Concealment")]
+        [Tooltip("Opacity of a unit standing in the woods. Cover is worth 30% there and the tile " +
+                 "blocks line of sight, but nothing on the board said so until you opened the " +
+                 "inspector. 1 turns the effect off.")]
+        [Range(0.2f, 1f)] public float concealedAlpha = 0.55f;
+
         int width, height;
         SpriteRenderer[] tiles;
         readonly List<SpriteRenderer> overlays = new List<SpriteRenderer>();
@@ -484,7 +490,15 @@ namespace TilesSkirmish
                 UnitPose pose = playing ? ClassLibrary.PoseFor(unit.Class, action) : UnitPose.Idle;
 
                 units[i].sprite = SpriteForUnit(unit.Class, pose);
-                units[i].color = unit.Alive ? Color.white : new Color(1f, 1f, 1f, 0.35f);
+
+                // Your own piece only fades halfway. Losing track of it in the woods is a bug, not
+                // concealment - and the dark classes at full fade are very close to invisible on
+                // that tile.
+                float cover = ConcealmentFor(match, i, t, playing);
+                float floor = isLocal ? Mathf.Lerp(1f, concealedAlpha, 0.5f) : concealedAlpha;
+                float hidden = Mathf.Lerp(1f, floor, cover);
+
+                units[i].color = new Color(1f, 1f, 1f, unit.Alive ? hidden : hidden * 0.35f);
 
                 Vector3 position = PositionFor(match, i, action, t, playing);
                 units[i].transform.position = position;
@@ -492,10 +506,34 @@ namespace TilesSkirmish
 
                 rings[i].transform.position = position + new Vector3(0f, -tileSize * 0.34f, 0f);
                 rings[i].transform.localScale = new Vector3(tileSize * 0.62f, tileSize * 0.26f, 1f);
-                rings[i].color = isLocal
-                    ? new Color(1f, 0.85f, 0.30f, 0.95f)
-                    : PlayerColor(unit.ActorNumber);
+                // The ring fades with the figure. Leaving it solid would keep pointing at exactly the
+                // unit the woods are meant to be hiding.
+                Color ring = isLocal ? new Color(1f, 0.85f, 0.30f, 0.95f) : PlayerColor(unit.ActorNumber);
+                ring.a *= hidden;
+                rings[i].color = ring;
             }
+        }
+
+        /// <summary>
+        /// How deep in cover the unit is right now: 0 in the open, 1 in the woods.
+        ///
+        /// Interpolated across the beat rather than switched at the end of it. The sprite slides
+        /// between its old and new cell during playback, so snapping the opacity on arrival would
+        /// read as a flicker halfway through a move.
+        /// </summary>
+        static float ConcealmentFor(MatchController match, int index, float t, bool playing)
+        {
+            if (match.Map == null) return 0f;
+
+            float arriving = InCover(match.Map, match.Units[index].Cell);
+            if (!playing || match.PrevCells == null || index >= match.PrevCells.Length) return arriving;
+
+            return Mathf.Lerp(InCover(match.Map, match.PrevCells[index]), arriving, t);
+        }
+
+        static float InCover(BattleMap map, int cell)
+        {
+            return map.InBounds(cell) && map.At(cell) == TerrainType.Forest ? 1f : 0f;
         }
 
         static OrderType ActionFor(MatchController match, int index)

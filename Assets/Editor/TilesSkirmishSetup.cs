@@ -1186,12 +1186,29 @@ public static class TilesSkirmishSetup
         }
     }
 
-    /// <summary>Three trees of different sizes: trunk, canopy, and a lit side to give the canopy volume.</summary>
+    /// <summary>
+    /// A stand rather than a copse: four trees of different sizes with undergrowth filling the gaps
+    /// between them, so the tile reads as ground you would struggle through.
+    ///
+    /// Drawn back to front - descending ground line - so a nearer canopy overlaps the one behind it
+    /// instead of the draw order deciding depth at random.
+    /// </summary>
     static void ForestDetail(Canvas2D c)
     {
-        Tree(c, -0.42f, -0.14f, 0.31f);
-        Tree(c, 0.38f, 0.20f, 0.34f);
-        Tree(c, 0.06f, -0.56f, 0.23f);
+        Tree(c, -0.44f, 0.30f, 0.24f);
+        Tree(c, 0.40f, 0.14f, 0.28f);
+        Shrub(c, -0.64f, -0.02f, 0.13f);
+        Tree(c, -0.34f, -0.26f, 0.30f);
+        Shrub(c, 0.60f, -0.30f, 0.14f);
+        Tree(c, 0.16f, -0.58f, 0.22f);
+    }
+
+    /// <summary>Undergrowth: a canopy with no trunk under it, small enough to fill a gap rather than fight for it.</summary>
+    static void Shrub(Canvas2D c, float x, float y, float size)
+    {
+        c.Ellipse(x, y - size * 0.36f, size * 0.90f, size * 0.24f, Shade);
+        c.Ellipse(x, y, size, size * 0.80f, Canopy);
+        c.Ellipse(x - size * 0.32f, y + size * 0.32f, size * 0.38f, size * 0.26f, CanopyLit);
     }
 
     /// <summary>
@@ -1213,16 +1230,46 @@ public static class TilesSkirmishSetup
         c.Ellipse(x + spread * 0.16f, groundY + spread * 1.70f, spread * 0.22f, spread * 0.16f, CanopyLit);
     }
 
-    /// <summary>Faceted boulders. A lit cap and a dark skirt do more for solidity than any amount of outline.</summary>
+    /// <summary>
+    /// Faceted boulders with upright shards driven between them. Rounded masses alone read as a
+    /// pleasant rockery; the vertical spikes are what make it look like ground that would turn an
+    /// ankle. Back to front, like the woods.
+    /// </summary>
     static void RockDetail(Canvas2D c)
     {
-        Boulder(c, -0.34f, -0.22f, 0.30f, 0.22f);
-        Boulder(c, 0.32f, 0.16f, 0.25f, 0.19f);
-        Boulder(c, 0.02f, 0.56f, 0.15f, 0.12f);
+        Boulder(c, 0.30f, 0.42f, 0.20f, 0.16f);
+        Shard(c, -0.34f, 0.24f, 0.14f, 0.21f);
+        Boulder(c, -0.36f, -0.06f, 0.27f, 0.20f);
+        Shard(c, 0.50f, -0.14f, 0.15f, 0.23f);
+        Boulder(c, 0.20f, -0.44f, 0.25f, 0.19f);
 
-        c.Ellipse(-0.58f, 0.42f, 0.07f, 0.05f, StoneDark);
-        c.Ellipse(0.62f, -0.48f, 0.08f, 0.06f, StoneDark);
-        c.Ellipse(-0.16f, -0.62f, 0.06f, 0.045f, StoneDark);
+        // Scree in the gaps.
+        c.Ellipse(-0.62f, 0.52f, 0.07f, 0.05f, StoneDark);
+        c.Ellipse(0.64f, 0.34f, 0.06f, 0.045f, StoneDark);
+        c.Ellipse(-0.66f, -0.40f, 0.05f, 0.04f, StoneDark);
+        c.Ellipse(0.62f, -0.58f, 0.08f, 0.06f, StoneDark);
+        c.Ellipse(-0.16f, -0.68f, 0.06f, 0.045f, StoneDark);
+    }
+
+    /// <summary>
+    /// A splinter of rock standing on end, leaning off vertical.
+    ///
+    /// The first attempt was a symmetric two-face spike with a big pale left face, and it read as a
+    /// tent - a bright isoceles triangle always will. Leaning the tip well past centre gives one
+    /// broad mid-tone face and one narrow face in shadow, and the lit edge is a line along the
+    /// silhouette rather than a whole face.
+    /// </summary>
+    static void Shard(Canvas2D c, float x, float groundY, float hw, float height)
+    {
+        var left = new Vector2(x - hw, groundY);
+        var ridge = new Vector2(x + hw * 0.10f, groundY);
+        var right = new Vector2(x + hw, groundY);
+        var tip = new Vector2(x + hw * 0.60f, groundY + height);
+
+        c.Ellipse(x, groundY - height * 0.05f, hw * 1.15f, height * 0.07f, Shade);
+        c.Tri(left, ridge, tip, Stone);
+        c.Tri(ridge, right, tip, StoneDark);
+        c.Capsule(left.x, left.y, tip.x, tip.y, hw * 0.06f, StoneLit);
     }
 
     /// <summary>
@@ -1277,30 +1324,72 @@ public static class TilesSkirmishSetup
         Arc(c, x, y - radius * 0.940f, radius, 70f, 110f, thickness, Ripple, 9);
     }
 
-    /// <summary>A broken wall, a snapped column and a toppled block, with mortar joints to sell the scale.</summary>
+    /// <summary>
+    /// A collapsed wall, a snapped column and blocks lying where they fell.
+    ///
+    /// Everything here fights one failure: an axis-aligned rectangle lying on the ground reads as a
+    /// UI panel, not as stone. So the wall is built from stones of falling height rather than one
+    /// box - the silhouette steps down instead of ending in a clean straight edge - and the fallen
+    /// blocks are tilted off square.
+    /// </summary>
     static void RuinsDetail(Canvas2D c)
     {
-        // Low wall, left. Mortar lines are drawn over it so the courses read as separate stones.
-        c.Box(-0.34f, -0.30f, 0.34f, 0.22f, 0.03f, Masonry);
-        c.Box(-0.34f, -0.13f, 0.34f, 0.05f, 0.02f, MasonryLit);
-        c.Capsule(-0.68f, -0.30f, 0.00f, -0.30f, 0.011f, Mortar);
-        c.Capsule(-0.44f, -0.52f, -0.44f, -0.30f, 0.011f, Mortar);
-        c.Capsule(-0.18f, -0.30f, -0.18f, -0.08f, 0.011f, Mortar);
+        // Collapsed wall running away to the right, left end still shoulder high.
+        Course(c, -0.60f, -0.50f, 0.17f, 0.30f);
+        Course(c, -0.27f, -0.50f, 0.16f, 0.22f);
+        Course(c, 0.03f, -0.50f, 0.14f, 0.13f);
 
-        // Snapped column, right.
-        c.Box(0.38f, -0.16f, 0.12f, 0.32f, 0.02f, Masonry);
-        c.Box(0.38f, 0.18f, 0.17f, 0.055f, 0.02f, MasonryLit);
-        c.Capsule(0.26f, -0.02f, 0.50f, -0.02f, 0.010f, Mortar);
-        c.Capsule(0.26f, -0.30f, 0.50f, -0.30f, 0.010f, Mortar);
+        // Snapped column, right. The overhanging cap is what says "broken off" and not "fencepost".
+        c.Box(0.44f, -0.14f, 0.11f, 0.30f, 0.02f, Masonry);
+        c.Box(0.44f, 0.18f, 0.16f, 0.05f, 0.02f, MasonryLit);
+        c.Capsule(0.33f, 0.00f, 0.55f, 0.00f, 0.010f, Mortar);
+        c.Capsule(0.33f, -0.26f, 0.55f, -0.26f, 0.010f, Mortar);
 
-        // Toppled block, upper left.
-        c.Box(-0.16f, 0.48f, 0.20f, 0.13f, 0.03f, Masonry);
-        c.Box(-0.16f, 0.57f, 0.20f, 0.04f, 0.02f, MasonryLit);
+        // Blocks that came off the wall, lying at angles.
+        Slab(c, -0.30f, 0.46f, 0.20f, 0.085f, -13f);
+        Slab(c, 0.22f, 0.58f, 0.16f, 0.070f, 21f);
+        Slab(c, 0.30f, -0.62f, 0.15f, 0.065f, 7f);
 
         // Rubble.
-        c.Ellipse(0.14f, -0.58f, 0.07f, 0.05f, Masonry);
-        c.Ellipse(0.58f, 0.46f, 0.06f, 0.045f, Masonry);
-        c.Ellipse(-0.62f, 0.16f, 0.05f, 0.04f, Masonry);
+        c.Ellipse(-0.06f, -0.66f, 0.065f, 0.048f, Masonry);
+        c.Ellipse(0.66f, 0.22f, 0.055f, 0.042f, Masonry);
+        c.Ellipse(-0.66f, 0.14f, 0.05f, 0.038f, Masonry);
+        c.Ellipse(-0.46f, -0.66f, 0.055f, 0.042f, Masonry);
+        c.Ellipse(0.68f, -0.36f, 0.048f, 0.036f, Masonry);
+    }
+
+    /// <summary>One stone of a wall course: body, lit top face, and a mortar joint down its left side.</summary>
+    static void Course(Canvas2D c, float x, float baseY, float hw, float height)
+    {
+        float capThickness = 0.026f;
+
+        c.Box(x, baseY + height * 0.5f, hw, height * 0.5f, 0.025f, Masonry);
+        c.Box(x, baseY + height - capThickness, hw, capThickness, 0.02f, MasonryLit);
+        c.Capsule(x - hw, baseY, x - hw, baseY + height, 0.010f, Mortar);
+    }
+
+    /// <summary>A rectangular block rotated off square, drawn as two triangles with a lit upper face.</summary>
+    static void Slab(Canvas2D c, float x, float y, float hw, float hh, float degrees)
+    {
+        float radians = degrees * Mathf.Deg2Rad;
+        float cos = Mathf.Cos(radians);
+        float sin = Mathf.Sin(radians);
+
+        Vector2 At(float nx, float ny)
+        {
+            float ox = nx * hw;
+            float oy = ny * hh;
+            return new Vector2(x + ox * cos - oy * sin, y + ox * sin + oy * cos);
+        }
+
+        Quad(c, At(-1f, -1f), At(1f, -1f), At(1f, 1f), At(-1f, 1f), Masonry);
+        Quad(c, At(-1f, 0.45f), At(1f, 0.45f), At(1f, 1f), At(-1f, 1f), MasonryLit);
+    }
+
+    static void Quad(Canvas2D c, Vector2 a, Vector2 b, Vector2 d, Vector2 e, Color color)
+    {
+        c.Tri(a, b, d, color);
+        c.Tri(a, d, e, color);
     }
 
     static Sprite PaintOutline(string name)

@@ -68,7 +68,7 @@ crashlytics-build.properties
 # ---------------------------------------------------------------------------
 # Notes
 # ---------------------------------------------------------------------------
-# Everything under Assets/ (including generated art from TileRhythm > Set Up Game)
+# Everything under Assets/ (including generated art from TilesSkirmish > Set Up Game)
 # IS committed on purpose: scenes and prefabs reference those sprites by the GUID
 # stored in their .meta files. Dropping them would break every scene reference on
 # a fresh clone.

@@ -55,7 +55,7 @@ public static class ArtPreview
         "icon_range", "icon_sight", "icon_clock", "icon_players", "icon_zone"
     };
 
-    [MenuItem("TileRhythm/Preview Art Sheet")]
+    [MenuItem("TilesSkirmish/Preview Art Sheet")]
     public static void BuildSheets()
     {
         Directory.CreateDirectory(OutDir);

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace TileRhythm
+namespace TilesSkirmish
 {
     public enum TerrainType : byte { Plain = 0, Forest = 1, Rock = 2, Water = 3, Ruins = 4 }
 
@@ -167,11 +167,6 @@ namespace TileRhythm
             return 0;
         }
 
-        public static string Describe(TerrainType t)
-        {
-            return Name(t) + " - " + Traits(t);
-        }
-
         public static string Name(TerrainType t)
         {
             switch (t)
@@ -184,25 +179,23 @@ namespace TileRhythm
             }
         }
 
-        public static string Traits(TerrainType t)
-        {
-            switch (t)
-            {
-                case TerrainType.Forest: return "Blocks line of sight\n30% cover\nPassable";
-                case TerrainType.Rock: return "Blocks line of sight\nImpassable";
-                case TerrainType.Water: return "You can see over it\nImpassable";
-                case TerrainType.Ruins: return "50% cover\nPassable";
-                default: return "No cover\nPassable";
-            }
-        }
+        // The trait list the inspector shows used to be a hand-written sentence per terrain type
+        // here, in parallel with the predicates above - two places to change every rule. BattleHUD
+        // now builds it straight from IsPassable, BlocksVision and CoverPercent.
     }
 
     /// <summary>
-    /// Battle-log colours. The log is a plain string that travels inside the tick payload and lands
-    /// in a legacy uGUI Text, which parses rich-text tags, so the markup is applied at the source and
-    /// every client renders the same line the same way.
+    /// The game's text colours, and the helpers that apply them.
+    ///
+    /// Two surfaces carry markup and both read from here. The battle log is a plain string built on
+    /// the master client and shipped inside the tick payload, so every client renders the same line
+    /// the same way. The HUD colours its own readouts. One vocabulary between them is what stops
+    /// amber meaning "the mist is moving" in the log and "you are low on health" two panels away.
+    ///
+    /// Every uGUI Text in both scenes has rich text enabled, and Unity's text generator strips the
+    /// tags before measuring, so markup costs nothing in layout.
     /// </summary>
-    public static class LogInk
+    public static class Ink
     {
         /// <summary>The mist actually moving. The loudest thing the log ever says.</summary>
         public const string Zone = "#FFB13C";
@@ -213,14 +206,38 @@ namespace TileRhythm
         /// <summary>Someone stood in the mist and paid for it.</summary>
         public const string Wither = "#FF6B5A";
 
+        /// <summary>In your favour: health, safe ground, cover, an order that is in.</summary>
+        public const string Good = "#8FD694";
+
+        /// <summary>Worth noticing before it costs you: cooldowns, the zone, the last few seconds.</summary>
+        public const string Warn = "#F2C14E";
+
+        /// <summary>Against you: damage in either direction, blocked ground, dead ground.</summary>
+        public const string Bad = "#E5736A";
+
+        /// <summary>A measurement with no good or bad in it: range, sight, distance.</summary>
+        public const string Cool = "#7FC7E8";
+
+        /// <summary>You, specifically.</summary>
+        public const string You = "#FFD966";
+
+        /// <summary>Keycaps, so bracketed keys stop reading as part of the sentence.</summary>
+        public const string Keys = "#C7B8E8";
+
+        /// <summary>The wording around the figure that actually matters.</summary>
+        public const string Mute = "#9AA0AB";
+
         public static string Tint(string hex, string body)
         {
             return "<color=" + hex + ">" + body + "</color>";
         }
 
+        /// <summary>A figure the player is meant to read at a glance: coloured and bold.</summary>
         public static string Loud(string hex, string body)
         {
             return "<color=" + hex + "><b>" + body + "</b></color>";
         }
+
+        public static string Bold(string body) { return "<b>" + body + "</b>"; }
     }
 }

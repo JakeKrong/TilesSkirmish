@@ -1,0 +1,107 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+TilesSkirmish is a Unity 6 (6000.5.10f1) / URP 2D / Photon PUN 2.55 grid battle royale.
+[SETUP.md](SETUP.md) is the design document and is kept current — read the section for whatever you
+are touching before changing it, and update it in the same commit. This file covers only what SETUP.md
+does not: how to drive the project, and the invariants that are easy to break.
+
+## Working in this project
+
+There is no CLI build, no linter and **no test suite** (`com.unity.test-framework` is installed but
+nothing under `Assets` defines a test assembly). Verification is done through the running editor:
+
+- **`Unity_RunCommand`** compiles and executes a C# snippet inside the open editor. This is the only
+  way to invoke editor code, inspect scene objects, or check a value. It is also how you run any of
+  the `TilesSkirmish/*` menu items headlessly — call the static method directly.
+- **`Unity_GetConsoleLogs`** is the compile check. After any script edit, Unity recompiles on focus;
+  read the console before assuming the edit landed.
+- **`Unity_Camera_Capture`** / **`Unity_SceneView_Capture2DScene`** for anything visual. Art and
+  layout changes must be looked at — the compile-and-wire loop catches breakage, not ugliness, and
+  a previous art pass shipped three clashing illustration styles because nobody looked.
+
+`Unity_RunCommand` constraints learned the hard way: the class must be `internal class CommandScript`;
+the validator rejects reflection, so use public API only; `result.Log` only expands `{0}` and `{1}`,
+so build longer messages with a `StringBuilder` and log the finished string; `Image` is ambiguous in
+the wrapper, so write `UnityEngine.UI.Image` in full.
+
+The Photon App Id is committed in `PhotonServerSettings.asset` on the understanding that **this repo
+stays private**. A public WebGL build embeds it extractably — that needs a separate Photon app.
+
+## Editor menu items
+
+Everything generated lives behind `TilesSkirmish/` and every routine is idempotent, so re-running is
+always safe:
+
+| Menu item | Source | Does |
+| --- | --- | --- |
+| `Regenerate Art and Audio` | `TilesSkirmishSetup.cs` | Repaints every sprite in `Assets/Art`, re-synthesises the WAVs in `Assets/Audio` |
+| `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
+| `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet |
+| `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
+| `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` fields by path |
+| `Fit Button Labels` | `UiBuilder.cs` | Re-applies the auto-size floor to button captions |
+| `Convert UI to TextMeshPro` | `UiBuilder.cs` | One-shot migration; a no-op now |
+| `Clear Font Atlases` | `FontMaintenance.cs` | Empties the TMP dynamic font cache — see below |
+
+## Invariants
+
+**Sprite GUIDs must not move.** Every generated PNG is overwritten in place so its `.meta` survives;
+scenes and the `Class_*.asset` files reference sprites by GUID. Deleting and recreating a sprite
+breaks every reference to it. After regenerating, `git diff --quiet -- 'Assets/Art/*.meta'` must pass,
+and running the generator twice must produce zero diff (the painters and the synth are seeded).
+
+**Run `TilesSkirmish/Clear Font Atlases` before committing.** Both TMP fonts use a dynamic atlas, so
+any editor session that renders text writes rasterised glyphs, atlas pixels and OpenType tables back
+into the committed `.asset` — and re-serialises them in a different order each time, which made an
+unrelated commit read as +27,000 lines. None of it is source; it rebuilds on demand. If a diff ever
+looks absurd, `git checkout -- Assets/Fonts` is the escape.
+
+**Layout is code where `UiBuilder` owns it.** The original scene generator is gone, so hand-dragging
+is the fallback, not the default. In `Place`, pivot is derived from anchor on any unstretched axis —
+every coordinate reads as "distance from that edge". Both `LobbyUI` and `BattleHUD` run a
+`ValidateWiring` guard at start that names any field whose scene reference dropped; renaming a
+serialized field means re-running `Rewire UI References`.
+
+**New 9-sliced UI sprites must be authored at `pixelsPerUnit 100`.** A uGUI Image scales a sprite by
+`canvas.referencePixelsPerUnit / sprite.pixelsPerUnit`; the frames were drawn at 48px, displayed at
+×2.083, and looked blurry until they were redrawn at the size they are shown.
+
+**Anything that appears in text goes through `Ink`** (`GameTypes.cs`) — one palette shared by the
+battle log and the HUD, so a colour means the same thing everywhere.
+
+**Derive descriptions from the numbers the simulation reads.** The tile inspector's trait list is
+built from the `TerrainLibrary` predicates, and the character sheet's first two ability rows from the
+live `ClassDef` fields, precisely so neither can drift from behaviour. Don't add a parallel
+description table.
+
+## Architecture notes
+
+SETUP.md's *Architecture* section has the file-by-file map. The three things worth knowing before
+reading any of it:
+
+**The master client is the sole authority, and it is an elected player, not a server.** Photon Cloud
+is a relay running no game code. Clients submit orders; the master resolves the whole turn and
+broadcasts the result. If the master stops getting frames, the turn stops for everyone.
+
+**All networking is `PhotonNetwork.RaiseEvent`**, never RPCs — event codes are the `NetEvent`
+constants in `GameTypes.cs`. This is deliberate: no scene `PhotonView` or ViewID assignment is
+involved, which is what lets parts of the scenes be rebuilt from script.
+
+**Both clocks derive from one absolute deadline on `PhotonNetwork.ServerTimestamp`**, not accumulated
+`deltaTime`, so every client shows the same countdown and a backgrounded tab snaps back into step.
+The subtraction is plain `int` arithmetic on purpose — the timestamp wraps and two's-complement
+wrap-around cancels in the difference. Don't "fix" it with a cast or a long.
+
+Class stats live in `Assets/Resources/Classes/Class_*.asset`, not in C#, and each client reads its
+own copy — treat a balance change as a version bump. Terrain is rebuilt locally by every client from
+a broadcast seed through an xorshift32 PRNG (**not** `System.Random`, whose output is not guaranteed
+stable across runtimes).
+
+## Conventions
+
+Commit subjects are imperative and describe the change in the game's terms, not the code's — "Fade
+units standing in the woods", "Draw the panel frames at the size they are displayed". Work happens on
+a branch off `main` and lands through a PR. Comments in this codebase explain *why* a thing is the way
+it is, often the failure that shaped it; match that rather than narrating the syntax.

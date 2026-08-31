@@ -17,6 +17,7 @@ public static class TilesSkirmishSetup
 {
     const string ArtDir = "Assets/Art";
     const string SkillDir = "Assets/Art/Skills";
+    const string BackgroundDir = "Assets/Art/Backgrounds";
     const string AudioDir = "Assets/Audio";
 
     const int TileSize = 64;
@@ -57,9 +58,11 @@ public static class TilesSkirmishSetup
     {
         EnsureFolder(ArtDir);
         EnsureFolder(SkillDir);
+        EnsureFolder(BackgroundDir);
         EnsureFolder(AudioDir);
 
         PaintSolid("ui_solid");
+        PaintScrim("ui_scrim");
         PaintFrames();
         SynthesiseSounds();
 
@@ -78,6 +81,7 @@ public static class TilesSkirmishSetup
 
         // Not painted - hand-authored art that only needs its import settings enforced.
         ImportSkillArt();
+        ImportBackgrounds();
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
@@ -1429,20 +1433,72 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
+    /// The veil that goes between a painted backdrop and the interface on top of it.
+    ///
+    /// The backdrops are painterly and the UI is flat vector - the same collision that sank an
+    /// earlier art pass. What makes the two sit together is pushing the painting back until it reads
+    /// as atmosphere rather than as artwork competing for attention, and that is all this does:
+    /// darken everything, and darken the edges harder than the middle so the corners the panels sit
+    /// in are guaranteed contrast while the centre of the image still shows through.
+    ///
+    /// White with baked alpha, so the scene can tint it toward whatever the backdrop needs.
+    /// </summary>
+    static Sprite PaintScrim(string name)
+    {
+        return Paint(name, 64, 64, (u, v, step) =>
+        {
+            // Distance from centre on the diagonal, 0 in the middle and 1 at the corners.
+            float falloff = Mathf.Clamp01(new Vector2(u, v).magnitude / 1.414f);
+            float alpha = Mathf.Lerp(0.58f, 0.92f, Mathf.SmoothStep(0f, 1f, falloff));
+            return new Color(1f, 1f, 1f, alpha);
+        });
+    }
+
+    /// <summary>
     /// The 9-sliced frame pair every panel and button is built from: a rounded fill and a matching
     /// outline, kept separate so each can be tinted independently.
     /// </summary>
     static void PaintFrames()
     {
-        const int size = 48;
-        const float slice = 14f;
+        // 100, not 48, and the pixels-per-unit that Encode derives from it lands on 100 to match.
+        //
+        // A uGUI Image scales a sprite by canvas.referencePixelsPerUnit / sprite.pixelsPerUnit. The
+        // canvas uses Unity's default 100, so the old 48px frames at 48ppu were blown up x2.083 and
+        // filtered on the way - a 14px corner smeared across 29 screen pixels, which is exactly how
+        // blurry they looked. Authoring at the size they are actually drawn makes that ratio 1.
+        //
+        // Everything below is in normalised -1..1 coordinates, so the shapes are unchanged; only the
+        // resolution they are rasterised at goes up. The slice is scaled by the same 100/48 so the
+        // corners stay the same size on screen.
+        const int size = 100;
+        const float slice = 29f;
 
+        // Lit from above, like everything else in the game. The panel reads as a carved slab rather
+        // than a flat chip - but only within the border bands, see BevelBands.
         var fill = new Canvas2D(size);
         fill.Box(0f, 0f, 0.94f, 0.94f, 0.40f, Color.white);
-        Encode("ui_frame_fill", size, fill.Pixels, size, slice);
+        Encode("ui_frame_fill", size, BevelBands(fill.Pixels, size, (int)slice, 0.11f, 0.13f), size, slice);
 
+        // Outer stroke, a lighter inner rule set in from it, and a stud at each corner. The two
+        // parallel rules are what read as banded metal at a glance; a single hairline reads as a
+        // wireframe. Both the inner rule and the studs sit inside the 14px corner block, so the
+        // 9-slice stretches the flat spans between them and never the detail itself.
         var edge = new Canvas2D(size);
-        edge.BoxOutline(0f, 0f, 0.94f, 0.94f, 0.40f, 0.075f, Color.white);
+        edge.BoxOutline(0f, 0f, 0.94f, 0.94f, 0.40f, 0.085f, Color.white);
+        edge.BoxOutline(0f, 0f, 0.74f, 0.74f, 0.30f, 0.040f, new Color(1f, 1f, 1f, 0.55f));
+
+        for (int sx = -1; sx <= 1; sx += 2)
+        {
+            for (int sy = -1; sy <= 1; sy += 2)
+            {
+                edge.Ellipse(sx * 0.79f, sy * 0.79f, 0.115f, 0.115f, Color.white);
+                // A dab of shadow on the lower right of each stud, so it sits proud of the rail
+                // instead of reading as a hole punched through it.
+                edge.Ellipse(sx * 0.79f + 0.025f, sy * 0.79f - 0.025f, 0.055f, 0.055f,
+                    new Color(0.55f, 0.55f, 0.55f, 0.9f));
+            }
+        }
+
         Encode("ui_frame_edge", size, edge.Pixels, size, slice);
 
         // The title strip sits 3px inside the panel, so at the top it has to follow the panel's own
@@ -1450,11 +1506,62 @@ public static class TilesSkirmishSetup
         // it. A square strip in a rounded panel is what made the corners look broken. Drawn as a
         // tall rounded box whose lower corners fall below the canvas, leaving only the top pair
         // curved, and sliced with almost no bottom border since that edge is flat.
-        const float headerRound = 0.275f;   // (panel 9.6px radius - 3px inset) / 24px half-canvas
+        const float headerRound = 0.275f;   // (panel radius - inset) / half-canvas; a ratio, so size-independent
 
         var header = new Canvas2D(size);
         header.Box(0f, -1f, 0.94f, 1.90f, headerRound, Color.white);
-        Encode("ui_frame_header", size, header.Pixels, size, new Vector4(12f, 2f, 12f, 12f));
+
+        // A brighter line along the top of the strip, matching the panel's own lit edge, so the
+        // title bar reads as a raised band rather than as a differently coloured rectangle. Kept
+        // inside the 25px top border so the 9-slice never stretches it.
+        header.Box(0f, 0.86f, 0.94f, 0.030f, 0.02f, new Color(1f, 1f, 1f, 0.42f));
+
+        Encode("ui_frame_header", size, header.Pixels, size, new Vector4(25f, 4f, 25f, 25f));
+    }
+
+    /// <summary>
+    /// Lights the top edge and darkens the bottom one, confined to the 9-slice border bands.
+    ///
+    /// A gradient across the whole sprite would be wrong here: Unity stretches the middle rows to
+    /// fill the panel, so any variation between the bands is smeared into a streak. Everything
+    /// between them therefore has to stay flat, and the shading lives only in the top and bottom
+    /// <paramref name="slice"/> rows, easing to the flat middle value where they meet it.
+    ///
+    /// RGB is scaled rather than alpha, so the bevel survives the per-panel tint the Image applies.
+    /// </summary>
+    static Color[] BevelBands(Color[] pixels, int size, int slice, float topLift, float bottomDrop)
+    {
+        var result = new Color[pixels.Length];
+        float middle = 1f - topLift * 0.35f;   // the flat value the two bands ease into
+
+        for (int y = 0; y < size; y++)
+        {
+            float factor;
+            if (y >= size - slice)
+            {
+                // Top band: brightest at the very edge, easing down to the middle value.
+                float t = (y - (size - slice)) / (float)(slice - 1);
+                factor = Mathf.Lerp(middle, middle + topLift, Mathf.SmoothStep(0f, 1f, t));
+            }
+            else if (y < slice)
+            {
+                // Bottom band: darkest at the very edge, easing up to the middle value.
+                float t = y / (float)(slice - 1);
+                factor = Mathf.Lerp(middle - bottomDrop, middle, Mathf.SmoothStep(0f, 1f, t));
+            }
+            else
+            {
+                factor = middle;
+            }
+
+            for (int x = 0; x < size; x++)
+            {
+                int i = y * size + x;
+                Color c = pixels[i];
+                result[i] = new Color(c.r * factor, c.g * factor, c.b * factor, c.a);
+            }
+        }
+        return result;
     }
 
     static Sprite Paint(string name, int size, int pixelsPerUnit, Painter painter)
@@ -1539,6 +1646,49 @@ public static class TilesSkirmishSetup
             importer.maxTextureSize = 256;   // shown at ~50px; 512 is wasted download
             importer.mipmapEnabled = false;
             importer.alphaIsTransparency = true;
+            importer.SaveAndReimport();
+        }
+    }
+
+    /// <summary>
+    /// Same idea as <see cref="ImportSkillArt"/> for the menu backdrops in Assets/Art/Backgrounds.
+    ///
+    /// These are the only textures in the project that are not sprites-on-a-grid: they fill the
+    /// screen, so they want the full 2048 rather than the 256 the skill icons get, and bilinear
+    /// filtering because they are always drawn scaled up. Whatever is in the folder gets the
+    /// treatment - the file list is not hard-coded, so dropping another backdrop in is enough.
+    /// </summary>
+    static void ImportBackgrounds()
+    {
+        if (!AssetDatabase.IsValidFolder(BackgroundDir)) return;
+
+        string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { BackgroundDir });
+        if (guids.Length == 0)
+        {
+            Debug.LogWarning("No backdrops in " + BackgroundDir + " - the menus will fall back to flat colour.");
+            return;
+        }
+
+        for (int i = 0; i < guids.Length; i++)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer == null) continue;
+
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.maxTextureSize = 2048;
+            importer.mipmapEnabled = false;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.alphaIsTransparency = false;
+
+            // High quality rather than the default. A dark painterly gradient is the worst case for
+            // BC1, which quantises each 4x4 block to two endpoints, and these are the only textures
+            // that get stretched across the whole display - the one place banding would show.
+            //
+            // It will not rescue a weak source. hall.png is 888x500 but already blocky at 1:1, so it
+            // looks blocky on screen no matter what this is set to; the detail is not in the file.
+            importer.textureCompression = TextureImporterCompression.CompressedHQ;
             importer.SaveAndReimport();
         }
     }

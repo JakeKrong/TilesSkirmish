@@ -15,6 +15,33 @@ namespace TilesSkirmish
 
     public enum SkillKind : byte { SelfGuard = 0, AreaBlast = 1, Teleport = 2 }
 
+    /// <summary>What kind of entry an ability row is. Display only - it picks the label and colour.</summary>
+    public enum AbilityRole : byte { Attack = 0, Active = 1, Passive = 2 }
+
+    /// <summary>
+    /// One line of a class's ability list, as shown on the lobby's character sheet.
+    ///
+    /// This is presentation, not simulation. Nothing here is read while a tick resolves - the rules
+    /// still live in the Combat and Skill fields of <see cref="ClassDef"/> and in MatchController.
+    /// The list exists so class design can be tried out in the Inspector without a code change, and
+    /// so a class can describe itself in more than one line.
+    ///
+    /// The Attack and active Skill rows are *generated* from those existing fields rather than
+    /// authored here, so the two entries that describe real mechanics cannot drift from them. What
+    /// you author here is everything the simulation does not already know how to say.
+    /// </summary>
+    [System.Serializable]
+    public class AbilityDef
+    {
+        public string Name;
+        public AbilityRole Role;
+        [TextArea] public string Text;
+        public Sprite Icon;
+
+        [Tooltip("Shown as a cooldown badge. 0 means no cooldown, which is what a passive wants.")]
+        public int Cooldown;
+    }
+
     /// <summary>Photon custom event codes. Must stay within 0..199.</summary>
     public static class NetEvent
     {

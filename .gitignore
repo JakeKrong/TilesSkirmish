@@ -72,3 +72,10 @@ crashlytics-build.properties
 # IS committed on purpose: scenes and prefabs reference those sprites by the GUID
 # stored in their .meta files. Dropping them would break every scene reference on
 # a fresh clone.
+
+# Source art staged for import. The copies under Assets/Art are what the game uses.
+/TempAssets/
+
+# Player build output.
+/Data/
+/Build/

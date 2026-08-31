@@ -4,6 +4,7 @@ using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
 using UnityEngine.UI;
+using TMPro;
 
 namespace TilesSkirmish
 {
@@ -18,26 +19,26 @@ namespace TilesSkirmish
         public GameObject resultPanel;
 
         [Header("Waiting room")]
-        public Text rosterText;
+        public TMP_Text rosterText;
         public Button startButton;
         public Button leaveHallButton;
-        public Text startHintText;
+        public TMP_Text startHintText;
 
         [Header("Top bar")]
-        public Text tickText;
+        public TMP_Text tickText;
         public Image timerFill;
-        public Text aliveText;
-        public Text zoneText;
+        public TMP_Text aliveText;
+        public TMP_Text zoneText;
         public Button forfeitButton;
 
         [Header("Your unit")]
         public Image selfClassIcon;
-        public Text selfNameText;
-        public Text selfHpText;
-        public Text selfDamageText;
-        public Text selfRangeText;
-        public Text selfSightText;
-        public Text selfSkillText;
+        public TMP_Text selfNameText;
+        public TMP_Text selfHpText;
+        public TMP_Text selfDamageText;
+        public TMP_Text selfRangeText;
+        public TMP_Text selfSightText;
+        public TMP_Text selfSkillText;
 
         [Header("Tile inspector")]
         [Tooltip("The panel itself. Grown downwards to fit whatever the trait list needs.")]
@@ -46,23 +47,23 @@ namespace TilesSkirmish
         [Tooltip("Divider between the terrain block and the occupant block. Follows the trait text.")]
         public RectTransform inspectUnitRule;
 
-        public Text inspectTitleText;
+        public TMP_Text inspectTitleText;
         public Image inspectTerrainIcon;
-        public Text inspectTerrainText;
-        public Text inspectTraitsText;
+        public TMP_Text inspectTerrainText;
+        public TMP_Text inspectTraitsText;
         public Image inspectUnitIcon;
-        public Text inspectUnitText;
+        public TMP_Text inspectUnitText;
 
         [Header("Orders")]
-        public Text logText;
-        public Text orderHintText;
+        public TMP_Text logText;
+        public TMP_Text orderHintText;
         public Button moveButton;
         public Button attackButton;
         public Button skillButton;
         public Button waitButton;
 
         [Header("Result")]
-        public Text resultText;
+        public TMP_Text resultText;
         public Button rematchButton;
         public Button leaveButton;
 

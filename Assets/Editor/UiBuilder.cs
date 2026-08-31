@@ -1,0 +1,717 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+/// <summary>
+/// Rebuilds the parts of Lobby.unity and Game.unity that are easier to describe as code than to
+/// maintain as five thousand lines of hand-dragged YAML.
+///
+/// The scenes were generated once, long ago, and the generator that made them is gone - so every
+/// layout change since has been manual. This puts the UI back under version control as *intent*
+/// rather than as coordinates: what a panel is for, not where a designer last dropped it.
+///
+/// Every routine here is idempotent find-or-create. It looks each child up by name, creates it only
+/// if it is absent, and then sets its properties. Re-running is always safe, and anything you add by
+/// hand that this file does not know about is left alone.
+/// </summary>
+public static class UiBuilder
+{
+    const string LobbyScene = "Assets/Scenes/Lobby.unity";
+    const string GameScene = "Assets/Scenes/Game.unity";
+
+    const string DisplayFontPath = "Assets/Fonts/Cinzel SDF.asset";
+    const string BodyFontPath = "Assets/Fonts/Alegreya SDF.asset";
+
+    /// <summary>
+    /// Point sizes do not carry across a typeface change. Alegreya's x-height is 46.7% of its em
+    /// against LiberationSans' 52.3%, so the same number renders visibly smaller - the first
+    /// specimen at the old sizes was noticeably too small to read. 52.3/46.7 is the correction.
+    /// </summary>
+    const float BodyScale = 1.12f;
+
+    /// <summary>Cinzel's cap height is 70.0% against LiberationSans' 68.6% - near enough 1:1.</summary>
+    const float DisplayScale = 1.00f;
+
+    /// <summary>
+    /// Alegreya sets on 136% line height against LiberationSans' 115%. Left alone, every wrapped
+    /// block - the battle log, skill text, the tile inspector - would grow by a third on top of the
+    /// size bump. TMP's lineSpacing is a percentage of font size, so a negative value pulls it back.
+    /// </summary>
+    const float BodyLineSpacing = -10f;
+
+    /// <summary>
+    /// Objects that carry the display face. Everything else is body text.
+    ///
+    /// Keyed on name because that is what survives the component swap - a Text is destroyed and a
+    /// TextMeshProUGUI put in its place, so nothing about the old component can be used to decide.
+    /// "Title" covers both the lobby's masthead and each panel's header strip; "Label" is the text
+    /// inside a button.
+    /// </summary>
+    static readonly HashSet<string> DisplayFaceObjects = new HashSet<string>
+    {
+        "Title", "Label", "Heading", "Subtitle",
+        "ClassLabel0", "ClassLabel1", "ClassLabel2", "ClassLabel3",
+    };
+
+    [MenuItem("TilesSkirmish/Convert UI to TextMeshPro")]
+    public static void ConvertUiToTextMeshPro()
+    {
+        int converted = ConvertScene(LobbyScene) + ConvertScene(GameScene);
+        Debug.Log("Converted " + converted + " labels to TextMeshPro across both scenes.");
+
+        RewireLobby();
+        RewireHud();
+    }
+
+    // ================================================================ rewiring
+    //
+    // Retyping a serialized field from Text to TMP_Text drops whatever the scene had in it - Unity
+    // keeps the stored fileID but refuses the type, so the field reads null. Only the fields whose
+    // type actually changed are reconnected here; Buttons, Images and RectTransforms kept theirs and
+    // are deliberately left alone rather than re-pointed on the strength of a path string.
+
+    [MenuItem("TilesSkirmish/Rewire UI References")]
+    public static void RewireUiReferences()
+    {
+        RewireLobby();
+        RewireHud();
+    }
+
+    // ================================================================ the lobby's character sheet
+
+    const int AbilityRows = 4;
+
+    /// <summary>
+    /// Rebuilds the lobby into two columns and puts a full-height character sheet on the right.
+    ///
+    /// The old single-column stack had no room for this: between the blurb and the name field there
+    /// were about 208 vertical pixels, and four ability rows need more than twice that. But the
+    /// canvas is 1280 wide and the content only ever spanned 780 of it, so the space was there all
+    /// along - sideways. Picking it up is what makes the sheet possible without shrinking anything.
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Lobby Layout")]
+    public static void RebuildLobbyLayout()
+    {
+        Scene scene = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        var lobby = FindBehaviour<TilesSkirmish.LobbyUI>(scene);
+        if (canvas == null || lobby == null) { Debug.LogError("Lobby scene is not as expected."); return; }
+
+        var display = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(DisplayFontPath);
+        var body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+
+        const float leftX = -318f;    // centre of the picker column
+        const float rightX = 322f;    // centre of the character sheet
+
+        // ---- left column: title, picker, name, join
+        Place(canvas, "Title", leftX, 296f, 620f, 66f);
+        Place(canvas, "Subtitle", leftX, 246f, 620f, 26f);
+
+        for (int i = 0; i < 4; i++)
+        {
+            float x = leftX - 187.5f + i * 125f;
+            Place(canvas, "Class" + i, x, 150f, 112f, 112f);
+            Place(canvas, "ClassLabel" + i, x, 74f, 125f, 26f);
+        }
+
+        Place(canvas, "NameField", leftX, -20f, 400f, 44f);
+        Place(canvas, "JoinButton", leftX, -92f, 400f, 60f);
+        Place(canvas, "Status", leftX, -164f, 620f, 48f);
+
+        // The old two-panel split is what the sheet replaces, and the blurb moves inside it. Left in
+        // place they would keep drawing their stale contents behind the new column.
+        Remove(canvas, "StatPanel");
+        Remove(canvas, "SkillPanel");
+        Remove(canvas, "Blurb");
+
+        // ---- right column: the sheet
+        RectTransform sheet = Place(canvas, "SheetPanel", rightX, 24f, 588f, 606f);
+        Panel(sheet, canvas);
+
+        // Every y below is the distance from the panel's top edge down to that item's own top edge,
+        // and every x the distance in from its left edge. That only reads correctly because Place
+        // matches pivot to anchor.
+        Transform sheetT = sheet.transform;
+        var topLeft = new Vector2(0f, 1f);
+        var topStretch = new Vector2(1f, 1f);
+
+        RectTransform header = Place(sheetT, "Header", 0f, -3f, -6f, 34f, topLeft, topStretch);
+        HeaderStrip(header, sheetT);
+        RectTransform headerTitle = Place(header.transform, "Title", 14f, 0f, 300f, 22f,
+            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
+        Label(headerTitle, display, 14, "CHARACTER", TextAlignmentOptions.Left, new Color(0.74f, 0.71f, 0.66f));
+
+        RectTransform name = Place(sheetT, "SheetName", 22f, -46f, 420f, 40f, topLeft, topLeft);
+        Label(name, display, 30, "Knight", TextAlignmentOptions.TopLeft, new Color(0.94f, 0.91f, 0.85f));
+
+        RectTransform blurb = Place(sheetT, "SheetBlurb", 22f, -88f, 544f, 46f, topLeft, topLeft);
+        Label(blurb, body, 18, "", TextAlignmentOptions.TopLeft, new Color(0.63f, 0.62f, 0.59f));
+
+        Rule(sheetT, canvas, "StatRule", -144f);
+
+        string[] statNames = { "Health", "Damage", "Sight" };
+        string[] statIcons = { "icon_hp", "icon_attack", "icon_sight" };
+        for (int i = 0; i < 3; i++)
+        {
+            float x = 26f + i * 186f;
+            RectTransform icon = Place(sheetT, "StatIcon" + i, x, -160f, 26f, 26f, topLeft, topLeft);
+            Sprite(icon, canvas, statIcons[i]);
+
+            RectTransform label = Place(sheetT, "StatName" + i, x + 34f, -158f, 130f, 20f, topLeft, topLeft);
+            Label(label, body, 15, statNames[i], TextAlignmentOptions.TopLeft, new Color(0.58f, 0.57f, 0.54f));
+
+            RectTransform value = Place(sheetT, "StatValue" + i, x + 34f, -180f, 130f, 32f, topLeft, topLeft);
+            Label(value, body, 25, "", TextAlignmentOptions.TopLeft, Color.white);
+        }
+
+        Rule(sheetT, canvas, "AbilityRule", -222f);
+
+        RectTransform abilityHeading = Place(sheetT, "AbilityHeading", 22f, -234f, 300f, 20f, topLeft, topLeft);
+        Label(abilityHeading, display, 13, "ABILITIES", TextAlignmentOptions.TopLeft, new Color(0.60f, 0.58f, 0.55f));
+
+        for (int i = 0; i < AbilityRows; i++)
+        {
+            RectTransform row = Place(sheetT, "Ability" + i, 0f, -262f - i * 84f, -28f, 80f,
+                topLeft, topStretch);
+
+            RectTransform icon = Place(row.transform, "Icon", 8f, -6f, 44f, 44f, topLeft, topLeft);
+            Sprite(icon, canvas, null);
+
+            RectTransform title = Place(row.transform, "Name", 62f, -2f, 466f, 26f, topLeft, topLeft);
+            Label(title, body, 19, "", TextAlignmentOptions.TopLeft, Color.white);
+
+            RectTransform detail = Place(row.transform, "Detail", 62f, -28f, 472f, 50f, topLeft, topLeft);
+            Label(detail, body, 15, "", TextAlignmentOptions.TopLeft, new Color(0.60f, 0.59f, 0.56f));
+        }
+
+        WireSheet(lobby, canvas);
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Rebuilt the lobby layout.");
+    }
+
+    static void WireSheet(TilesSkirmish.LobbyUI lobby, Transform canvas)
+    {
+        var so = new SerializedObject(lobby);
+
+        so.FindProperty("sheetTitleText").objectReferenceValue = Label(canvas, "SheetPanel/SheetName");
+        so.FindProperty("blurbText").objectReferenceValue = Label(canvas, "SheetPanel/SheetBlurb");
+
+        SerializedProperty stats = so.FindProperty("statValues");
+        stats.arraySize = 3;
+        for (int i = 0; i < 3; i++)
+            stats.GetArrayElementAtIndex(i).objectReferenceValue =
+                Label(canvas, "SheetPanel/StatValue" + i);
+
+        SerializedProperty rows = so.FindProperty("abilityRows");
+        rows.arraySize = AbilityRows;
+        for (int i = 0; i < AbilityRows; i++)
+        {
+            Transform row = canvas.Find("SheetPanel/Ability" + i);
+            SerializedProperty element = rows.GetArrayElementAtIndex(i);
+
+            element.FindPropertyRelative("root").objectReferenceValue = row.gameObject;
+            element.FindPropertyRelative("icon").objectReferenceValue = row.Find("Icon").GetComponent<Image>();
+            element.FindPropertyRelative("nameText").objectReferenceValue = row.Find("Name").GetComponent<TMP_Text>();
+            element.FindPropertyRelative("detailText").objectReferenceValue = row.Find("Detail").GetComponent<TMP_Text>();
+        }
+
+        so.FindProperty("attackIcon").objectReferenceValue =
+            AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/icon_attack.png");
+        so.FindProperty("passiveIcon").objectReferenceValue =
+            AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/icon_skill.png");
+
+        so.ApplyModifiedProperties();
+    }
+
+    // ---- small builders, all find-or-create
+
+    static RectTransform Place(Transform parent, string name, float x, float y, float w, float h)
+    {
+        return Place(parent, name, x, y, w, h, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+    }
+
+    static RectTransform Place(Transform parent, string name, float x, float y, float w, float h,
+        Vector2 anchorMin, Vector2 anchorMax)
+    {
+        Transform found = parent.Find(name);
+        GameObject go = found != null
+            ? found.gameObject
+            : new GameObject(name, typeof(RectTransform));
+
+        if (found == null) go.transform.SetParent(parent, false);
+
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = anchorMin;
+        rt.anchorMax = anchorMax;
+
+        // Pivot follows the anchor on any axis that is not stretched. Left it at the centre, a rect
+        // anchored to the panel's left edge grows both ways from that point - a 480px row anchored
+        // 58px in reached 182px out past the edge, which is exactly how the first build came out.
+        // Matching them means x and y read as "distance from that edge", which is how the numbers
+        // below are written.
+        rt.pivot = new Vector2(
+            Mathf.Approximately(anchorMin.x, anchorMax.x) ? anchorMin.x : 0.5f,
+            Mathf.Approximately(anchorMin.y, anchorMax.y) ? anchorMin.y : 0.5f);
+
+        rt.anchoredPosition = new Vector2(x, y);
+        rt.sizeDelta = new Vector2(w, h);
+        return rt;
+    }
+
+    /// <summary>Gives a rect the standard panel look: 9-sliced fill with a matching edge on top.</summary>
+    static void Panel(RectTransform rect, Transform canvas)
+    {
+        var image = Ensure<Image>(rect.gameObject);
+        image.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+        image.type = Image.Type.Sliced;
+        image.color = new Color(0.13f, 0.14f, 0.18f, 0.96f);
+
+        RectTransform edge = Place(rect.transform, "Edge", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+        var edgeImage = Ensure<Image>(edge.gameObject);
+        edgeImage.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_edge.png");
+        edgeImage.type = Image.Type.Sliced;
+        edgeImage.color = new Color(0.40f, 0.43f, 0.52f, 1f);
+        edgeImage.raycastTarget = false;
+        edge.SetSiblingIndex(0);
+    }
+
+    static void HeaderStrip(RectTransform rect, Transform parent)
+    {
+        var image = Ensure<Image>(rect.gameObject);
+        image.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_header.png");
+        image.type = Image.Type.Sliced;
+        image.color = new Color(0.19f, 0.20f, 0.26f, 1f);
+        image.raycastTarget = false;
+    }
+
+    static void Rule(Transform parent, Transform canvas, string name, float y)
+    {
+        RectTransform rule = Place(parent, name, 0f, y, -36f, 1f, new Vector2(0f, 1f), new Vector2(1f, 1f));
+        var image = Ensure<Image>(rule.gameObject);
+        image.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        image.color = new Color(0.34f, 0.36f, 0.44f, 0.7f);
+        image.raycastTarget = false;
+    }
+
+    static void Sprite(RectTransform rect, Transform canvas, string artName)
+    {
+        var image = Ensure<Image>(rect.gameObject);
+        if (artName != null)
+            image.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/" + artName + ".png");
+        image.color = new Color(0.85f, 0.72f, 0.42f, 1f);
+        image.raycastTarget = false;
+        image.preserveAspect = true;
+    }
+
+    static void Label(RectTransform rect, TMP_FontAsset font, int size, string text,
+        TextAlignmentOptions align, Color colour)
+    {
+        var label = Ensure<TextMeshProUGUI>(rect.gameObject);
+        label.font = font;
+        label.fontSize = size;
+        label.alignment = align;
+        label.color = colour;
+        label.richText = true;
+        label.raycastTarget = false;
+        label.overflowMode = TextOverflowModes.Overflow;
+        label.textWrappingMode = TextWrappingModes.Normal;
+        if (font != null && font.name.StartsWith("Alegreya")) label.lineSpacing = BodyLineSpacing;
+
+        // Only seed placeholder copy on a fresh label; never stamp over what the game already wrote.
+        if (!string.IsNullOrEmpty(text) && string.IsNullOrEmpty(label.text)) label.text = text;
+    }
+
+    /// <summary>Deletes a child if it is there. Safe to call when it has already gone.</summary>
+    static void Remove(Transform parent, string name)
+    {
+        Transform found = parent.Find(name);
+        if (found != null) Object.DestroyImmediate(found.gameObject);
+    }
+
+    static T Ensure<T>(GameObject go) where T : Component
+    {
+        T existing = go.GetComponent<T>();
+        return existing != null ? existing : go.AddComponent<T>();
+    }
+
+    // ================================================================ backdrops
+
+    /// <summary>Tint applied over the scrim. Warm, to sit with the hall's amber rather than fight it.</summary>
+    static readonly Color ScrimTint = new Color(0.06f, 0.05f, 0.07f, 1f);
+
+    [MenuItem("TilesSkirmish/Build Backdrops")]
+    public static void BuildBackdrops()
+    {
+        Scene game = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(game);
+        Transform waiting = canvas != null ? canvas.Find("WaitingPanel") : null;
+
+        if (waiting == null) { Debug.LogError("No WaitingPanel in " + GameScene); return; }
+
+        // Inside the waiting panel rather than on the Canvas: the hall is where players gather, and
+        // the backdrop has to disappear along with that screen when the match starts.
+        Backdrop(waiting, "Assets/Art/Backgrounds/hall.png");
+
+        EditorSceneManager.MarkSceneDirty(game);
+        EditorSceneManager.SaveScene(game);
+
+        // The lobby has no wrapper panel - its content sits straight on the Canvas - so the backdrop
+        // goes there, and the whole screen is the menu anyway.
+        Scene lobby = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        Transform lobbyCanvas = FindCanvas(lobby);
+        if (lobbyCanvas == null) { Debug.LogError("No Canvas in " + LobbyScene); return; }
+
+        Backdrop(lobbyCanvas, "Assets/Art/Backgrounds/menu.png");
+
+        EditorSceneManager.MarkSceneDirty(lobby);
+        EditorSceneManager.SaveScene(lobby);
+        Debug.Log("Built both backdrops.");
+    }
+
+    /// <summary>
+    /// Creates - or updates - a full-bleed backdrop and its scrim as the first two children of
+    /// <paramref name="parent"/>, so they draw behind everything already there.
+    /// </summary>
+    static void Backdrop(Transform parent, string spritePath)
+    {
+        var art = AssetDatabase.LoadAssetAtPath<Sprite>(spritePath);
+        if (art == null) { Debug.LogError("No sprite at " + spritePath); return; }
+
+        var scrimSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/ui_scrim.png");
+
+        Image backdrop = FullBleed(parent, "Backdrop", 0);
+        backdrop.sprite = art;
+        backdrop.color = Color.white;
+        backdrop.type = Image.Type.Simple;
+        backdrop.preserveAspect = false;   // full bleed: letterboxing a menu backdrop looks broken
+        backdrop.raycastTarget = false;
+
+        Image scrim = FullBleed(parent, "Scrim", 1);
+        scrim.sprite = scrimSprite;
+        scrim.color = ScrimTint;
+        scrim.type = Image.Type.Simple;
+        scrim.raycastTarget = false;
+    }
+
+    /// <summary>Find-or-create a stretched-to-fill Image at a fixed sibling index.</summary>
+    static Image FullBleed(Transform parent, string name, int siblingIndex)
+    {
+        Transform existing = parent.Find(name);
+        GameObject go;
+
+        if (existing != null)
+        {
+            go = existing.gameObject;
+        }
+        else
+        {
+            go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(parent, false);
+        }
+
+        go.transform.SetSiblingIndex(siblingIndex);
+
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+
+        return go.GetComponent<Image>();
+    }
+
+    /// <summary>Re-fits button captions without touching anything else. Safe to run at any time.</summary>
+    [MenuItem("TilesSkirmish/Fit Button Labels")]
+    public static void FitAllButtonLabels()
+    {
+        foreach (string path in new[] { LobbyScene, GameScene })
+        {
+            Scene scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            FitButtonLabels(scene);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+        }
+        Debug.Log("Refitted button captions in both scenes.");
+    }
+
+    static void RewireLobby()
+    {
+        Scene scene = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        var lobby = FindBehaviour<TilesSkirmish.LobbyUI>(scene);
+        if (lobby == null) { Debug.LogError("No LobbyUI in " + LobbyScene); return; }
+
+        var so = new SerializedObject(lobby);
+        Transform canvas = FindCanvas(scene);
+        if (canvas == null) { Debug.LogError("No Canvas in " + LobbyScene); return; }
+
+        SetText(so, canvas, "statusText", "Status");
+        SetText(so, canvas, "namePlaceholder", "NameField/Placeholder");
+        SetText(so, canvas, "blurbText", "Blurb");
+        SetText(so, canvas, "skillNameText", "SkillPanel/SkillName");
+        SetText(so, canvas, "skillDetailText", "SkillPanel/SkillDetail");
+
+        SetArray(so, canvas, "classLabels", new[] { "ClassLabel0", "ClassLabel1", "ClassLabel2", "ClassLabel3" });
+        SetArray(so, canvas, "statValues", new[]
+        {
+            "StatPanel/StatValue0", "StatPanel/StatValue1",
+            "StatPanel/StatValue2", "StatPanel/StatValue3",
+        });
+
+        Transform field = canvas.Find("NameField");
+        so.FindProperty("nameInput").objectReferenceValue =
+            field != null ? field.GetComponent<TMP_InputField>() : null;
+
+        so.ApplyModifiedProperties();
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Rewired LobbyUI.");
+    }
+
+    static void RewireHud()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        var hud = FindBehaviour<TilesSkirmish.BattleHUD>(scene);
+        if (hud == null) { Debug.LogError("No BattleHUD in " + GameScene); return; }
+
+        var so = new SerializedObject(hud);
+        Transform canvas = FindCanvas(scene);
+        if (canvas == null) { Debug.LogError("No Canvas in " + GameScene); return; }
+
+        SetText(so, canvas, "rosterText", "WaitingPanel/RosterPanel/Roster");
+        SetText(so, canvas, "startHintText", "WaitingPanel/StartHint");
+
+        SetText(so, canvas, "tickText", "BattlePanel/TopBar/Tick");
+        SetText(so, canvas, "aliveText", "BattlePanel/TopBar/Alive");
+        SetText(so, canvas, "zoneText", "BattlePanel/TopBar/Zone");
+
+        SetText(so, canvas, "selfNameText", "BattlePanel/SelfPanel/Name");
+        SetText(so, canvas, "selfHpText", "BattlePanel/SelfPanel/HpValue");
+        SetText(so, canvas, "selfDamageText", "BattlePanel/SelfPanel/DamageValue");
+        SetText(so, canvas, "selfRangeText", "BattlePanel/SelfPanel/RangeValue");
+        SetText(so, canvas, "selfSightText", "BattlePanel/SelfPanel/SightValue");
+        SetText(so, canvas, "selfSkillText", "BattlePanel/SelfPanel/Skill");
+
+        SetText(so, canvas, "inspectTitleText", "BattlePanel/InspectPanel/Coords");
+        SetText(so, canvas, "inspectTerrainText", "BattlePanel/InspectPanel/Terrain");
+        SetText(so, canvas, "inspectTraitsText", "BattlePanel/InspectPanel/Traits");
+        SetText(so, canvas, "inspectUnitText", "BattlePanel/InspectPanel/Unit");
+
+        SetText(so, canvas, "logText", "BattlePanel/LogPanel/LogText");
+        SetText(so, canvas, "orderHintText", "BattlePanel/OrderBar/OrderHint");
+        SetText(so, canvas, "resultText", "ResultPanel/ResultCard/ResultText");
+
+        so.ApplyModifiedProperties();
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Rewired BattleHUD.");
+    }
+
+    /// <summary>
+    /// The Canvas is its own root object, a sibling of the one holding LobbyUI or BattleHUD - so it
+    /// has to be found across the whole scene rather than under the behaviour's own root.
+    /// </summary>
+    static Transform FindCanvas(Scene scene)
+    {
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            var canvas = root.GetComponentInChildren<Canvas>(true);
+            if (canvas != null) return canvas.transform;
+        }
+        return null;
+    }
+
+    static T FindBehaviour<T>(Scene scene) where T : Component
+    {
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            T found = root.GetComponentInChildren<T>(true);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    static void SetText(SerializedObject so, Transform canvas, string field, string path)
+    {
+        SerializedProperty property = so.FindProperty(field);
+        if (property == null) { Debug.LogError("No field '" + field + "' on " + so.targetObject); return; }
+
+        TMP_Text label = Label(canvas, path);
+        if (label == null) Debug.LogError("Nothing at '" + path + "' for field '" + field + "'.");
+        property.objectReferenceValue = label;
+    }
+
+    static void SetArray(SerializedObject so, Transform canvas, string field, string[] paths)
+    {
+        SerializedProperty property = so.FindProperty(field);
+        if (property == null) { Debug.LogError("No field '" + field + "' on " + so.targetObject); return; }
+
+        property.arraySize = paths.Length;
+        for (int i = 0; i < paths.Length; i++)
+        {
+            TMP_Text label = Label(canvas, paths[i]);
+            if (label == null) Debug.LogError("Nothing at '" + paths[i] + "' for '" + field + "[" + i + "]'.");
+            property.GetArrayElementAtIndex(i).objectReferenceValue = label;
+        }
+    }
+
+    static TMP_Text Label(Transform canvas, string path)
+    {
+        Transform found = canvas.Find(path);
+        return found != null ? found.GetComponent<TMP_Text>() : null;
+    }
+
+    static int ConvertScene(string scenePath)
+    {
+        Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+
+        var display = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(DisplayFontPath);
+        var body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+        if (display == null || body == null)
+        {
+            Debug.LogError("Font assets missing - run the font generation step first.");
+            return 0;
+        }
+
+        // The input field holds references to its own text and placeholder children. Those children
+        // are about to be destroyed and replaced, so the field has to come off first and go back on
+        // afterwards, rewired to whatever replaced them.
+        var inputHosts = new List<GameObject>();
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (InputField field in root.GetComponentsInChildren<InputField>(true))
+            {
+                inputHosts.Add(field.gameObject);
+                Object.DestroyImmediate(field);
+            }
+        }
+
+        int count = 0;
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (Text legacy in root.GetComponentsInChildren<Text>(true))
+            {
+                Replace(legacy, display, body);
+                count++;
+            }
+        }
+
+        foreach (GameObject host in inputHosts) RestoreInputField(host);
+        FitButtonLabels(scene);
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        return count;
+    }
+
+    /// <summary>
+    /// Lets a button caption shrink rather than wrap.
+    ///
+    /// Cinzel is a wider face than the Arial it replaced, and the order bar's buttons were sized to
+    /// the old metrics - "Attack  [2]" broke onto a second line and sat half outside its button.
+    /// Auto-sizing with a floor keeps every caption on one line: most stay at full size and only the
+    /// long ones give up a point or two, which is far less visible than one button's text wrapping
+    /// while its neighbours do not.
+    ///
+    /// Deliberately limited to button captions. Body copy is meant to wrap, and letting it pick its
+    /// own size would leave the same information at three different sizes across one panel.
+    /// </summary>
+    static void FitButtonLabels(Scene scene)
+    {
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>(true))
+            {
+                if (label.name != "Label") continue;
+                if (label.GetComponentInParent<Button>() == null) continue;
+
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.enableAutoSizing = true;
+                label.fontSizeMax = label.fontSize;
+                label.fontSizeMin = Mathf.Max(8f, label.fontSize * 0.62f);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Swaps one legacy label for a TextMeshPro one, carrying across everything the old component
+    /// was configured with so the scene keeps its intent even where the numbers change.
+    /// </summary>
+    static void Replace(Text legacy, TMP_FontAsset display, TMP_FontAsset body)
+    {
+        GameObject go = legacy.gameObject;
+
+        string content = legacy.text;
+        int size = legacy.fontSize;
+        Color colour = legacy.color;
+        TextAnchor anchor = legacy.alignment;
+        bool rich = legacy.supportRichText;
+        bool raycast = legacy.raycastTarget;
+        bool wrap = legacy.horizontalOverflow == HorizontalWrapMode.Wrap;
+
+        bool isDisplay = DisplayFaceObjects.Contains(go.name);
+
+        Object.DestroyImmediate(legacy);
+
+        var text = go.AddComponent<TextMeshProUGUI>();
+        text.font = isDisplay ? display : body;
+        text.fontSize = Mathf.Round(size * (isDisplay ? DisplayScale : BodyScale));
+        text.color = colour;
+        text.text = content;
+        text.richText = rich;
+        text.raycastTarget = raycast;
+        text.alignment = Align(anchor);
+        text.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+        if (!isDisplay) text.lineSpacing = BodyLineSpacing;
+
+        // Overflow rather than truncate: a clipped readout hides information, and the two blocks
+        // that can outgrow their box - the tile inspector and the battle log - are measured and
+        // resized by BattleHUD at runtime anyway.
+        text.overflowMode = TextOverflowModes.Overflow;
+    }
+
+    static TextAlignmentOptions Align(TextAnchor anchor)
+    {
+        switch (anchor)
+        {
+            case TextAnchor.UpperLeft: return TextAlignmentOptions.TopLeft;
+            case TextAnchor.UpperCenter: return TextAlignmentOptions.Top;
+            case TextAnchor.UpperRight: return TextAlignmentOptions.TopRight;
+            case TextAnchor.MiddleLeft: return TextAlignmentOptions.Left;
+            case TextAnchor.MiddleCenter: return TextAlignmentOptions.Center;
+            case TextAnchor.MiddleRight: return TextAlignmentOptions.Right;
+            case TextAnchor.LowerLeft: return TextAlignmentOptions.BottomLeft;
+            case TextAnchor.LowerCenter: return TextAlignmentOptions.Bottom;
+            default: return TextAlignmentOptions.BottomRight;
+        }
+    }
+
+    /// <summary>
+    /// Puts a TMP_InputField back on a host whose legacy InputField was removed, wired to the
+    /// children that the conversion left behind.
+    /// </summary>
+    static void RestoreInputField(GameObject host)
+    {
+        var field = host.AddComponent<TMP_InputField>();
+
+        var textArea = host.transform.Find("Text") as RectTransform;
+        var placeholder = host.transform.Find("Placeholder");
+
+        if (textArea != null)
+        {
+            field.textViewport = textArea;
+            field.textComponent = textArea.GetComponent<TMP_Text>();
+        }
+        if (placeholder != null) field.placeholder = placeholder.GetComponent<Graphic>();
+
+        field.targetGraphic = host.GetComponent<Image>();
+        field.lineType = TMP_InputField.LineType.SingleLine;
+        field.richText = false;   // a nickname is data, not markup - see CharacterChoice.Sanitise
+    }
+}

@@ -35,6 +35,13 @@ namespace TilesSkirmish
         public int SkillDamage;
         public int SkillCooldown;
 
+        [Header("Abilities")]
+        [Tooltip("Extra rows for the lobby's character sheet - passives, second skills, anything the " +
+                 "numbers above cannot say on their own. Do NOT author the basic attack or the skill " +
+                 "here: those two rows are generated from the Combat and Skill fields, so they can " +
+                 "never disagree with what the game actually does. The sheet shows four rows at most.")]
+        public AbilityDef[] ExtraAbilities;
+
         [Header("Art")]
         [Tooltip("Portrait shown in the lobby picker, the HUD and the tile inspector.")]
         public Sprite Icon;

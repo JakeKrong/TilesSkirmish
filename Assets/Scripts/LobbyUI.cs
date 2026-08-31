@@ -4,6 +4,7 @@ using Photon.Realtime;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using TMPro;
 using Hashtable = ExitGames.Client.Photon.Hashtable;
 
 namespace TilesSkirmish
@@ -24,7 +25,7 @@ namespace TilesSkirmish
         public string fixedRegion = "asia";
 
         public Button[] classButtons;
-        public Text[] classLabels;
+        public TMP_Text[] classLabels;
 
         /// <summary>
         /// The portrait slot inside each class button. Which Image is a scene concern, so it stays
@@ -32,27 +33,48 @@ namespace TilesSkirmish
         /// </summary>
         public Image[] classIcons;
         public Button joinButton;
-        public Text statusText;
+        public TMP_Text statusText;
 
         /// <summary>
         /// Name the player goes by in the hall. Left blank, they get the old auto-generated
         /// "Rogue 421" so the field is never a gate on getting into a match.
         /// </summary>
-        public InputField nameInput;
-        public Text namePlaceholder;
+        public TMP_InputField nameInput;
+        public TMP_Text namePlaceholder;
 
         /// <summary>Closes the game. Hidden on WebGL, where a page cannot shut its own tab.</summary>
         public Button quitButton;
 
         /// <summary>Character description. Belongs to the class, not to its skill, so it sits outside the skill card.</summary>
-        public Text blurbText;
+        public TMP_Text blurbText;
 
-        /// <summary>Four values sitting beside the HP / damage / range / sight icons.</summary>
-        public Text[] statValues;
+        /// <summary>Three values sitting beside the health / damage / sight icons, in that order.</summary>
+        public TMP_Text[] statValues;
 
-        public Image skillArtImage;
-        public Text skillNameText;
-        public Text skillDetailText;
+        /// <summary>Name of the class, at the head of the character sheet.</summary>
+        public TMP_Text sheetTitleText;
+
+        /// <summary>
+        /// The ability list. Four rows are built into the sheet; a class with fewer simply hides the
+        /// rest, so two abilities read as two rather than as two and a pair of gaps.
+        /// </summary>
+        public AbilityRow[] abilityRows;
+
+        [Tooltip("Stands in for the basic attack, which has no art of its own.")]
+        public Sprite attackIcon;
+
+        [Tooltip("Stands in for an authored ability that was left without an icon.")]
+        public Sprite passiveIcon;
+
+        /// <summary>One row of the ability list. Wired in the scene; filled from the class asset.</summary>
+        [System.Serializable]
+        public class AbilityRow
+        {
+            public GameObject root;
+            public Image icon;
+            public TMP_Text nameText;
+            public TMP_Text detailText;
+        }
 
         public Color selectedColor = new Color(0.85f, 0.68f, 0.32f);
         public Color normalColor = new Color(0.20f, 0.21f, 0.27f);
@@ -108,10 +130,13 @@ namespace TilesSkirmish
             var missing = new List<string>();
             if (quitButton == null) missing.Add("quitButton");
             if (blurbText == null) missing.Add("blurbText");
-            if (skillNameText == null) missing.Add("skillNameText");
-            if (skillDetailText == null) missing.Add("skillDetailText");
-            if (skillArtImage == null) missing.Add("skillArtImage");
-            if (statValues == null || statValues.Length < 4) missing.Add("statValues");
+            if (sheetTitleText == null) missing.Add("sheetTitleText");
+            if (statValues == null || statValues.Length < 3) missing.Add("statValues");
+            if (abilityRows == null || abilityRows.Length == 0) missing.Add("abilityRows");
+            else
+                for (int i = 0; i < abilityRows.Length; i++)
+                    if (abilityRows[i] == null || abilityRows[i].root == null)
+                        missing.Add("abilityRows[" + i + "]");
             if (nameInput == null) missing.Add("nameInput");
             if (missing.Count == 0) return;
 
@@ -194,25 +219,101 @@ namespace TilesSkirmish
 
             ClassDef def = ClassLibrary.All[selected];
 
-            if (statValues != null && statValues.Length >= 4)
+            if (sheetTitleText != null) sheetTitleText.text = def.Name;
+
+            if (statValues != null && statValues.Length >= 3)
             {
-                statValues[0].text = def.MaxHp.ToString();
-                statValues[1].text = def.AttackDamage.ToString();
-                statValues[2].text = def.AttackRange + "  (move " + def.MoveRange + ")";
-                statValues[3].text = def.Vision.ToString();
+                statValues[0].text = Ink.Loud(Ink.Good, def.MaxHp.ToString());
+                statValues[1].text = Ink.Loud(Ink.Bad, def.AttackDamage.ToString());
+                statValues[2].text = Ink.Loud(Ink.Cool, def.Vision.ToString());
             }
 
-            if (skillArtImage != null)
+            if (blurbText != null) blurbText.text = def.Blurb;
+
+            FillAbilities(def);
+        }
+
+        /// <summary>
+        /// Lays the class's abilities into the sheet: the basic attack, the active skill, then
+        /// whatever <see cref="ClassDef.ExtraAbilities"/> adds, up to the number of rows the sheet has.
+        ///
+        /// The first two are built from the numbers the simulation actually reads rather than from
+        /// authored text, so they cannot promise something the game does not do - the same rule the
+        /// tile inspector's trait list follows.
+        /// </summary>
+        void FillAbilities(ClassDef def)
+        {
+            if (abilityRows == null || abilityRows.Length == 0) return;
+
+            int row = 0;
+
+            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0,
+                Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
+                + Ink.Loud(Ink.Cool, def.AttackRange.ToString())
+                + ", moves " + Ink.Loud(Ink.Cool, def.MoveRange.ToString()) + " a tick");
+
+            row = Write(row, def.SkillIcon, def.SkillName, AbilityRole.Active, def.SkillCooldown,
+                def.SkillText);
+
+            if (def.ExtraAbilities != null)
             {
-                skillArtImage.sprite = def.SkillIcon;
-                skillArtImage.enabled = def.SkillIcon != null;
+                for (int i = 0; i < def.ExtraAbilities.Length; i++)
+                {
+                    AbilityDef extra = def.ExtraAbilities[i];
+                    if (extra == null || string.IsNullOrEmpty(extra.Name)) continue;
+
+                    row = Write(row, extra.Icon != null ? extra.Icon : passiveIcon,
+                        extra.Name, extra.Role, extra.Cooldown, extra.Text);
+                }
             }
-            if (skillNameText != null)
-                skillNameText.text = def.SkillName + "   -   cooldown " + def.SkillCooldown;
-            if (skillDetailText != null)
-                skillDetailText.text = def.SkillText;
-            if (blurbText != null)
-                blurbText.text = def.Blurb;
+
+            // Anything the class did not fill is switched off rather than left blank, so the sheet
+            // ends where the abilities do.
+            for (int i = row; i < abilityRows.Length; i++)
+                if (abilityRows[i] != null && abilityRows[i].root != null)
+                    abilityRows[i].root.SetActive(false);
+        }
+
+        /// <summary>Fills one row and returns the next free index, or the same index if the sheet is full.</summary>
+        int Write(int index, Sprite icon, string name, AbilityRole role, int cooldown, string detail)
+        {
+            if (index >= abilityRows.Length) return index;
+
+            AbilityRow row = abilityRows[index];
+            if (row == null || row.root == null) return index + 1;
+
+            row.root.SetActive(true);
+
+            if (row.icon != null)
+            {
+                row.icon.sprite = icon;
+                row.icon.enabled = icon != null;
+            }
+
+            if (row.nameText != null)
+            {
+                row.nameText.text = Ink.Loud(ColourFor(role), string.IsNullOrEmpty(name) ? "-" : name)
+                                    + Ink.Tint(Ink.Mute, "   " + Label(role))
+                                    + (cooldown > 0
+                                        ? Ink.Tint(Ink.Warn, "   cooldown " + cooldown)
+                                        : string.Empty);
+            }
+
+            if (row.detailText != null) row.detailText.text = Ink.Tint(Ink.Mute, detail);
+
+            return index + 1;
+        }
+
+        static string Label(AbilityRole role)
+        {
+            if (role == AbilityRole.Attack) return "basic";
+            return role == AbilityRole.Passive ? "passive" : "skill";
+        }
+
+        static string ColourFor(AbilityRole role)
+        {
+            if (role == AbilityRole.Attack) return Ink.Bad;
+            return role == AbilityRole.Passive ? Ink.Good : Ink.Cool;
         }
 
         void JoinHall()

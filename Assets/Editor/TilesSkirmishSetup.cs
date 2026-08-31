@@ -1440,12 +1440,32 @@ public static class TilesSkirmishSetup
         const int size = 48;
         const float slice = 14f;
 
+        // Lit from above, like everything else in the game. The panel reads as a carved slab rather
+        // than a flat chip - but only within the border bands, see BevelBands.
         var fill = new Canvas2D(size);
         fill.Box(0f, 0f, 0.94f, 0.94f, 0.40f, Color.white);
-        Encode("ui_frame_fill", size, fill.Pixels, size, slice);
+        Encode("ui_frame_fill", size, BevelBands(fill.Pixels, size, (int)slice, 0.11f, 0.13f), size, slice);
 
+        // Outer stroke, a lighter inner rule set in from it, and a stud at each corner. The two
+        // parallel rules are what read as banded metal at a glance; a single hairline reads as a
+        // wireframe. Both the inner rule and the studs sit inside the 14px corner block, so the
+        // 9-slice stretches the flat spans between them and never the detail itself.
         var edge = new Canvas2D(size);
-        edge.BoxOutline(0f, 0f, 0.94f, 0.94f, 0.40f, 0.075f, Color.white);
+        edge.BoxOutline(0f, 0f, 0.94f, 0.94f, 0.40f, 0.085f, Color.white);
+        edge.BoxOutline(0f, 0f, 0.74f, 0.74f, 0.30f, 0.040f, new Color(1f, 1f, 1f, 0.55f));
+
+        for (int sx = -1; sx <= 1; sx += 2)
+        {
+            for (int sy = -1; sy <= 1; sy += 2)
+            {
+                edge.Ellipse(sx * 0.79f, sy * 0.79f, 0.115f, 0.115f, Color.white);
+                // A dab of shadow on the lower right of each stud, so it sits proud of the rail
+                // instead of reading as a hole punched through it.
+                edge.Ellipse(sx * 0.79f + 0.025f, sy * 0.79f - 0.025f, 0.055f, 0.055f,
+                    new Color(0.55f, 0.55f, 0.55f, 0.9f));
+            }
+        }
+
         Encode("ui_frame_edge", size, edge.Pixels, size, slice);
 
         // The title strip sits 3px inside the panel, so at the top it has to follow the panel's own
@@ -1457,7 +1477,58 @@ public static class TilesSkirmishSetup
 
         var header = new Canvas2D(size);
         header.Box(0f, -1f, 0.94f, 1.90f, headerRound, Color.white);
+
+        // A brighter line along the top of the strip, matching the panel's own lit edge, so the
+        // title bar reads as a raised band rather than as a differently coloured rectangle. Kept
+        // inside the 12px top border so the 9-slice never stretches it.
+        header.Box(0f, 0.86f, 0.94f, 0.030f, 0.02f, new Color(1f, 1f, 1f, 0.42f));
+
         Encode("ui_frame_header", size, header.Pixels, size, new Vector4(12f, 2f, 12f, 12f));
+    }
+
+    /// <summary>
+    /// Lights the top edge and darkens the bottom one, confined to the 9-slice border bands.
+    ///
+    /// A gradient across the whole sprite would be wrong here: Unity stretches the middle rows to
+    /// fill the panel, so any variation between the bands is smeared into a streak. Everything
+    /// between them therefore has to stay flat, and the shading lives only in the top and bottom
+    /// <paramref name="slice"/> rows, easing to the flat middle value where they meet it.
+    ///
+    /// RGB is scaled rather than alpha, so the bevel survives the per-panel tint the Image applies.
+    /// </summary>
+    static Color[] BevelBands(Color[] pixels, int size, int slice, float topLift, float bottomDrop)
+    {
+        var result = new Color[pixels.Length];
+        float middle = 1f - topLift * 0.35f;   // the flat value the two bands ease into
+
+        for (int y = 0; y < size; y++)
+        {
+            float factor;
+            if (y >= size - slice)
+            {
+                // Top band: brightest at the very edge, easing down to the middle value.
+                float t = (y - (size - slice)) / (float)(slice - 1);
+                factor = Mathf.Lerp(middle, middle + topLift, Mathf.SmoothStep(0f, 1f, t));
+            }
+            else if (y < slice)
+            {
+                // Bottom band: darkest at the very edge, easing up to the middle value.
+                float t = y / (float)(slice - 1);
+                factor = Mathf.Lerp(middle - bottomDrop, middle, Mathf.SmoothStep(0f, 1f, t));
+            }
+            else
+            {
+                factor = middle;
+            }
+
+            for (int x = 0; x < size; x++)
+            {
+                int i = y * size + x;
+                Color c = pixels[i];
+                result[i] = new Color(c.r * factor, c.g * factor, c.b * factor, c.a);
+            }
+        }
+        return result;
     }
 
     static Sprite Paint(string name, int size, int pixelsPerUnit, Painter painter)

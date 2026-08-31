@@ -81,6 +81,20 @@ public static class UiBuilder
         RewireHud();
     }
 
+    /// <summary>Re-fits button captions without touching anything else. Safe to run at any time.</summary>
+    [MenuItem("TilesSkirmish/Fit Button Labels")]
+    public static void FitAllButtonLabels()
+    {
+        foreach (string path in new[] { LobbyScene, GameScene })
+        {
+            Scene scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            FitButtonLabels(scene);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+        }
+        Debug.Log("Refitted button captions in both scenes.");
+    }
+
     static void RewireLobby()
     {
         Scene scene = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
@@ -243,10 +257,40 @@ public static class UiBuilder
         }
 
         foreach (GameObject host in inputHosts) RestoreInputField(host);
+        FitButtonLabels(scene);
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         return count;
+    }
+
+    /// <summary>
+    /// Lets a button caption shrink rather than wrap.
+    ///
+    /// Cinzel is a wider face than the Arial it replaced, and the order bar's buttons were sized to
+    /// the old metrics - "Attack  [2]" broke onto a second line and sat half outside its button.
+    /// Auto-sizing with a floor keeps every caption on one line: most stay at full size and only the
+    /// long ones give up a point or two, which is far less visible than one button's text wrapping
+    /// while its neighbours do not.
+    ///
+    /// Deliberately limited to button captions. Body copy is meant to wrap, and letting it pick its
+    /// own size would leave the same information at three different sizes across one panel.
+    /// </summary>
+    static void FitButtonLabels(Scene scene)
+    {
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>(true))
+            {
+                if (label.name != "Label") continue;
+                if (label.GetComponentInParent<Button>() == null) continue;
+
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.enableAutoSizing = true;
+                label.fontSizeMax = label.fontSize;
+                label.fontSizeMin = Mathf.Max(8f, label.fontSize * 0.62f);
+            }
+        }
     }
 
     /// <summary>

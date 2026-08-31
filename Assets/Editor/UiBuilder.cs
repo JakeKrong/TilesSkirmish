@@ -81,6 +81,265 @@ public static class UiBuilder
         RewireHud();
     }
 
+    // ================================================================ the lobby's character sheet
+
+    const int AbilityRows = 4;
+
+    /// <summary>
+    /// Rebuilds the lobby into two columns and puts a full-height character sheet on the right.
+    ///
+    /// The old single-column stack had no room for this: between the blurb and the name field there
+    /// were about 208 vertical pixels, and four ability rows need more than twice that. But the
+    /// canvas is 1280 wide and the content only ever spanned 780 of it, so the space was there all
+    /// along - sideways. Picking it up is what makes the sheet possible without shrinking anything.
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Lobby Layout")]
+    public static void RebuildLobbyLayout()
+    {
+        Scene scene = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        var lobby = FindBehaviour<TilesSkirmish.LobbyUI>(scene);
+        if (canvas == null || lobby == null) { Debug.LogError("Lobby scene is not as expected."); return; }
+
+        var display = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(DisplayFontPath);
+        var body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+
+        const float leftX = -318f;    // centre of the picker column
+        const float rightX = 322f;    // centre of the character sheet
+
+        // ---- left column: title, picker, name, join
+        Place(canvas, "Title", leftX, 296f, 620f, 66f);
+        Place(canvas, "Subtitle", leftX, 246f, 620f, 26f);
+
+        for (int i = 0; i < 4; i++)
+        {
+            float x = leftX - 187.5f + i * 125f;
+            Place(canvas, "Class" + i, x, 150f, 112f, 112f);
+            Place(canvas, "ClassLabel" + i, x, 74f, 125f, 26f);
+        }
+
+        Place(canvas, "NameField", leftX, -20f, 400f, 44f);
+        Place(canvas, "JoinButton", leftX, -92f, 400f, 60f);
+        Place(canvas, "Status", leftX, -164f, 620f, 48f);
+
+        // The old two-panel split is what the sheet replaces, and the blurb moves inside it. Left in
+        // place they would keep drawing their stale contents behind the new column.
+        Remove(canvas, "StatPanel");
+        Remove(canvas, "SkillPanel");
+        Remove(canvas, "Blurb");
+
+        // ---- right column: the sheet
+        RectTransform sheet = Place(canvas, "SheetPanel", rightX, 24f, 588f, 606f);
+        Panel(sheet, canvas);
+
+        // Every y below is the distance from the panel's top edge down to that item's own top edge,
+        // and every x the distance in from its left edge. That only reads correctly because Place
+        // matches pivot to anchor.
+        Transform sheetT = sheet.transform;
+        var topLeft = new Vector2(0f, 1f);
+        var topStretch = new Vector2(1f, 1f);
+
+        RectTransform header = Place(sheetT, "Header", 0f, -3f, -6f, 34f, topLeft, topStretch);
+        HeaderStrip(header, sheetT);
+        RectTransform headerTitle = Place(header.transform, "Title", 14f, 0f, 300f, 22f,
+            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
+        Label(headerTitle, display, 14, "CHARACTER", TextAlignmentOptions.Left, new Color(0.74f, 0.71f, 0.66f));
+
+        RectTransform name = Place(sheetT, "SheetName", 22f, -46f, 420f, 40f, topLeft, topLeft);
+        Label(name, display, 30, "Knight", TextAlignmentOptions.TopLeft, new Color(0.94f, 0.91f, 0.85f));
+
+        RectTransform blurb = Place(sheetT, "SheetBlurb", 22f, -88f, 544f, 46f, topLeft, topLeft);
+        Label(blurb, body, 18, "", TextAlignmentOptions.TopLeft, new Color(0.63f, 0.62f, 0.59f));
+
+        Rule(sheetT, canvas, "StatRule", -144f);
+
+        string[] statNames = { "Health", "Damage", "Sight" };
+        string[] statIcons = { "icon_hp", "icon_attack", "icon_sight" };
+        for (int i = 0; i < 3; i++)
+        {
+            float x = 26f + i * 186f;
+            RectTransform icon = Place(sheetT, "StatIcon" + i, x, -160f, 26f, 26f, topLeft, topLeft);
+            Sprite(icon, canvas, statIcons[i]);
+
+            RectTransform label = Place(sheetT, "StatName" + i, x + 34f, -158f, 130f, 20f, topLeft, topLeft);
+            Label(label, body, 15, statNames[i], TextAlignmentOptions.TopLeft, new Color(0.58f, 0.57f, 0.54f));
+
+            RectTransform value = Place(sheetT, "StatValue" + i, x + 34f, -180f, 130f, 32f, topLeft, topLeft);
+            Label(value, body, 25, "", TextAlignmentOptions.TopLeft, Color.white);
+        }
+
+        Rule(sheetT, canvas, "AbilityRule", -222f);
+
+        RectTransform abilityHeading = Place(sheetT, "AbilityHeading", 22f, -234f, 300f, 20f, topLeft, topLeft);
+        Label(abilityHeading, display, 13, "ABILITIES", TextAlignmentOptions.TopLeft, new Color(0.60f, 0.58f, 0.55f));
+
+        for (int i = 0; i < AbilityRows; i++)
+        {
+            RectTransform row = Place(sheetT, "Ability" + i, 0f, -262f - i * 84f, -28f, 80f,
+                topLeft, topStretch);
+
+            RectTransform icon = Place(row.transform, "Icon", 8f, -6f, 44f, 44f, topLeft, topLeft);
+            Sprite(icon, canvas, null);
+
+            RectTransform title = Place(row.transform, "Name", 62f, -2f, 466f, 26f, topLeft, topLeft);
+            Label(title, body, 19, "", TextAlignmentOptions.TopLeft, Color.white);
+
+            RectTransform detail = Place(row.transform, "Detail", 62f, -28f, 472f, 50f, topLeft, topLeft);
+            Label(detail, body, 15, "", TextAlignmentOptions.TopLeft, new Color(0.60f, 0.59f, 0.56f));
+        }
+
+        WireSheet(lobby, canvas);
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Rebuilt the lobby layout.");
+    }
+
+    static void WireSheet(TilesSkirmish.LobbyUI lobby, Transform canvas)
+    {
+        var so = new SerializedObject(lobby);
+
+        so.FindProperty("sheetTitleText").objectReferenceValue = Label(canvas, "SheetPanel/SheetName");
+        so.FindProperty("blurbText").objectReferenceValue = Label(canvas, "SheetPanel/SheetBlurb");
+
+        SerializedProperty stats = so.FindProperty("statValues");
+        stats.arraySize = 3;
+        for (int i = 0; i < 3; i++)
+            stats.GetArrayElementAtIndex(i).objectReferenceValue =
+                Label(canvas, "SheetPanel/StatValue" + i);
+
+        SerializedProperty rows = so.FindProperty("abilityRows");
+        rows.arraySize = AbilityRows;
+        for (int i = 0; i < AbilityRows; i++)
+        {
+            Transform row = canvas.Find("SheetPanel/Ability" + i);
+            SerializedProperty element = rows.GetArrayElementAtIndex(i);
+
+            element.FindPropertyRelative("root").objectReferenceValue = row.gameObject;
+            element.FindPropertyRelative("icon").objectReferenceValue = row.Find("Icon").GetComponent<Image>();
+            element.FindPropertyRelative("nameText").objectReferenceValue = row.Find("Name").GetComponent<TMP_Text>();
+            element.FindPropertyRelative("detailText").objectReferenceValue = row.Find("Detail").GetComponent<TMP_Text>();
+        }
+
+        so.FindProperty("attackIcon").objectReferenceValue =
+            AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/icon_attack.png");
+        so.FindProperty("passiveIcon").objectReferenceValue =
+            AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/icon_skill.png");
+
+        so.ApplyModifiedProperties();
+    }
+
+    // ---- small builders, all find-or-create
+
+    static RectTransform Place(Transform parent, string name, float x, float y, float w, float h)
+    {
+        return Place(parent, name, x, y, w, h, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+    }
+
+    static RectTransform Place(Transform parent, string name, float x, float y, float w, float h,
+        Vector2 anchorMin, Vector2 anchorMax)
+    {
+        Transform found = parent.Find(name);
+        GameObject go = found != null
+            ? found.gameObject
+            : new GameObject(name, typeof(RectTransform));
+
+        if (found == null) go.transform.SetParent(parent, false);
+
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = anchorMin;
+        rt.anchorMax = anchorMax;
+
+        // Pivot follows the anchor on any axis that is not stretched. Left it at the centre, a rect
+        // anchored to the panel's left edge grows both ways from that point - a 480px row anchored
+        // 58px in reached 182px out past the edge, which is exactly how the first build came out.
+        // Matching them means x and y read as "distance from that edge", which is how the numbers
+        // below are written.
+        rt.pivot = new Vector2(
+            Mathf.Approximately(anchorMin.x, anchorMax.x) ? anchorMin.x : 0.5f,
+            Mathf.Approximately(anchorMin.y, anchorMax.y) ? anchorMin.y : 0.5f);
+
+        rt.anchoredPosition = new Vector2(x, y);
+        rt.sizeDelta = new Vector2(w, h);
+        return rt;
+    }
+
+    /// <summary>Gives a rect the standard panel look: 9-sliced fill with a matching edge on top.</summary>
+    static void Panel(RectTransform rect, Transform canvas)
+    {
+        var image = Ensure<Image>(rect.gameObject);
+        image.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+        image.type = Image.Type.Sliced;
+        image.color = new Color(0.13f, 0.14f, 0.18f, 0.96f);
+
+        RectTransform edge = Place(rect.transform, "Edge", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+        var edgeImage = Ensure<Image>(edge.gameObject);
+        edgeImage.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_edge.png");
+        edgeImage.type = Image.Type.Sliced;
+        edgeImage.color = new Color(0.40f, 0.43f, 0.52f, 1f);
+        edgeImage.raycastTarget = false;
+        edge.SetSiblingIndex(0);
+    }
+
+    static void HeaderStrip(RectTransform rect, Transform parent)
+    {
+        var image = Ensure<Image>(rect.gameObject);
+        image.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_header.png");
+        image.type = Image.Type.Sliced;
+        image.color = new Color(0.19f, 0.20f, 0.26f, 1f);
+        image.raycastTarget = false;
+    }
+
+    static void Rule(Transform parent, Transform canvas, string name, float y)
+    {
+        RectTransform rule = Place(parent, name, 0f, y, -36f, 1f, new Vector2(0f, 1f), new Vector2(1f, 1f));
+        var image = Ensure<Image>(rule.gameObject);
+        image.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        image.color = new Color(0.34f, 0.36f, 0.44f, 0.7f);
+        image.raycastTarget = false;
+    }
+
+    static void Sprite(RectTransform rect, Transform canvas, string artName)
+    {
+        var image = Ensure<Image>(rect.gameObject);
+        if (artName != null)
+            image.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/" + artName + ".png");
+        image.color = new Color(0.85f, 0.72f, 0.42f, 1f);
+        image.raycastTarget = false;
+        image.preserveAspect = true;
+    }
+
+    static void Label(RectTransform rect, TMP_FontAsset font, int size, string text,
+        TextAlignmentOptions align, Color colour)
+    {
+        var label = Ensure<TextMeshProUGUI>(rect.gameObject);
+        label.font = font;
+        label.fontSize = size;
+        label.alignment = align;
+        label.color = colour;
+        label.richText = true;
+        label.raycastTarget = false;
+        label.overflowMode = TextOverflowModes.Overflow;
+        label.textWrappingMode = TextWrappingModes.Normal;
+        if (font != null && font.name.StartsWith("Alegreya")) label.lineSpacing = BodyLineSpacing;
+
+        // Only seed placeholder copy on a fresh label; never stamp over what the game already wrote.
+        if (!string.IsNullOrEmpty(text) && string.IsNullOrEmpty(label.text)) label.text = text;
+    }
+
+    /// <summary>Deletes a child if it is there. Safe to call when it has already gone.</summary>
+    static void Remove(Transform parent, string name)
+    {
+        Transform found = parent.Find(name);
+        if (found != null) Object.DestroyImmediate(found.gameObject);
+    }
+
+    static T Ensure<T>(GameObject go) where T : Component
+    {
+        T existing = go.GetComponent<T>();
+        return existing != null ? existing : go.AddComponent<T>();
+    }
+
     // ================================================================ backdrops
 
     /// <summary>Tint applied over the scrim. Warm, to sit with the hall's amber rather than fight it.</summary>

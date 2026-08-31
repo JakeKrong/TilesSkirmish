@@ -39,8 +39,9 @@ always safe:
 | `Regenerate Art and Audio` | `TilesSkirmishSetup.cs` | Repaints every sprite in `Assets/Art`, re-synthesises the WAVs in `Assets/Audio` |
 | `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
 | `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet |
+| `Rebuild Order Bar` | `UiBuilder.cs` | The five order buttons |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
-| `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` fields by path |
+| `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` / `BattleView` fields by path |
 | `Fit Button Labels` | `UiBuilder.cs` | Re-applies the auto-size floor to button captions |
 | `Convert UI to TextMeshPro` | `UiBuilder.cs` | One-shot migration; a no-op now |
 | `Clear Font Atlases` | `FontMaintenance.cs` | Empties the TMP dynamic font cache — see below |
@@ -72,9 +73,16 @@ serialized field means re-running `Rewire UI References`.
 battle log and the HUD, so a colour means the same thing everywhere.
 
 **Derive descriptions from the numbers the simulation reads.** The tile inspector's trait list is
-built from the `TerrainLibrary` predicates, and the character sheet's first two ability rows from the
-live `ClassDef` fields, precisely so neither can drift from behaviour. Don't add a parallel
+built from the `TerrainLibrary` predicates; the character sheet's attack, skill and passive rows are
+built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`. Only
+`ExtraAbilities` is authored prose, and nothing reads it during a turn. Don't add a parallel
 description table.
+
+**A class's skills live in `ClassDef.Skills`, capped at `ClassLibrary.MaxSkills`.** Read a slot
+through `SkillAt`, never by indexing — it returns null for an empty or half-authored slot instead of
+throwing mid-resolution. Each `SkillKind` is handled in exactly one resolve step, named in the
+comment beside the enum member. Raising `MaxSkills` widens the order bar and the per-unit cooldown
+array in every turn payload, so it is not a free knob.
 
 ## Architecture notes
 

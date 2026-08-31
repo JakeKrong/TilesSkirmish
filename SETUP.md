@@ -31,29 +31,73 @@ Each turn you choose exactly one order, then click a highlighted tile to commit 
 
 | Order | Effect |
 | --- | --- |
-| **Move** | Walk up to your class's move range. Terrain-aware pathing, 8-directional. |
+| **Move** | Walk one tile. Terrain-aware pathing, 8-directional. |
 | **Attack** | Strike a tile in range that you have line of sight to. |
-| **Skill** | Your class ability, on cooldown. |
+| **Skill I** | Your class's signature ability, on cooldown. |
+| **Skill II** | A second ability, if the class has one. The button is hidden if it does not. |
 | **Hold** | Recover 2 HP. |
 
-Resolution order is fixed: guards → movement → attacks and blasts → zone damage → deaths.
-Damage is pooled and applied at the end, so a unit that dies this turn still lands its blow.
+Resolution order is fixed: guards → movement → attacks and blasts → zone damage → deaths →
+scouts. Damage is pooled and applied at the end, so a unit that dies this turn still lands its
+blow. Birds are placed last so a scout cast into a tile someone happens to shell that same turn is
+not thrown away before it has seen anything.
 
 Movement is genuinely simultaneous — two players who want the same tile **both stay put**, and you
 cannot walk into a tile whose occupant is holding position.
 
 ## Classes
 
-| Class | HP | Move | Range | Dmg | Sight | Skill |
-| --- | --- | --- | --- | --- | --- | --- |
-| Knight | 34 | 1 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3) |
-| Archer | 22 | 1 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3) |
-| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
-| Rogue | 24 | 2 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3) |
+Everyone steps one tile a turn. Distance is something a class buys with an ability, not something
+it starts with.
+
+| Class | HP | Range | Dmg | Sight | Abilities |
+| --- | --- | --- | --- | --- | --- |
+| Knight | 34 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
+| Archer | 22 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 3×3 eye anywhere within 6 (cd 3) |
+| Mage | 20 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
+| Rogue | 24 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
 while the game is running — rather than editing C#. The table above is a snapshot; the assets win.
+
+A class fills up to `ClassLibrary.MaxSkills` skill slots (currently two) and one `PassiveKind`.
+Slot 0 is the signature skill: it is the one the unit panel shows the art for, and the one a class
+with a single ability fills. Raising the slot count widens the order bar and the per-unit cooldown
+array inside every turn payload, so it is a deliberate cost rather than a free knob.
+
+### Sword Cleave
+
+The Knight's basic attack carries into the two cells flanking the one aimed at — the three
+neighbours spanning a quarter of the compass. Swinging east catches north-east and south-east with
+it; swinging north-east catches north and east:
+
+```
+hitting right       hitting up-right
+    x x .               x . .
+    x o .               x o .
+    x x .               x x x
+```
+
+It applies only to an adjacent target, which for a range-1 class is every target. A class with
+reach and a cleave would be striking three tiles from across the field, which is not what a sword
+does. `BattleMap` carries a compass-ordered ring for this: the neighbour order the BFS already had
+is arbitrary, and cannot answer what is *beside* a direction.
+
+### Scouting birds
+
+The Archer sends a bird to any tile within 6 — **seen or not**, because being able to look behind
+the crag is the whole ability. It watches the 3×3 around it and **ignores line of sight**: a scout
+bound by the same rule as a pair of eyes on the ground would be worth nothing.
+
+One bird per player. Casting again replaces the one already up. A bird has no health worth the
+name — anything that touches its tile takes it down, and the mist takes one left in dead ground, so
+a scout cannot be parked forever over the part of the map its owner can never reach. Birds are
+killed off the same hit list every attack already lands in, which is what stops a new way of
+dealing damage from quietly forgetting they exist.
+
+A bird obeys the fog like everything else, so an enemy can only shoot the one they can see. Your
+own is always visible, because it lights its own tile.
 
 Every client reads these from its own build, so two players only agree on the numbers if they are
 running the same build. Treat a balance change as a version bump.
@@ -75,7 +119,8 @@ so they double as ambush points — the fog means an Archer's range is worthless
 
 Visibility is recomputed every turn from your unit's sight radius with Bresenham line of sight.
 Terrain stays drawn once explored; **enemies are only drawn while actually in sight**. Dead players
-and spectators see everything.
+and spectators see everything. Your own scouting birds add their 3×3 on top, with no line-of-sight
+test — see [Scouting birds](#scouting-birds).
 
 The safe radius starts just inside the map corners and shrinks by 1 every 3 turns down to 2.
 Outside it you take `5 + turn/6` damage per turn.
@@ -166,7 +211,7 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 ## Knobs
 
 - Turn length, map size, zone pacing → the **Match** object in the Game scene.
-- Class stats and skills → the `ClassLibrary.All` table in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
+- Class stats, skills and passives → `Assets/Resources/Classes/Class_*.asset`, in the Inspector.
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
@@ -198,6 +243,11 @@ ellipse at its feet, derived from the actor number, with the local player's in g
 Note that only the Knight has a self-guard skill, so the archer / mage / rogue guard poses are
 generated but currently unused - they are there for whenever those classes get a defensive ability.
 
+A thirteenth sprite, `unit_bird`, is the Archer's scout. It is drawn pale and low-contrast on
+purpose: the board multiplies a tint over it - gold for your own, cool white for someone else's -
+and any colour baked into the art would fight that. The beak and eye are the exceptions, warm and
+dark enough to survive either tint.
+
 ## Controls
 
 Mouse works throughout; the keyboard covers everything too.
@@ -206,7 +256,7 @@ Mouse works throughout; the keyboard covers everything too.
 | --- | --- |
 | Lobby | `1`-`4` or `←` `→` pick a class, `Enter` enters the hall, `Esc` quits the game |
 | Great Hall | `Enter` calls the muster (needs two players), `Esc` leaves the room |
-| Planning | `1`/`Q` Move, `2`/`W` Attack, `3`/`E` Skill, `4`/`R` Hold |
+| Planning | `1`/`Q` Move, `2`/`W` Attack, `3`/`E` Skill I, `4`/`R` Skill II, `5`/`T` Hold |
 | Aiming | `←` `↑` `→` `↓` move the cursor, `Enter` commits, `Esc` backs out |
 | Result | `Enter` fight again, `Esc` leave |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
@@ -418,6 +468,7 @@ that matter back under version control as intent rather than coordinates, behind
 | Menu item | Does |
 | --- | --- |
 | `Rebuild Lobby Layout` | The two-column lobby and the character sheet |
+| `Rebuild Order Bar` | The five order buttons, cloning the second skill button from the first |
 | `Build Backdrops` | Backdrop + scrim behind the Great Hall |
 | `Convert UI to TextMeshPro` | One-shot migration; a no-op once there is no legacy `Text` left |
 | `Rewire UI References` | Reconnects `LobbyUI` / `BattleHUD` fields by path |
@@ -434,15 +485,27 @@ left pivots at centre and a 480px row anchored 58px inside the panel hung 182px 
 ### The character sheet
 
 The lobby's right-hand column shows the class name, blurb, three stats (health, damage, sight) and
-up to four ability rows. The first two rows are **generated** from the live `ClassDef` numbers - the
-basic attack from `AttackDamage` / `AttackRange` / `MoveRange`, the skill from `SkillName` and
-friends - so neither can drift from what the simulation actually does. It is the same rule the tile
-inspector's trait list follows.
+up to four ability rows, in this order:
 
-Rows beyond that come from `ClassDef.ExtraAbilities`, an authored `AbilityDef[]`. That list is
-presentation only: nothing in it is read while a turn resolves. It exists so class design can be
-tried out in the Inspector without a code change. Rows a class does not fill are switched off, so
-two abilities read as two rather than as two and a pair of blanks.
+1. the basic attack, from `AttackDamage` and `AttackRange`
+2. one row per filled skill slot, from that `SkillDef`
+3. the passive, if the class has one
+4. anything in `ClassDef.ExtraAbilities`
+
+Everything except the last is **generated** from what the simulation actually reads, so it cannot
+drift from what the game does. That includes the passive: its name and description come from the
+`PassiveKind` enum and the class's own numbers, not from text typed onto the asset. A passive is a
+real rule, and one that says something other than what it does is worse than no passive at all. It
+is the same rule the tile inspector's trait list follows.
+
+`ExtraAbilities` is the one authored list, and it is presentation only - nothing in it is read
+while a turn resolves. It exists so a class idea can be written down and looked at before anything
+implements it. Rows a class does not fill are switched off, so two abilities read as two rather
+than as two and a pair of blanks.
+
+Note the attack row does **not** report move range. Every class steps one tile, so the line said
+the same thing four times, and move range is not part of an attack in any case. It is still on the
+unit panel in battle, where it is your own live stat.
 
 ### Layout budget
 
@@ -455,17 +518,21 @@ top row slipping under the timer rail.
 ## Skill art
 
 The four hand-authored 512x512 skill illustrations in `Assets/Art/Skills` are imported by the setup
-script at max size 256 (they display around 50px; the full resolution is wasted download). They are
-per class, so `BattleHUD` and `LobbyUI` assign them at runtime rather than baking them into scenes:
-the character sheet's ability rows, the unit panel's skill block, and the Skill order button all show the art of
-whichever class you picked. On cooldown the art dims rather than disappearing.
+script at max size 256 (they display around 50px; the full resolution is wasted download).
+
+Art belongs to the **skill**, not the class - it is a field on `SkillDef`, so a class with two of
+them has two pictures. `BattleHUD` and `LobbyUI` assign them at runtime rather than baking them
+into scenes: the character sheet's ability rows, the unit panel's skill block, and each skill
+button on the order bar all show whichever skill they are actually about. On cooldown the art dims
+rather than disappearing.
+
+The four illustrations cover the signature skills. The two second-slot skills borrow generated art
+for now - the Scouting Bird uses the bird sprite itself, Swift Step the `icon_move` glyph - which
+is honest placeholder work rather than a decision. Drop a drawing in `Assets/Art/Skills` and point
+the `SkillDef` at it.
 
 They are illustrations, not tintable glyphs, so they sit alongside the generated `icon_*` set rather
 than replacing it - the flat glyphs still carry move/attack/hold and the stat rows.
-
-The lobby keeps the two apart deliberately: the **character description** ("Heavy plate. Holds
-ground.") is a property of the class, so it sits on its own line above both cards. The **Signature
-Skill** card holds only the skill art, its name and cooldown, and what the skill does.
 
 ## Why the start-of-turn snapshot is broadcast
 

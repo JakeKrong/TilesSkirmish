@@ -4,6 +4,7 @@ using Photon.Realtime;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using TMPro;
 using Hashtable = ExitGames.Client.Photon.Hashtable;
 
 namespace TilesSkirmish
@@ -24,7 +25,7 @@ namespace TilesSkirmish
         public string fixedRegion = "asia";
 
         public Button[] classButtons;
-        public Text[] classLabels;
+        public TMP_Text[] classLabels;
 
         /// <summary>
         /// The portrait slot inside each class button. Which Image is a scene concern, so it stays
@@ -32,27 +33,27 @@ namespace TilesSkirmish
         /// </summary>
         public Image[] classIcons;
         public Button joinButton;
-        public Text statusText;
+        public TMP_Text statusText;
 
         /// <summary>
         /// Name the player goes by in the hall. Left blank, they get the old auto-generated
         /// "Rogue 421" so the field is never a gate on getting into a match.
         /// </summary>
-        public InputField nameInput;
-        public Text namePlaceholder;
+        public TMP_InputField nameInput;
+        public TMP_Text namePlaceholder;
 
         /// <summary>Closes the game. Hidden on WebGL, where a page cannot shut its own tab.</summary>
         public Button quitButton;
 
         /// <summary>Character description. Belongs to the class, not to its skill, so it sits outside the skill card.</summary>
-        public Text blurbText;
+        public TMP_Text blurbText;
 
         /// <summary>Four values sitting beside the HP / damage / range / sight icons.</summary>
-        public Text[] statValues;
+        public TMP_Text[] statValues;
 
         public Image skillArtImage;
-        public Text skillNameText;
-        public Text skillDetailText;
+        public TMP_Text skillNameText;
+        public TMP_Text skillDetailText;
 
         public Color selectedColor = new Color(0.85f, 0.68f, 0.32f);
         public Color normalColor = new Color(0.20f, 0.21f, 0.27f);

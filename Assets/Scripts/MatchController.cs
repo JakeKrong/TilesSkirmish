@@ -12,7 +12,7 @@ namespace TilesSkirmish
 {
     /// <summary>
     /// Drives the match. The master client is the only authority: it collects one order per player
-    /// per tick, resolves them all simultaneously, and broadcasts the resulting state. Everything
+    /// per turn, resolves them all simultaneously, and broadcasts the resulting state. Everything
     /// travels as RaiseEvent rather than RPCs, so no scene PhotonView / ViewID is needed.
     /// </summary>
     public class MatchController : MonoBehaviourPunCallbacks, IOnEventCallback
@@ -29,7 +29,7 @@ namespace TilesSkirmish
         public float planningSeconds = 5f;
         public float resolveSeconds = 1.15f;
         public float warnAtSeconds = 2f;
-        public int zoneShrinkEveryTicks = 3;
+        public int zoneShrinkEveryTurns = 3;
         public int zoneBaseDamage = 5;
         public int waitHeal = 2;
 
@@ -37,7 +37,7 @@ namespace TilesSkirmish
         public BattleMap Map { get; private set; }
         public List<UnitState> Units { get; private set; }
         public FogOfWar Fog { get; private set; }
-        public int TickNumber { get; private set; }
+        public int TurnNumber { get; private set; }
         public int ZoneCenter { get; private set; }
         public int ZoneRadius { get; private set; }
         public float TimeLeft { get; private set; }
@@ -62,8 +62,8 @@ namespace TilesSkirmish
         /// <summary>Playback state, valid while Phase is Resolving. ResolveT runs 0 -> 1.</summary>
         public float ResolveT { get; private set; }
         public int[] PrevCells { get; private set; }
-        public byte[] TickActions { get; private set; }
-        public int[] TickTargets { get; private set; }
+        public byte[] TurnActions { get; private set; }
+        public int[] TurnTargets { get; private set; }
 
         bool pendingFinish;
         int pendingWinner = -1;
@@ -72,7 +72,7 @@ namespace TilesSkirmish
         bool swingPlayed;
         bool impactPlayed;
 
-        /// <summary>Absolute Photon ServerTimestamp (ms) at which the next tick resolves.</summary>
+        /// <summary>Absolute Photon ServerTimestamp (ms) at which the next turn resolves.</summary>
         int nextDeadline;
 
         const float SwingAt = 0.15f;
@@ -162,13 +162,13 @@ namespace TilesSkirmish
             {
                 warned = true;
                 UnitState me = LocalUnit();
-                if (me != null && me.Alive && !OrderLocked) AudioBank.PlayTickWarning();
+                if (me != null && me.Alive && !OrderLocked) AudioBank.PlayTurnWarning();
             }
 
             HandleKeyboard();
             HandleClick();
 
-            if (PhotonNetwork.IsMasterClient && msLeft <= 0) ResolveTick();
+            if (PhotonNetwork.IsMasterClient && msLeft <= 0) ResolveTurn();
         }
 
         /// <summary>Closes the playback beat and opens the next planning window (or the result screen).</summary>
@@ -212,15 +212,15 @@ namespace TilesSkirmish
         /// <summary>One sound per distinct action, so eight players do not produce eight swings.</summary>
         void PlaySwingSounds()
         {
-            if (TickActions == null) return;
+            if (TurnActions == null) return;
 
             bool moved = false, melee = false, ranged = false, blast = false, blink = false, guard = false;
 
-            for (int i = 0; i < Units.Count && i < TickActions.Length; i++)
+            for (int i = 0; i < Units.Count && i < TurnActions.Length; i++)
             {
                 if (!AudibleAt(i)) continue;
 
-                var action = (OrderType)TickActions[i];
+                var action = (OrderType)TurnActions[i];
                 ClassDef def = ClassLibrary.Get(Units[i].Class);
 
                 if (action == OrderType.Move)
@@ -556,8 +556,8 @@ namespace TilesSkirmish
                     }
                     break;
 
-                case NetEvent.TickResult:
-                    ApplyTickResult((object[])photonEvent.CustomData);
+                case NetEvent.TurnResult:
+                    ApplyTurnResult((object[])photonEvent.CustomData);
                     break;
 
                 case NetEvent.MatchOver:
@@ -615,10 +615,10 @@ namespace TilesSkirmish
             }
 
             int center = map.Index(mapWidth / 2, mapHeight / 2);
-            // Just under the corner distance, so the far corners are already unsafe at tick 0.
+            // Just under the corner distance, so the far corners are already unsafe at turn 0.
             int radius = Mathf.RoundToInt(Mathf.Max(mapWidth, mapHeight) * 0.62f);
 
-            // No playback beat before the first tick, so the opening deadline is one planning window.
+            // No playback beat before the first turn, so the opening deadline is one planning window.
             nextDeadline = PhotonNetwork.ServerTimestamp + PlanningMs;
 
             BroadcastState(seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, 0,
@@ -626,12 +626,12 @@ namespace TilesSkirmish
         }
 
         void BroadcastState(int seed, int[] actors, byte[] classes, int[] cells, int[] hps, byte[] alive,
-            byte[] cooldowns, string[] nicks, int center, int radius, int tick,
+            byte[] cooldowns, string[] nicks, int center, int radius, int turn,
             ReceiverGroup receivers, int targetActor)
         {
             var payload = new object[]
             {
-                seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, tick, nextDeadline
+                seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, turn, nextDeadline
             };
 
             var options = targetActor > 0
@@ -687,7 +687,7 @@ namespace TilesSkirmish
 
             ZoneCenter = (int)d[8];
             ZoneRadius = (int)d[9];
-            TickNumber = (int)d[10];
+            TurnNumber = (int)d[10];
             nextDeadline = (int)d[11];
 
             CurrentSeed = seed;
@@ -723,8 +723,8 @@ namespace TilesSkirmish
             impactPlayed = false;
             CursorCell = -1;
             PrevCells = null;
-            TickActions = null;
-            TickTargets = null;
+            TurnActions = null;
+            TurnTargets = null;
             ResolveT = 1f;
             Phase = MatchPhase.Planning;
             TimeLeft = planningSeconds;
@@ -738,10 +738,10 @@ namespace TilesSkirmish
 
         // ------------------------------------------------------------ simulation (master only)
 
-        void ResolveTick()
+        void ResolveTurn()
         {
             // Claim the next deadline immediately: the master must not resolve again in the
-            // frames before its own TickResult round-trips back to it.
+            // frames before its own TurnResult round-trips back to it.
             nextDeadline = PhotonNetwork.ServerTimestamp + ResolveMs + PlanningMs;
 
             int count = Units.Count;
@@ -783,7 +783,7 @@ namespace TilesSkirmish
             for (int i = 0; i < count; i++)
                 if (!usedSkill[i] && Units[i].Cooldown > 0) Units[i].Cooldown--;
 
-            TickNumber++;
+            TurnNumber++;
 
             // Evaluated after the increment, so this is a warning about the turn players are about
             // to plan - not the one just resolved.
@@ -791,7 +791,7 @@ namespace TilesSkirmish
                 log.AppendLine(Ink.Tint(Ink.ZoneWarn,
                     "The mists stir. Safe ground shrinks at the end of this turn."));
 
-            BroadcastTick(acting, hits, log.ToString(), startCells, startAlive);
+            BroadcastTurn(acting, hits, log.ToString(), startCells, startAlive);
             CheckForWinner();
         }
 
@@ -968,13 +968,13 @@ namespace TilesSkirmish
                     "The mists close in. Safe ground shrinks to " + ZoneRadius + "."));
             }
 
-            int tickDamage = zoneBaseDamage + TickNumber / 6;
+            int turnDamage = zoneBaseDamage + TurnNumber / 6;
             for (int i = 0; i < Units.Count; i++)
             {
                 if (!Units[i].Alive || IsInZone(Units[i].Cell)) continue;
-                damage[i] += tickDamage;
+                damage[i] += turnDamage;
                 log.AppendLine(Ink.Tint(Ink.Wither,
-                    Units[i].Nick + " is withering in the mist (" + tickDamage + ")."));
+                    Units[i].Nick + " is withering in the mist (" + turnDamage + ")."));
             }
         }
 
@@ -1003,7 +1003,7 @@ namespace TilesSkirmish
             }
         }
 
-        void BroadcastTick(Order[] acting, List<int> hits, string log, int[] startCells, byte[] startAlive)
+        void BroadcastTurn(Order[] acting, List<int> hits, string log, int[] startCells, byte[] startAlive)
         {
             int count = Units.Count;
             var cells = new int[count];
@@ -1025,11 +1025,11 @@ namespace TilesSkirmish
 
             var payload = new object[]
             {
-                TickNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
+                TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
                 nextDeadline, startCells, startAlive
             };
 
-            PhotonNetwork.RaiseEvent(NetEvent.TickResult, payload,
+            PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
                 new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendReliable);
         }
 
@@ -1049,9 +1049,9 @@ namespace TilesSkirmish
                 new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendReliable);
         }
 
-        void ApplyTickResult(object[] d)
+        void ApplyTurnResult(object[] d)
         {
-            TickNumber = (int)d[0];
+            TurnNumber = (int)d[0];
             var cells = (int[])d[1];
             var hps = (int[])d[2];
             var alive = (byte[])d[3];
@@ -1059,11 +1059,11 @@ namespace TilesSkirmish
             ZoneRadius = (int)d[5];
             var hits = (int[])d[6];
             string log = (string)d[7];
-            TickActions = (byte[])d[8];
-            TickTargets = (int[])d[9];
+            TurnActions = (byte[])d[8];
+            TurnTargets = (int[])d[9];
             nextDeadline = (int)d[10];
 
-            // Where everyone stood at the start of the tick, taken from the payload rather than
+            // Where everyone stood at the start of the turn, taken from the payload rather than
             // from local state: the master has already mutated its own Units by this point.
             PrevCells = (int[])d[11];
             var startAlive = (byte[])d[12];
@@ -1127,27 +1127,27 @@ namespace TilesSkirmish
         /// <summary>
         /// Whether the coming resolution pulls the mist in by one. Read during planning it means
         /// "at the end of this turn"; read from inside ResolveZone it means "right now". Every client
-        /// can evaluate it without being told, because TickNumber, ZoneRadius and the shrink interval
+        /// can evaluate it without being told, because TurnNumber, ZoneRadius and the shrink interval
         /// are all either broadcast or baked into the scene.
         /// </summary>
         public bool ZoneShrinksNextResolve
         {
-            get { return TickNumber > 0 && TickNumber % zoneShrinkEveryTicks == 0 && ZoneRadius > 2; }
+            get { return TurnNumber > 0 && TurnNumber % zoneShrinkEveryTurns == 0 && ZoneRadius > 2; }
         }
 
         /// <summary>
         /// Resolutions left before the mist moves. 0 means the one at the end of this turn,
         /// -1 means it has closed as far as it ever will.
         /// </summary>
-        public int TicksUntilShrink
+        public int TurnsUntilShrink
         {
             get
             {
                 if (ZoneRadius <= 2) return -1;
-                if (TickNumber == 0) return zoneShrinkEveryTicks;
+                if (TurnNumber == 0) return zoneShrinkEveryTurns;
 
-                int since = TickNumber % zoneShrinkEveryTicks;
-                return since == 0 ? 0 : zoneShrinkEveryTicks - since;
+                int since = TurnNumber % zoneShrinkEveryTurns;
+                return since == 0 ? 0 : zoneShrinkEveryTurns - since;
             }
         }
 
@@ -1211,7 +1211,7 @@ namespace TilesSkirmish
             }
 
             BroadcastState(CurrentSeed, actors, classes, cells, hps, alive, cooldowns, nicks,
-                ZoneCenter, ZoneRadius, TickNumber, ReceiverGroup.All, newPlayer.ActorNumber);
+                ZoneCenter, ZoneRadius, TurnNumber, ReceiverGroup.All, newPlayer.ActorNumber);
         }
 
         public int CurrentSeed { get; private set; }

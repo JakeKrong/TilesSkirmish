@@ -26,7 +26,7 @@ namespace TilesSkirmish
         public AudioClip death;
 
         [Header("Match")]
-        public AudioClip tickWarning;
+        public AudioClip turnWarning;
         public AudioClip matchStart;
         public AudioClip victory;
         public AudioClip defeat;
@@ -79,7 +79,7 @@ namespace TilesSkirmish
         public static void PlayTeleport() { if (Instance != null) Play(Instance.teleport, Wobble(), 0.8f); }
         public static void PlayDeath() { if (Instance != null) Play(Instance.death, 1f, 0.9f); }
 
-        public static void PlayTickWarning() { if (Instance != null) Play(Instance.tickWarning, 1f, 0.5f); }
+        public static void PlayTurnWarning() { if (Instance != null) Play(Instance.turnWarning, 1f, 0.5f); }
         public static void PlayMatchStart() { if (Instance != null) Play(Instance.matchStart, 1f, 0.9f); }
         public static void PlayVictory() { if (Instance != null) Play(Instance.victory, 1f, 0.95f); }
         public static void PlayDefeat() { if (Instance != null) Play(Instance.defeat, 1f, 0.9f); }

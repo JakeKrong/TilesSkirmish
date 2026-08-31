@@ -1,7 +1,7 @@
 # TilesSkirmish — a medieval battle royale on a grid
 
 Grid-based multiplayer battle royale. Everyone meets in one hall, picks a class, and any player
-can call the muster once two are present. The match then runs on a **5-second tick**: you plan one
+can call the muster once two are present. The match then runs on a **5-second turn**: you plan one
 action, the clock runs out, and every player's action resolves *simultaneously*.
 
 ## Running it
@@ -27,7 +27,7 @@ in `Assets/Art/Skills` is hand-drawn and never painted over; that pass only enfo
 
 ## The loop
 
-Each tick you choose exactly one order, then click a highlighted tile to commit it:
+Each turn you choose exactly one order, then click a highlighted tile to commit it:
 
 | Order | Effect |
 | --- | --- |
@@ -37,7 +37,7 @@ Each tick you choose exactly one order, then click a highlighted tile to commit 
 | **Hold** | Recover 2 HP. |
 
 Resolution order is fixed: guards → movement → attacks and blasts → zone damage → deaths.
-Damage is pooled and applied at the end, so a unit that dies this tick still lands its blow.
+Damage is pooled and applied at the end, so a unit that dies this turn still lands its blow.
 
 Movement is genuinely simultaneous — two players who want the same tile **both stay put**, and you
 cannot walk into a tile whose occupant is holding position.
@@ -46,7 +46,7 @@ cannot walk into a tile whose occupant is holding position.
 
 | Class | HP | Move | Range | Dmg | Sight | Skill |
 | --- | --- | --- | --- | --- | --- | --- |
-| Knight | 34 | 1 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this tick (cd 3) |
+| Knight | 34 | 1 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3) |
 | Archer | 22 | 1 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3) |
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
 | Rogue | 24 | 2 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3) |
@@ -73,12 +73,12 @@ so they double as ambush points — the fog means an Archer's range is worthless
 
 ## Fog of war and the zone
 
-Visibility is recomputed every tick from your unit's sight radius with Bresenham line of sight.
+Visibility is recomputed every turn from your unit's sight radius with Bresenham line of sight.
 Terrain stays drawn once explored; **enemies are only drawn while actually in sight**. Dead players
 and spectators see everything.
 
-The safe radius starts just inside the map corners and shrinks by 1 every 3 ticks down to 2.
-Outside it you take `5 + tick/6` damage per tick.
+The safe radius starts just inside the map corners and shrinks by 1 every 3 turns down to 2.
+Outside it you take `5 + turn/6` damage per turn.
 
 ### Reading the ring
 
@@ -87,7 +87,7 @@ rather than merely suggestive. Three cues, all in `BattleView`:
 
 | Cue | What it marks | Where |
 |---|---|---|
-| Burnt, slowly pulsing ground | Already dead — you lose HP here every tick | `RenderTiles` |
+| Burnt, slowly pulsing ground | Already dead — you lose HP here every turn | `RenderTiles` |
 | Salmon tile outline | The innermost safe ring: the wall you must not step past | `RenderZone` → `IsZoneWall` |
 | Amber pulsing outline | Safe *now*, gone at the end of this turn | `RenderZone`, only when `ZoneShrinksNextResolve` |
 
@@ -106,12 +106,12 @@ sprite asset, and neither annotates unexplored ground — fog wins over the mist
 `ZoneShrinksNextResolve` is the single predicate behind both the warning band and the actual
 shrink in `ResolveZone`, so the board cannot promise a shrink that does not happen. Read during
 planning it means "at the end of this turn"; read from inside `ResolveZone` it means "right now".
-Every client can evaluate it unaided, because `TickNumber` and `ZoneRadius` are broadcast and
-`zoneShrinkEveryTicks` is baked into the scene.
+Every client can evaluate it unaided, because `TurnNumber` and `ZoneRadius` are broadcast and
+`zoneShrinkEveryTurns` is baked into the scene.
 
 ### Coloured log lines
 
-The battle log is a plain string built on the master and shipped inside the tick payload, so
+The battle log is a plain string built on the master and shipped inside the turn payload, so
 rich-text markup is applied at the source in `Ink` (`GameTypes.cs`) and every client renders
 the identical line. TextMeshPro parses the same `<color>` and `<b>` tags the legacy labels did.
 
@@ -125,12 +125,12 @@ grey is the wording around the figure that matters.
 | `#E8C46A` | "The mists stir. Safe ground shrinks at the end of this turn." |
 | `#FF6B5A` | "*name* is withering in the mist (*n*)." |
 
-The warning line is appended after `TickNumber++` in `ResolveTick`, so it describes the turn
+The warning line is appended after `TurnNumber++` in `ResolveTurn`, so it describes the turn
 players are about to plan rather than the one just resolved.
 
 ## Architecture
 
-The **master client is the sole authority**. Clients send orders to it; it resolves the whole tick
+The **master client is the sole authority**. Clients send orders to it; it resolves the whole turn
 and broadcasts the result. Everything goes over `PhotonNetwork.RaiseEvent` rather than RPCs, so no
 scene `PhotonView` or ViewID assignment is involved — which matters because parts of the scenes are
 rebuilt from script (see [Layout as code](#layout-as-code)).
@@ -139,7 +139,7 @@ rebuilt from script (see [Layout as code](#layout-as-code)).
 | --- | --- |
 | [GameTypes.cs](Assets/Scripts/GameTypes.cs) | Enums, class table, terrain rules, event codes |
 | [BattleMap.cs](Assets/Scripts/BattleMap.cs) | Terrain generation, line of sight, BFS reachability |
-| [MatchController.cs](Assets/Scripts/MatchController.cs) | Networking, tick loop, order resolution, zone |
+| [MatchController.cs](Assets/Scripts/MatchController.cs) | Networking, turn loop, order resolution, zone |
 | [FogOfWar.cs](Assets/Scripts/FogOfWar.cs) | Per-client visibility and explored memory |
 | [BattleView.cs](Assets/Scripts/BattleView.cs) | Board, fog, zone, units, targeting overlays |
 | [BattleHUD.cs](Assets/Scripts/BattleHUD.cs) | Waiting room, order bar, result screen |
@@ -158,14 +158,14 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - **Late joiners spectate** until the next match, rather than dropping in.
 - **There is no server.** Photon Cloud with PUN is a relay and runs no game code, so the "master
   client" is an elected player, not a server. If the master stops getting frames - a hidden browser
-  tab on WebGL, where `Application.runInBackground` does not apply - the tick stops advancing for
+  tab on WebGL, where `Application.runInBackground` does not apply - the turn stops advancing for
   everyone. A headless referee client that holds mastership is the smallest real fix.
 - **Art is procedural placeholder** — shapes and colours generated in the editor script, not
   drawn assets. Swap the sprites in `Assets/Art` and the look changes with no code edits.
 
 ## Knobs
 
-- Tick length, map size, zone pacing → the **Match** object in the Game scene.
+- Turn length, map size, zone pacing → the **Match** object in the Game scene.
 - Class stats and skills → the `ClassLibrary.All` table in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
@@ -173,19 +173,19 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneWallColor`, `zoneDoomedColor`).
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
 
-## Tick playback
+## Turn playback
 
-A resolved tick is not applied instantly. `MatchPhase.Resolving` holds for `resolveSeconds`
+A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `resolveSeconds`
 (default 1.15s) while the view plays it out:
 
 - movers walk from their old tile to the new one on a smoothstep curve
 - attackers lunge toward their target and settle back
 - units switch to their **attack** or **guard** artwork for the beat
 - hit bursts flash at 42% through, so the blow lands after the swing
-- a unit killed this tick stays on screen, faded, until playback ends
+- a unit killed this turn stays on screen, faded, until playback ends
 - a win is held back until the killing blow has finished playing
 
-Only then does the next planning window open. The master gates the next tick on the same clock,
+Only then does the next planning window open. The master gates the next turn on the same clock,
 so every client stays in step.
 
 ## Character art
@@ -231,7 +231,7 @@ Effect sprites are single frames placed and scaled against the playback clock, n
 
 Fifteen sound effects are synthesised by the setup script into `Assets/Audio` - additive tones plus
 filtered noise written straight to WAV, no external assets. `AudioBank` plays them through a
-five-voice pool. Battle sounds are **deduplicated per tick**, so eight players swinging produce one
+five-voice pool. Battle sounds are **deduplicated per turn**, so eight players swinging produce one
 sword sound rather than eight, and sounds only play for action visible through the fog.
 
 ## The clock
@@ -246,7 +246,7 @@ ResolveT     = 1 - playbackLeft / resolveMs     // playback beat
 TimeLeft     = msLeft / 1000                    // planning window
 ```
 
-The master stamps `nextDeadline` when it resolves and ships it inside the tick result, so:
+The master stamps `nextDeadline` when it resolves and ships it inside the turn result, so:
 
 - every client shows the **same countdown**, with no drift between machines
 - network latency is absorbed - a client receiving the result late starts playback slightly in,
@@ -440,7 +440,7 @@ friends - so neither can drift from what the simulation actually does. It is the
 inspector's trait list follows.
 
 Rows beyond that come from `ClassDef.ExtraAbilities`, an authored `AbilityDef[]`. That list is
-presentation only: nothing in it is read while a tick resolves. It exists so class design can be
+presentation only: nothing in it is read while a turn resolves. It exists so class design can be
 tried out in the Inspector without a code change. Rows a class does not fill are switched off, so
 two abilities read as two rather than as two and a pair of blanks.
 
@@ -466,16 +466,15 @@ than replacing it - the flat glyphs still carry move/attack/hold and the stat ro
 The lobby keeps the two apart deliberately: the **character description** ("Heavy plate. Holds
 ground.") is a property of the class, so it sits on its own line above both cards. The **Signature
 Skill** card holds only the skill art, its name and cooldown, and what the skill does.
-than replacing it - the flat glyphs still carry move/attack/hold and the stat rows.
 
-## Why the start-of-tick snapshot is broadcast
+## Why the start-of-turn snapshot is broadcast
 
-Playback needs to know where each unit *started* the tick. A remote client can infer that from its
-own state, because its `Units` are untouched until the tick result arrives - but the **master cannot**.
-`ResolveTick` mutates `Units` in place (`ResolveMovement` assigns `Units[i].Cell` directly), so by the
+Playback needs to know where each unit *started* the turn. A remote client can infer that from its
+own state, because its `Units` are untouched until the turn result arrives - but the **master cannot**.
+`ResolveTurn` mutates `Units` in place (`ResolveMovement` assigns `Units[i].Cell` directly), so by the
 time the master handles its own broadcast the "previous" position is already the new one.
 
 Inferring it locally therefore worked on every client except the host, where `from == to` and units
-teleported with no walk, no blink puff at the origin, and no death sound. The start-of-tick cells and
-alive flags now travel in the tick payload, so every client - master included - plays back from the
+teleported with no walk, no blink puff at the origin, and no death sound. The start-of-turn cells and
+alive flags now travel in the turn payload, so every client - master included - plays back from the
 same authoritative snapshot instead of guessing from local state.

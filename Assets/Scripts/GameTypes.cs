@@ -21,7 +21,7 @@ namespace TilesSkirmish
     /// <summary>
     /// One line of a class's ability list, as shown on the lobby's character sheet.
     ///
-    /// This is presentation, not simulation. Nothing here is read while a tick resolves - the rules
+    /// This is presentation, not simulation. Nothing here is read while a turn resolves - the rules
     /// still live in the Combat and Skill fields of <see cref="ClassDef"/> and in MatchController.
     /// The list exists so class design can be tried out in the Inspector without a code change, and
     /// so a class can describe itself in more than one line.
@@ -48,7 +48,7 @@ namespace TilesSkirmish
         public const byte RequestStart = 11;
         public const byte MatchState = 12;
         public const byte SubmitOrder = 13;
-        public const byte TickResult = 14;
+        public const byte TurnResult = 14;
         public const byte MatchOver = 15;
     }
 
@@ -161,7 +161,7 @@ namespace TilesSkirmish
             return (int)unitClass * PoseCount + (int)pose;
         }
 
-        /// <summary>Which pose an action reads as once the tick resolves.</summary>
+        /// <summary>Which pose an action reads as once the turn resolves.</summary>
         public static UnitPose PoseFor(UnitClass unitClass, OrderType action)
         {
             if (action == OrderType.Attack) return UnitPose.Attack;
@@ -215,7 +215,7 @@ namespace TilesSkirmish
     /// The game's text colours, and the helpers that apply them.
     ///
     /// Two surfaces carry markup and both read from here. The battle log is a plain string built on
-    /// the master client and shipped inside the tick payload, so every client renders the same line
+    /// the master client and shipped inside the turn payload, so every client renders the same line
     /// the same way. The HUD colours its own readouts. One vocabulary between them is what stops
     /// amber meaning "the mist is moving" in the log and "you are low on health" two panels away.
     ///

@@ -6204,7 +6204,7 @@ MonoBehaviour:
   shield: {fileID: 8300000, guid: f2ef892027a2ef74f83264e2c7042d6a, type: 3}
   teleport: {fileID: 8300000, guid: 7eea2566ba9de5f4fa0dfa8426c4976e, type: 3}
   death: {fileID: 8300000, guid: 83df63c20692bc741898c51b0152ea80, type: 3}
-  tickWarning: {fileID: 8300000, guid: 49f9c807a581bd64b979a2a0d51e4040, type: 3}
+  turnWarning: {fileID: 8300000, guid: 49f9c807a581bd64b979a2a0d51e4040, type: 3}
   matchStart: {fileID: 8300000, guid: c52bc388c4b076c40a117a3025970d2a, type: 3}
   victory: {fileID: 8300000, guid: c3f1f6b7b00db0243a2098fd88d8b471, type: 3}
   defeat: {fileID: 8300000, guid: 3faec6332d69bf34c906bbfae1c8eec0, type: 3}

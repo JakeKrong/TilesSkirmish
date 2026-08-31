@@ -828,7 +828,7 @@ public static class TilesSkirmishSetup
             SaveWav("sfx_shield", Shield()),
             SaveWav("sfx_teleport", Teleport()),
             SaveWav("sfx_death", Death()),
-            SaveWav("sfx_tick", TickWarning()),
+            SaveWav("sfx_turn", TurnWarning()),
             SaveWav("sfx_start", MatchStart()),
             SaveWav("sfx_victory", Victory()),
             SaveWav("sfx_defeat", Defeat()),
@@ -935,7 +935,7 @@ public static class TilesSkirmishSetup
         return s;
     }
 
-    static Synth TickWarning()
+    static Synth TurnWarning()
     {
         var s = new Synth(0.10f);
         s.Tone(0f, 0.08f, 900f, 900f, 0.6f, 6f, 0);

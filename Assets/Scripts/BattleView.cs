@@ -303,20 +303,20 @@ namespace TilesSkirmish
         void RenderEffects(MatchController match, FogOfWar fog, ref int used)
         {
             if (match.Phase != MatchPhase.Resolving) return;
-            if (match.TickActions == null || match.PrevCells == null || match.TickTargets == null) return;
+            if (match.TurnActions == null || match.PrevCells == null || match.TurnTargets == null) return;
 
             float t = match.ResolveT;
 
             for (int i = 0; i < match.Units.Count; i++)
             {
-                if (i >= match.TickActions.Length || i >= match.PrevCells.Length
-                    || i >= match.TickTargets.Length) continue;
+                if (i >= match.TurnActions.Length || i >= match.PrevCells.Length
+                    || i >= match.TurnTargets.Length) continue;
 
-                var action = (OrderType)match.TickActions[i];
+                var action = (OrderType)match.TurnActions[i];
                 if (action == OrderType.Wait || action == OrderType.Move) continue;
 
                 int from = match.PrevCells[i];
-                int target = match.TickTargets[i];
+                int target = match.TurnTargets[i];
                 if (!fog.IsVisible(from) && !fog.IsVisible(target)) continue;
 
                 ClassDef def = ClassLibrary.Get(match.Units[i].Class);
@@ -475,7 +475,7 @@ namespace TilesSkirmish
                 UnitState unit = match.Units[i];
                 bool isLocal = i == localIndex;
 
-                // A unit that dies this tick stays on screen until the playback finishes.
+                // A unit that dies this turn stays on screen until the playback finishes.
                 bool existed = playing && match.PrevCells != null && i < match.PrevCells.Length;
                 bool alive = unit.Alive || (playing && existed);
                 bool anchoredAt = fog.IsVisible(unit.Cell)
@@ -538,8 +538,8 @@ namespace TilesSkirmish
 
         static OrderType ActionFor(MatchController match, int index)
         {
-            if (match.TickActions == null || index >= match.TickActions.Length) return OrderType.Wait;
-            return (OrderType)match.TickActions[index];
+            if (match.TurnActions == null || index >= match.TurnActions.Length) return OrderType.Wait;
+            return (OrderType)match.TurnActions[index];
         }
 
         Vector3 PositionFor(MatchController match, int index, OrderType action, float t, bool playing)
@@ -555,9 +555,9 @@ namespace TilesSkirmish
                 return Vector3.Lerp(from, target, eased);
             }
 
-            if (action == OrderType.Attack && match.TickTargets != null && index < match.TickTargets.Length)
+            if (action == OrderType.Attack && match.TurnTargets != null && index < match.TurnTargets.Length)
             {
-                Vector3 toward = CellToWorld(match.TickTargets[index]) - from;
+                Vector3 toward = CellToWorld(match.TurnTargets[index]) - from;
                 if (toward.sqrMagnitude > 0.0001f)
                 {
                     // Out on the first half of the beat, back on the second.

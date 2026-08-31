@@ -155,7 +155,7 @@ MonoBehaviour:
   planningSeconds: 5
   resolveSeconds: 1.15
   warnAtSeconds: 2
-  zoneShrinkEveryTicks: 3
+  zoneShrinkEveryTurns: 3
   zoneBaseDamage: 5
   waitHeal: 2
 --- !u!4 &2715735
@@ -5906,7 +5906,7 @@ MonoBehaviour:
   shield: {fileID: 8300000, guid: f2ef892027a2ef74f83264e2c7042d6a, type: 3}
   teleport: {fileID: 8300000, guid: 7eea2566ba9de5f4fa0dfa8426c4976e, type: 3}
   death: {fileID: 8300000, guid: 83df63c20692bc741898c51b0152ea80, type: 3}
-  tickWarning: {fileID: 8300000, guid: 49f9c807a581bd64b979a2a0d51e4040, type: 3}
+  turnWarning: {fileID: 8300000, guid: 49f9c807a581bd64b979a2a0d51e4040, type: 3}
   matchStart: {fileID: 8300000, guid: c52bc388c4b076c40a117a3025970d2a, type: 3}
   victory: {fileID: 8300000, guid: c3f1f6b7b00db0243a2098fd88d8b471, type: 3}
   defeat: {fileID: 8300000, guid: 3faec6332d69bf34c906bbfae1c8eec0, type: 3}
@@ -6362,7 +6362,7 @@ GameObject:
   - component: {fileID: 1351595204}
   - component: {fileID: 1351595205}
   m_Layer: 0
-  m_Name: Tick
+  m_Name: Turn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6415,7 +6415,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Tick 0
+  m_text: Turn 0
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 713dffbd653548947882159e906b954b, type: 2}
   m_sharedMaterial: {fileID: -4676259376020330485, guid: 713dffbd653548947882159e906b954b, type: 2}
@@ -7147,7 +7147,7 @@ MonoBehaviour:
   startButton: {fileID: 1783531550}
   leaveHallButton: {fileID: 1072513570}
   startHintText: {fileID: 344609710}
-  tickText: {fileID: 1351595205}
+  turnText: {fileID: 1351595205}
   timerFill: {fileID: 218256409}
   aliveText: {fileID: 1384286704}
   zoneText: {fileID: 1121282804}

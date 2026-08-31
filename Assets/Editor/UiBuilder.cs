@@ -487,7 +487,7 @@ public static class UiBuilder
         SetText(so, canvas, "rosterText", "WaitingPanel/RosterPanel/Roster");
         SetText(so, canvas, "startHintText", "WaitingPanel/StartHint");
 
-        SetText(so, canvas, "tickText", "BattlePanel/TopBar/Tick");
+        SetText(so, canvas, "turnText", "BattlePanel/TopBar/Turn");
         SetText(so, canvas, "aliveText", "BattlePanel/TopBar/Alive");
         SetText(so, canvas, "zoneText", "BattlePanel/TopBar/Zone");
 

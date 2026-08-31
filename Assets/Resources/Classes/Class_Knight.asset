@@ -22,7 +22,7 @@ MonoBehaviour:
   Vision: 4
   Skill: 0
   SkillName: Shield Wall
-  SkillText: Halve all damage taken this tick.
+  SkillText: Halve all damage taken this turn.
   SkillRange: 0
   SkillRadius: 0
   SkillDamage: 0

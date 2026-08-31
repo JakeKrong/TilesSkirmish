@@ -25,7 +25,7 @@ namespace TilesSkirmish
         public TMP_Text startHintText;
 
         [Header("Top bar")]
-        public TMP_Text tickText;
+        public TMP_Text turnText;
         public Image timerFill;
         public TMP_Text aliveText;
         public TMP_Text zoneText;
@@ -138,7 +138,7 @@ namespace TilesSkirmish
             if (match.Phase == MatchPhase.Resolving)
             {
                 timerFill.fillAmount = 1f;
-                tickText.text = TickLabel() + Ink.Tint(Ink.Warn, "resolving");
+                turnText.text = TurnLabel() + Ink.Tint(Ink.Warn, "resolving");
                 UpdateInspector();
                 return;
             }
@@ -148,8 +148,8 @@ namespace TilesSkirmish
             float fraction = match.planningSeconds <= 0f ? 0f : match.TimeLeft / match.planningSeconds;
             timerFill.fillAmount = Mathf.Clamp01(fraction);
 
-            // The last couple of seconds turn red: the tick fires whether or not an order is in.
-            tickText.text = TickLabel() + Ink.Loud(match.TimeLeft <= 2f ? Ink.Bad : Ink.Cool,
+            // The last couple of seconds go red: the turn resolves whether or not an order is in.
+            turnText.text = TurnLabel() + Ink.Loud(match.TimeLeft <= 2f ? Ink.Bad : Ink.Cool,
                                               match.TimeLeft.ToString("0.0") + "s");
             UpdateInspector();
         }
@@ -157,9 +157,9 @@ namespace TilesSkirmish
         /// <summary>A keycap, so the bracketed keys stop reading as part of the sentence.</summary>
         static string Key(string key) { return Ink.Loud(Ink.Keys, "[" + key + "]"); }
 
-        string TickLabel()
+        string TurnLabel()
         {
-            return Ink.Tint(Ink.Mute, "Tick ") + Ink.Bold(match.TickNumber.ToString())
+            return Ink.Tint(Ink.Mute, "Turn ") + Ink.Bold(match.TurnNumber.ToString())
                    + Ink.Tint(Ink.Mute, "  -  ");
         }
 
@@ -302,11 +302,11 @@ namespace TilesSkirmish
                 if (!resolving) skillButton.interactable = me.Cooldown <= 0;
 
                 if (resolving)
-                    orderHintText.text = Ink.Tint(Ink.Warn, "The tick plays out...");
+                    orderHintText.text = Ink.Tint(Ink.Warn, "The turn plays out...");
                 else if (match.OrderLocked)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Order set: ")
                                          + Ink.Loud(Ink.Good, match.PendingType.ToString())
-                                         + Ink.Tint(Ink.Mute, ".  Waiting for the tick - pick again to change it.");
+                                         + Ink.Tint(Ink.Mute, ".  Waiting for the turn - pick again to change it.");
                 else if (match.HighlightCells.Count > 0)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Aiming ")
                                          + Ink.Loud(Ink.Warn, match.PendingType.ToString())

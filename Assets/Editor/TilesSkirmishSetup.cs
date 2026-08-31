@@ -17,6 +17,7 @@ public static class TilesSkirmishSetup
 {
     const string ArtDir = "Assets/Art";
     const string SkillDir = "Assets/Art/Skills";
+    const string BackgroundDir = "Assets/Art/Backgrounds";
     const string AudioDir = "Assets/Audio";
 
     const int TileSize = 64;
@@ -57,6 +58,7 @@ public static class TilesSkirmishSetup
     {
         EnsureFolder(ArtDir);
         EnsureFolder(SkillDir);
+        EnsureFolder(BackgroundDir);
         EnsureFolder(AudioDir);
 
         PaintSolid("ui_solid");
@@ -78,6 +80,7 @@ public static class TilesSkirmishSetup
 
         // Not painted - hand-authored art that only needs its import settings enforced.
         ImportSkillArt();
+        ImportBackgrounds();
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
@@ -1539,6 +1542,41 @@ public static class TilesSkirmishSetup
             importer.maxTextureSize = 256;   // shown at ~50px; 512 is wasted download
             importer.mipmapEnabled = false;
             importer.alphaIsTransparency = true;
+            importer.SaveAndReimport();
+        }
+    }
+
+    /// <summary>
+    /// Same idea as <see cref="ImportSkillArt"/> for the menu backdrops in Assets/Art/Backgrounds.
+    ///
+    /// These are the only textures in the project that are not sprites-on-a-grid: they fill the
+    /// screen, so they want the full 2048 rather than the 256 the skill icons get, and bilinear
+    /// filtering because they are always drawn scaled up. Whatever is in the folder gets the
+    /// treatment - the file list is not hard-coded, so dropping another backdrop in is enough.
+    /// </summary>
+    static void ImportBackgrounds()
+    {
+        if (!AssetDatabase.IsValidFolder(BackgroundDir)) return;
+
+        string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { BackgroundDir });
+        if (guids.Length == 0)
+        {
+            Debug.LogWarning("No backdrops in " + BackgroundDir + " - the menus will fall back to flat colour.");
+            return;
+        }
+
+        for (int i = 0; i < guids.Length; i++)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer == null) continue;
+
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.maxTextureSize = 2048;
+            importer.mipmapEnabled = false;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.alphaIsTransparency = false;
             importer.SaveAndReimport();
         }
     }

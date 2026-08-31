@@ -1460,8 +1460,18 @@ public static class TilesSkirmishSetup
     /// </summary>
     static void PaintFrames()
     {
-        const int size = 48;
-        const float slice = 14f;
+        // 100, not 48, and the pixels-per-unit that Encode derives from it lands on 100 to match.
+        //
+        // A uGUI Image scales a sprite by canvas.referencePixelsPerUnit / sprite.pixelsPerUnit. The
+        // canvas uses Unity's default 100, so the old 48px frames at 48ppu were blown up x2.083 and
+        // filtered on the way - a 14px corner smeared across 29 screen pixels, which is exactly how
+        // blurry they looked. Authoring at the size they are actually drawn makes that ratio 1.
+        //
+        // Everything below is in normalised -1..1 coordinates, so the shapes are unchanged; only the
+        // resolution they are rasterised at goes up. The slice is scaled by the same 100/48 so the
+        // corners stay the same size on screen.
+        const int size = 100;
+        const float slice = 29f;
 
         // Lit from above, like everything else in the game. The panel reads as a carved slab rather
         // than a flat chip - but only within the border bands, see BevelBands.
@@ -1496,17 +1506,17 @@ public static class TilesSkirmishSetup
         // it. A square strip in a rounded panel is what made the corners look broken. Drawn as a
         // tall rounded box whose lower corners fall below the canvas, leaving only the top pair
         // curved, and sliced with almost no bottom border since that edge is flat.
-        const float headerRound = 0.275f;   // (panel 9.6px radius - 3px inset) / 24px half-canvas
+        const float headerRound = 0.275f;   // (panel radius - inset) / half-canvas; a ratio, so size-independent
 
         var header = new Canvas2D(size);
         header.Box(0f, -1f, 0.94f, 1.90f, headerRound, Color.white);
 
         // A brighter line along the top of the strip, matching the panel's own lit edge, so the
         // title bar reads as a raised band rather than as a differently coloured rectangle. Kept
-        // inside the 12px top border so the 9-slice never stretches it.
+        // inside the 25px top border so the 9-slice never stretches it.
         header.Box(0f, 0.86f, 0.94f, 0.030f, 0.02f, new Color(1f, 1f, 1f, 0.42f));
 
-        Encode("ui_frame_header", size, header.Pixels, size, new Vector4(12f, 2f, 12f, 12f));
+        Encode("ui_frame_header", size, header.Pixels, size, new Vector4(25f, 4f, 25f, 25f));
     }
 
     /// <summary>

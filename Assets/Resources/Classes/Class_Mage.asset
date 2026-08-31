@@ -20,15 +20,18 @@ MonoBehaviour:
   AttackRange: 2
   AttackDamage: 7
   Vision: 5
-  Skill: 1
-  SkillName: Fireball
-  SkillText: 3x3 blast at range 4. Ignores cover.
-  SkillRange: 4
-  SkillRadius: 1
-  SkillDamage: 11
-  SkillCooldown: 4
+  Skills:
+  - Name: Fireball
+    Kind: 1
+    Text: 3x3 blast at range 4. Ignores cover.
+    Range: 4
+    Radius: 1
+    Damage: 11
+    Cooldown: 4
+    Icon: {fileID: 21300000, guid: d283aa41dff39c94dbc77b7974bc4fcc, type: 3}
+  Passive: 0
+  ExtraAbilities: []
   Icon: {fileID: 21300000, guid: 06be147317e595e4b8787bb7fcc07e61, type: 3}
-  SkillIcon: {fileID: 21300000, guid: d283aa41dff39c94dbc77b7974bc4fcc, type: 3}
   IdlePose: {fileID: 21300000, guid: 06be147317e595e4b8787bb7fcc07e61, type: 3}
   AttackPose: {fileID: 21300000, guid: 6afa5f8e27407d845ba39ab3f8d59b30, type: 3}
   GuardPose: {fileID: 21300000, guid: 7e0aecde0c2669b48bb06211ac3ebdbe, type: 3}

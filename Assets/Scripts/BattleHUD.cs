@@ -60,7 +60,15 @@ namespace TilesSkirmish
         public Button moveButton;
         public Button attackButton;
         public Button skillButton;
+
+        [Tooltip("Second skill slot. Hidden for a class that only fills the first.")]
+        public Button skillTwoButton;
+
         public Button waitButton;
+
+        [Tooltip("Captions on the two skill buttons. Set per class, since the skill names differ.")]
+        public TMP_Text skillButtonLabel;
+        public TMP_Text skillTwoButtonLabel;
 
         [Header("Result")]
         public TMP_Text resultText;
@@ -73,6 +81,7 @@ namespace TilesSkirmish
         [Header("Skill art")]
         public Image selfSkillIcon;
         public Image skillButtonIcon;
+        public Image skillTwoButtonIcon;
 
         readonly StringBuilder builder = new StringBuilder();
         int lastInspected = -2;
@@ -103,6 +112,9 @@ namespace TilesSkirmish
             skillButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Skill); });
             waitButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Wait); });
 
+            if (skillTwoButton != null)
+                skillTwoButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.SkillTwo); });
+
             Refresh();
         }
 
@@ -112,6 +124,10 @@ namespace TilesSkirmish
             var missing = new List<string>();
             if (selfSkillIcon == null) missing.Add("selfSkillIcon");
             if (skillButtonIcon == null) missing.Add("skillButtonIcon");
+            if (skillTwoButton == null) missing.Add("skillTwoButton");
+            if (skillTwoButtonIcon == null) missing.Add("skillTwoButtonIcon");
+            if (skillButtonLabel == null) missing.Add("skillButtonLabel");
+            if (skillTwoButtonLabel == null) missing.Add("skillTwoButtonLabel");
             if (inspectTerrainIcon == null) missing.Add("inspectTerrainIcon");
             if (inspectUnitIcon == null) missing.Add("inspectUnitIcon");
             if (leaveHallButton == null) missing.Add("leaveHallButton");
@@ -292,14 +308,21 @@ namespace TilesSkirmish
                                      + Ink.Loud(Ink.Cool, def.MoveRange.ToString())
                                      + Ink.Tint(Ink.Mute, ")");
                 selfSightText.text = Ink.Loud(Ink.Cool, def.Vision.ToString());
-                selfSkillText.text = Ink.Bold(def.SkillName) + "\n"
-                                     + (me.Cooldown > 0
-                                         ? Ink.Tint(Ink.Warn, "ready in " + me.Cooldown)
-                                         : Ink.Loud(Ink.Good, "ready"));
-                ShowSkillArt(me.Class, me.Cooldown <= 0);
 
+                // The unit panel lists every slot the class fills, one line each. The order bar
+                // below carries the same readiness on the buttons themselves.
+                builder.Length = 0;
+                for (int slot = 0; slot < def.SkillCount; slot++)
+                {
+                    SkillDef skill = def.SkillAt(slot);
+                    if (slot > 0) builder.Append("\n");
+                    builder.Append(Ink.Bold(skill.Name) + "  " + ReadyLabel(me, slot));
+                }
+                selfSkillText.text = builder.ToString();
+
+                ShowSkillArt(def, me);
                 SetOrderButtons(!resolving);
-                if (!resolving) skillButton.interactable = me.Cooldown <= 0;
+                ConfigureSkillButtons(def, me, resolving);
 
                 if (resolving)
                     orderHintText.text = Ink.Tint(Ink.Warn, "The turn plays out...");
@@ -315,11 +338,7 @@ namespace TilesSkirmish
                                          + Ink.Tint(Ink.Mute, " to commit, ") + Key("Esc")
                                          + Ink.Tint(Ink.Mute, " to back out.");
                 else
-                    orderHintText.text = Ink.Tint(Ink.Mute, "Choose an action:  ")
-                                         + Key("1") + Ink.Tint(Ink.Mute, " Move   ")
-                                         + Key("2") + Ink.Tint(Ink.Mute, " Attack   ")
-                                         + Key("3") + Ink.Tint(Ink.Mute, " Skill   ")
-                                         + Key("4") + Ink.Tint(Ink.Mute, " Hold");
+                    orderHintText.text = OrderKeyHint(def);
             }
 
             // Amber once the field is down to the last few: the endgame is worth noticing.
@@ -520,24 +539,81 @@ namespace TilesSkirmish
             inspectUnitText.text = builder.ToString();
         }
 
-        /// <summary>Skill art is per class, so it is assigned at runtime rather than baked into the scene.</summary>
-        void ShowSkillArt(UnitClass unitClass, bool ready)
+        /// <summary>
+        /// The key line under the order bar, naming each skill rather than saying "Skill". Hold is
+        /// always [5] whether or not the class fills its second slot, so the one order that never
+        /// goes away never moves.
+        /// </summary>
+        string OrderKeyHint(ClassDef def)
         {
-            Sprite art = ClassLibrary.Get(unitClass).SkillIcon;
-            // Dimmed while on cooldown, so the button reads as unavailable at a glance.
-            Color tint = ready ? Color.white : new Color(0.45f, 0.45f, 0.50f, 0.8f);
+            builder.Length = 0;
+            builder.Append(Ink.Tint(Ink.Mute, "Choose an action:  "));
+            builder.Append(Key("1") + Ink.Tint(Ink.Mute, " Move   "));
+            builder.Append(Key("2") + Ink.Tint(Ink.Mute, " Attack   "));
 
-            if (selfSkillIcon != null)
+            for (int slot = 0; slot < def.SkillCount; slot++)
+                builder.Append(Key((slot + 3).ToString())
+                               + Ink.Tint(Ink.Mute, " " + def.SkillAt(slot).Name + "   "));
+
+            builder.Append(Key("5") + Ink.Tint(Ink.Mute, " Hold"));
+            return builder.ToString();
+        }
+
+        /// <summary>Dimmed while on cooldown, so an unavailable skill reads as one at a glance.</summary>
+        static Color ArtTint(bool ready)
+        {
+            return ready ? Color.white : new Color(0.45f, 0.45f, 0.50f, 0.8f);
+        }
+
+        static string ReadyLabel(UnitState unit, int slot)
+        {
+            int left = unit.Cooldowns[slot];
+            return left > 0 ? Ink.Tint(Ink.Warn, "ready in " + left) : Ink.Loud(Ink.Good, "ready");
+        }
+
+        /// <summary>Skill art is per class, so it is assigned at runtime rather than baked into the scene.</summary>
+        void ShowSkillArt(ClassDef def, UnitState me)
+        {
+            if (selfSkillIcon == null) return;
+
+            SkillDef signature = def.SkillAt(0);
+            Sprite art = signature != null ? signature.Icon : null;
+
+            selfSkillIcon.enabled = art != null;
+            selfSkillIcon.sprite = art;
+            selfSkillIcon.color = ArtTint(MatchController.SkillReady(me, 0));
+        }
+
+        /// <summary>
+        /// One button per filled skill slot. A class with a single skill hides the second button
+        /// rather than showing a dead one, and Hold keeps its own key either way.
+        /// </summary>
+        void ConfigureSkillButtons(ClassDef def, UnitState me, bool resolving)
+        {
+            for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
             {
-                selfSkillIcon.enabled = art != null;
-                selfSkillIcon.sprite = art;
-                selfSkillIcon.color = tint;
-            }
-            if (skillButtonIcon != null)
-            {
-                skillButtonIcon.enabled = art != null;
-                skillButtonIcon.sprite = art;
-                skillButtonIcon.color = tint;
+                Button button = slot == 0 ? skillButton : skillTwoButton;
+                Image icon = slot == 0 ? skillButtonIcon : skillTwoButtonIcon;
+                TMP_Text label = slot == 0 ? skillButtonLabel : skillTwoButtonLabel;
+                if (button == null) continue;
+
+                SkillDef skill = def.SkillAt(slot);
+                button.gameObject.SetActive(skill != null);
+                if (skill == null) continue;
+
+                bool ready = MatchController.SkillReady(me, slot);
+                button.interactable = !resolving && ready;
+
+                if (label != null)
+                    label.text = skill.Name + Ink.Tint(Ink.Keys, "  [" + (slot + 3) + "]")
+                                 + (ready ? string.Empty : Ink.Tint(Ink.Warn, "  " + me.Cooldowns[slot]));
+
+                if (icon != null)
+                {
+                    icon.enabled = skill.Icon != null;
+                    icon.sprite = skill.Icon;
+                    icon.color = ArtTint(ready);
+                }
             }
         }
 
@@ -545,6 +621,7 @@ namespace TilesSkirmish
         {
             if (selfSkillIcon != null) selfSkillIcon.enabled = false;
             if (skillButtonIcon != null) skillButtonIcon.enabled = false;
+            if (skillTwoButtonIcon != null) skillTwoButtonIcon.enabled = false;
         }
 
         static Sprite IconForClass(UnitClass unitClass)
@@ -556,8 +633,15 @@ namespace TilesSkirmish
         {
             moveButton.interactable = interactable;
             attackButton.interactable = interactable;
-            skillButton.interactable = interactable;
             waitButton.interactable = interactable;
+
+            // The skill buttons are set by ConfigureSkillButtons, which also knows about cooldown.
+            // Off is unconditional though, or a dead player keeps a live-looking skill button.
+            if (!interactable)
+            {
+                skillButton.interactable = false;
+                if (skillTwoButton != null) skillTwoButton.interactable = false;
+            }
         }
 
         void RefreshResult()

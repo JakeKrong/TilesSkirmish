@@ -195,6 +195,78 @@ public static class UiBuilder
         Debug.Log("Rebuilt the lobby layout.");
     }
 
+    // ================================================================ order bar
+
+    /// <summary>
+    /// Five order buttons instead of four. A class can now fill two skill slots, and the bar was
+    /// built for one - the second button is cloned from the first so it inherits the frame, the
+    /// tint states and the icon slot without any of that being described twice.
+    ///
+    /// Hold stays on [5] whether or not the class in play has a second skill. The alternative is a
+    /// key that moves depending on who you picked, which is worse than one gap in the row.
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Order Bar")]
+    public static void RebuildOrderBar()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        if (canvas == null) { Debug.LogError("No Canvas in " + GameScene); return; }
+
+        Transform bar = canvas.Find("BattlePanel/OrderBar");
+        if (bar == null) { Debug.LogError("No BattlePanel/OrderBar in " + GameScene); return; }
+
+        Transform template = bar.Find("SkillButton");
+        if (template == null) { Debug.LogError("No SkillButton to clone in the order bar."); return; }
+
+        if (bar.Find("SkillTwoButton") == null)
+        {
+            var clone = Object.Instantiate(template.gameObject, bar);
+            clone.name = "SkillTwoButton";
+
+            // The scene wires no persistent click handlers - BattleHUD.Start adds them - but a
+            // clone would carry any that were there, and two orders on one button is a bad bug.
+            var button = clone.GetComponent<Button>();
+            if (button != null)
+                for (int i = button.onClick.GetPersistentEventCount() - 1; i >= 0; i--)
+                    UnityEditor.Events.UnityEventTools.RemovePersistentListener(button.onClick, i);
+        }
+
+        // 160-wide buttons on a 172 pitch: the same 12px gap the four-button bar had, recentred.
+        string[] order = { "MoveButton", "AttackButton", "SkillButton", "SkillTwoButton", "WaitButton" };
+        const float pitch = 172f;
+        float first = -pitch * (order.Length - 1) * 0.5f;
+
+        for (int i = 0; i < order.Length; i++)
+        {
+            Transform found = bar.Find(order[i]);
+            if (found == null) { Debug.LogError("Order bar is missing " + order[i] + "."); continue; }
+
+            var rt = (RectTransform)found;
+            rt.anchoredPosition = new Vector2(first + pitch * i, rt.anchoredPosition.y);
+            found.SetSiblingIndex(i + 1);   // after TopRule, before OrderHint
+        }
+
+        SeedButtonCaption(bar, "MoveButton", "Move  [1]");
+        SeedButtonCaption(bar, "AttackButton", "Attack  [2]");
+        SeedButtonCaption(bar, "WaitButton", "Hold  [5]");
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        FitButtonLabels(scene);
+        Debug.Log("Rebuilt the order bar with " + order.Length + " buttons.");
+    }
+
+    /// <summary>
+    /// Captions for the orders that never change. The two skill buttons are deliberately not here:
+    /// BattleHUD writes those every refresh from the class's own skill names.
+    /// </summary>
+    static void SeedButtonCaption(Transform bar, string button, string caption)
+    {
+        Transform found = bar.Find(button + "/Label");
+        var label = found != null ? found.GetComponent<TMP_Text>() : null;
+        if (label != null) label.text = caption;
+    }
+
     static void WireSheet(TilesSkirmish.LobbyUI lobby, Transform canvas)
     {
         var so = new SerializedObject(lobby);
@@ -453,22 +525,19 @@ public static class UiBuilder
 
         SetText(so, canvas, "statusText", "Status");
         SetText(so, canvas, "namePlaceholder", "NameField/Placeholder");
-        SetText(so, canvas, "blurbText", "Blurb");
-        SetText(so, canvas, "skillNameText", "SkillPanel/SkillName");
-        SetText(so, canvas, "skillDetailText", "SkillPanel/SkillDetail");
-
         SetArray(so, canvas, "classLabels", new[] { "ClassLabel0", "ClassLabel1", "ClassLabel2", "ClassLabel3" });
-        SetArray(so, canvas, "statValues", new[]
-        {
-            "StatPanel/StatValue0", "StatPanel/StatValue1",
-            "StatPanel/StatValue2", "StatPanel/StatValue3",
-        });
 
         Transform field = canvas.Find("NameField");
         so.FindProperty("nameInput").objectReferenceValue =
             field != null ? field.GetComponent<TMP_InputField>() : null;
 
         so.ApplyModifiedProperties();
+
+        // The character sheet is described in exactly one place. This routine used to name those
+        // fields itself, against the single-skill layout that came before SheetPanel - so running
+        // it after the sheet was rebuilt silently nulled blurbText and resized statValues back to
+        // four empty slots. Delegating means the two can no longer disagree.
+        WireSheet(lobby, canvas);
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Debug.Log("Rewired LobbyUI.");
@@ -507,10 +576,29 @@ public static class UiBuilder
         SetText(so, canvas, "orderHintText", "BattlePanel/OrderBar/OrderHint");
         SetText(so, canvas, "resultText", "ResultPanel/ResultCard/ResultText");
 
+        SetText(so, canvas, "skillButtonLabel", "BattlePanel/OrderBar/SkillButton/Label");
+        SetText(so, canvas, "skillTwoButtonLabel", "BattlePanel/OrderBar/SkillTwoButton/Label");
+
+        SetComponent<Button>(so, canvas, "skillTwoButton", "BattlePanel/OrderBar/SkillTwoButton");
+        SetComponent<Image>(so, canvas, "skillButtonIcon", "BattlePanel/OrderBar/SkillButton/SkillArt");
+        SetComponent<Image>(so, canvas, "skillTwoButtonIcon", "BattlePanel/OrderBar/SkillTwoButton/SkillArt");
+
         so.ApplyModifiedProperties();
+
+        // The board's sprites are scene references to generated art. Every one but this was wired
+        // by hand before there was a builder; the bird arrived after, so it is wired here.
+        var view = FindBehaviour<TilesSkirmish.BattleView>(scene);
+        if (view != null)
+        {
+            var viewSo = new SerializedObject(view);
+            viewSo.FindProperty("birdSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/unit_bird.png");
+            viewSo.ApplyModifiedProperties();
+        }
+
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-        Debug.Log("Rewired BattleHUD.");
+        Debug.Log("Rewired BattleHUD and BattleView.");
     }
 
     /// <summary>
@@ -545,6 +633,21 @@ public static class UiBuilder
         TMP_Text label = Label(canvas, path);
         if (label == null) Debug.LogError("Nothing at '" + path + "' for field '" + field + "'.");
         property.objectReferenceValue = label;
+    }
+
+    /// <summary>SetText's sibling for anything that is not a label - a Button, an Image.</summary>
+    static void SetComponent<T>(SerializedObject so, Transform canvas, string field, string path)
+        where T : Component
+    {
+        SerializedProperty property = so.FindProperty(field);
+        if (property == null) { Debug.LogError("No field '" + field + "' on " + so.targetObject); return; }
+
+        Transform found = canvas.Find(path);
+        var component = found != null ? found.GetComponent<T>() : null;
+        if (component == null)
+            Debug.LogError("No " + typeof(T).Name + " at '" + path + "' for field '" + field + "'.");
+
+        property.objectReferenceValue = component;
     }
 
     static void SetArray(SerializedObject so, Transform canvas, string field, string[] paths)

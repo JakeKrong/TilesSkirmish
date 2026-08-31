@@ -234,12 +234,13 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Lays the class's abilities into the sheet: the basic attack, the active skill, then
-        /// whatever <see cref="ClassDef.ExtraAbilities"/> adds, up to the number of rows the sheet has.
+        /// Lays the class's abilities into the sheet: the basic attack, then a row per skill slot,
+        /// then whatever <see cref="ClassDef.ExtraAbilities"/> adds, up to the rows the sheet has.
         ///
-        /// The first two are built from the numbers the simulation actually reads rather than from
-        /// authored text, so they cannot promise something the game does not do - the same rule the
-        /// tile inspector's trait list follows.
+        /// Everything except the ExtraAbilities rows is built from what the simulation actually
+        /// reads - the combat numbers, the skill assets, the passive enum - rather than from
+        /// authored text, so those rows cannot promise something the game does not do. It is the
+        /// same rule the tile inspector's trait list follows.
         /// </summary>
         void FillAbilities(ClassDef def)
         {
@@ -247,12 +248,17 @@ namespace TilesSkirmish
 
             int row = 0;
 
-            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0,
-                Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
-                + Ink.Loud(Ink.Cool, def.AttackRange.ToString()));
+            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, AttackText(def));
 
-            row = Write(row, def.SkillIcon, def.SkillName, AbilityRole.Active, def.SkillCooldown,
-                def.SkillText);
+            for (int slot = 0; slot < def.SkillCount; slot++)
+            {
+                SkillDef skill = def.SkillAt(slot);
+                row = Write(row, skill.Icon, skill.Name, AbilityRole.Active, skill.Cooldown, skill.Text);
+            }
+
+            if (def.Passive != PassiveKind.None)
+                row = Write(row, passiveIcon, PassiveName(def.Passive), AbilityRole.Passive, 0,
+                    PassiveText(def));
 
             if (def.ExtraAbilities != null)
             {
@@ -271,6 +277,37 @@ namespace TilesSkirmish
             for (int i = row; i < abilityRows.Length; i++)
                 if (abilityRows[i] != null && abilityRows[i].root != null)
                     abilityRows[i].root.SetActive(false);
+        }
+
+        static string AttackText(ClassDef def)
+        {
+            return Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
+                   + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
+        }
+
+        static string PassiveName(PassiveKind passive)
+        {
+            switch (passive)
+            {
+                case PassiveKind.Cleave: return "Sword Cleave";
+                default: return passive.ToString();
+            }
+        }
+
+        /// <summary>
+        /// Written from the enum and the class's own numbers, not authored on the asset. A passive
+        /// is a real rule, so its description has to come from the thing that implements it.
+        /// </summary>
+        static string PassiveText(ClassDef def)
+        {
+            switch (def.Passive)
+            {
+                case PassiveKind.Cleave:
+                    return "Every attack sweeps the three tiles facing the target, striking each for "
+                           + Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + ".";
+                default:
+                    return string.Empty;
+            }
         }
 
         /// <summary>Fills one row and returns the next free index, or the same index if the sheet is full.</summary>

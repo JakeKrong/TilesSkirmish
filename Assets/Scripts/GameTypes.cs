@@ -6,14 +6,66 @@ namespace TilesSkirmish
 
     public enum UnitClass : byte { Knight = 0, Archer = 1, Mage = 2, Rogue = 3 }
 
-    public enum OrderType : byte { Wait = 0, Move = 1, Attack = 2, Skill = 3 }
+    /// <summary>
+    /// One order per unit per turn. Skill and SkillTwo are the two skill slots on
+    /// <see cref="ClassDef.Skills"/>; a class that only fills the first never issues SkillTwo.
+    /// </summary>
+    public enum OrderType : byte { Wait = 0, Move = 1, Attack = 2, Skill = 3, SkillTwo = 4 }
 
     public enum MatchPhase : byte { Waiting = 0, Planning = 1, Resolving = 2, Finished = 3 }
 
     /// <summary>Which artwork a unit shows. The sprite itself lives on the class asset.</summary>
     public enum UnitPose : byte { Idle = 0, Attack = 1, Guard = 2 }
 
-    public enum SkillKind : byte { SelfGuard = 0, AreaBlast = 1, Teleport = 2 }
+    /// <summary>
+    /// How a skill resolves. Each member is handled in exactly one place in MatchController, named
+    /// in the comment beside it, so adding a kind is a matter of finding that one switch.
+    /// </summary>
+    public enum SkillKind : byte
+    {
+        SelfGuard = 0,   // ResolveGuards
+        AreaBlast = 1,   // ResolveOffence
+        Teleport = 2,    // ResolveMovement - ignores terrain
+        Dash = 3,        // ResolveMovement - walks, so it contests tiles like an ordinary move
+        Scout = 4,       // ResolveScouts
+    }
+
+    /// <summary>
+    /// An always-on rule attached to a class. Unlike <see cref="AbilityDef"/> these are real
+    /// mechanics, so the character sheet describes them from this enum rather than from authored
+    /// text - a passive that says one thing and does another is worse than no passive at all.
+    /// </summary>
+    public enum PassiveKind : byte
+    {
+        None = 0,
+        Cleave = 1,   // ResolveOffence - the basic attack also strikes the two cells flanking it
+    }
+
+    /// <summary>
+    /// One skill on a class asset. A class carries up to <see cref="ClassLibrary.MaxSkills"/> of
+    /// them and the order bar grows a button per filled slot.
+    /// </summary>
+    [System.Serializable]
+    public class SkillDef
+    {
+        public string Name;
+        public SkillKind Kind;
+        [TextArea] public string Text;
+
+        [Tooltip("How far it reaches. Dash and Teleport read this as a move distance.")]
+        public int Range;
+
+        [Tooltip("Half-width of the affected square. 1 is a 3x3.")]
+        public int Radius;
+
+        public int Damage;
+
+        [Tooltip("Turns before it can be used again. The turn it is cast does not count down.")]
+        public int Cooldown;
+
+        [Tooltip("Art for the order-bar button and the lobby's ability row.")]
+        public Sprite Icon;
+    }
 
     /// <summary>What kind of entry an ability row is. Display only - it picks the label and colour.</summary>
     public enum AbilityRole : byte { Attack = 0, Active = 1, Passive = 2 }
@@ -72,8 +124,20 @@ namespace TilesSkirmish
         public int Cell;
         public int Hp;
         public bool Alive;
-        public int Cooldown;
         public bool Guarding;
+
+        /// <summary>Turns left on each skill slot, indexed the same way as ClassDef.Skills.</summary>
+        public int[] Cooldowns = new int[ClassLibrary.MaxSkills];
+    }
+
+    /// <summary>
+    /// A scouting bird. It is not a unit: it never acts, never blocks a tile and cannot be walked
+    /// into. All it does is see, and die to the first thing that touches its cell.
+    /// </summary>
+    public class BirdState
+    {
+        public int OwnerActor;
+        public int Cell;
     }
 
     /// <summary>
@@ -85,6 +149,12 @@ namespace TilesSkirmish
     {
         public const int Count = 4;
         public const int PoseCount = 3;
+
+        /// <summary>
+        /// Skill slots per class. Raising it widens the order bar and the per-unit cooldown array
+        /// that travels in every turn payload, so it is a deliberate cost rather than a free knob.
+        /// </summary>
+        public const int MaxSkills = 2;
 
         const string ResourceFolder = "Classes";
 
@@ -145,9 +215,7 @@ namespace TilesSkirmish
             fallback.AttackRange = 1;
             fallback.AttackDamage = 0;
             fallback.Vision = 1;
-            fallback.SkillName = "None";
-            fallback.SkillText = string.Empty;
-            fallback.SkillCooldown = 99;
+            fallback.Skills = new SkillDef[0];
             return fallback;
         }
 
@@ -165,12 +233,30 @@ namespace TilesSkirmish
         public static UnitPose PoseFor(UnitClass unitClass, OrderType action)
         {
             if (action == OrderType.Attack) return UnitPose.Attack;
-            if (action != OrderType.Skill) return UnitPose.Idle;
 
-            SkillKind kind = Get(unitClass).Skill;
-            if (kind == SkillKind.SelfGuard) return UnitPose.Guard;
-            if (kind == SkillKind.AreaBlast) return UnitPose.Attack;
+            SkillDef skill = Get(unitClass).SkillAt(SkillSlot(action));
+            if (skill == null) return UnitPose.Idle;
+
+            if (skill.Kind == SkillKind.SelfGuard) return UnitPose.Guard;
+            if (skill.Kind == SkillKind.AreaBlast) return UnitPose.Attack;
             return UnitPose.Idle;
+        }
+
+        /// <summary>
+        /// Which skill slot an order drives, or -1 for an order that is not a skill. One place
+        /// owns the mapping so the enum's numbering is never assumed anywhere else.
+        /// </summary>
+        public static int SkillSlot(OrderType type)
+        {
+            if (type == OrderType.Skill) return 0;
+            if (type == OrderType.SkillTwo) return 1;
+            return -1;
+        }
+
+        /// <summary>The order that drives a given slot - the inverse of <see cref="SkillSlot"/>.</summary>
+        public static OrderType OrderForSlot(int slot)
+        {
+            return slot == 1 ? OrderType.SkillTwo : OrderType.Skill;
         }
     }
 

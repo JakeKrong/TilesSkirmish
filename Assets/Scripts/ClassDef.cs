@@ -26,14 +26,14 @@ namespace TilesSkirmish
         public int AttackDamage;
         public int Vision;
 
-        [Header("Skill")]
-        public SkillKind Skill;
-        public string SkillName;
-        [TextArea] public string SkillText;
-        public int SkillRange;
-        public int SkillRadius;
-        public int SkillDamage;
-        public int SkillCooldown;
+        [Header("Skills")]
+        [Tooltip("Up to ClassLibrary.MaxSkills active skills, in order. The order bar shows a " +
+                 "button per filled slot, so slot 0 is the class's signature skill.")]
+        public SkillDef[] Skills;
+
+        [Tooltip("An always-on rule. Unlike the rows below this is real mechanics, so the character " +
+                 "sheet writes its description from the enum rather than from authored text.")]
+        public PassiveKind Passive;
 
         [Header("Abilities")]
         [Tooltip("Extra rows for the lobby's character sheet - passives, second skills, anything the " +
@@ -46,9 +46,6 @@ namespace TilesSkirmish
         [Tooltip("Portrait shown in the lobby picker, the HUD and the tile inspector.")]
         public Sprite Icon;
 
-        [Tooltip("Hand-authored skill art from Assets/Art/Skills.")]
-        public Sprite SkillIcon;
-
         [Tooltip("Board sprite per pose. Attack and Guard fall back to Idle when left empty.")]
         public Sprite IdlePose;
         public Sprite AttackPose;
@@ -56,6 +53,33 @@ namespace TilesSkirmish
 
         [Tooltip("Authored but currently unread - unit rings colour by actor number, not by class.")]
         public Color Tint = Color.white;
+
+        /// <summary>How many skill slots this class actually fills.</summary>
+        public int SkillCount
+        {
+            get
+            {
+                if (Skills == null) return 0;
+                int n = 0;
+                while (n < Skills.Length && n < ClassLibrary.MaxSkills
+                       && Skills[n] != null && !string.IsNullOrEmpty(Skills[n].Name)) n++;
+                return n;
+            }
+        }
+
+        /// <summary>
+        /// The skill in a slot, or null. Everything that reads a skill goes through here rather
+        /// than indexing Skills directly, so a half-authored asset renders as "no skill" instead of
+        /// throwing in the middle of a turn resolution.
+        /// </summary>
+        public SkillDef SkillAt(int slot)
+        {
+            if (Skills == null || slot < 0 || slot >= Skills.Length || slot >= ClassLibrary.MaxSkills)
+                return null;
+
+            SkillDef skill = Skills[slot];
+            return skill != null && !string.IsNullOrEmpty(skill.Name) ? skill : null;
+        }
 
         /// <summary>The board sprite for a pose, falling back to Idle so a gap never renders nothing.</summary>
         public Sprite SpriteFor(UnitPose pose)

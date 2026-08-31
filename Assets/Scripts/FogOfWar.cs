@@ -30,6 +30,29 @@ namespace TilesSkirmish
             }
         }
 
+        /// <summary>
+        /// Opens a square of vision that owes nothing to line of sight, laid over whatever
+        /// Recompute already worked out. This is what a scouting bird gives you: it is above the
+        /// woods and the crag, so the rule that stops you seeing through them does not apply.
+        /// </summary>
+        public void RevealAround(BattleMap map, int centre, int radius)
+        {
+            if (centre < 0 || !map.InBounds(centre)) return;
+
+            int ox = map.X(centre), oy = map.Y(centre);
+            for (int y = oy - radius; y <= oy + radius; y++)
+            {
+                for (int x = ox - radius; x <= ox + radius; x++)
+                {
+                    if (!map.InBounds(x, y)) continue;
+
+                    int cell = map.Index(x, y);
+                    visible[cell] = true;
+                    explored[cell] = true;
+                }
+            }
+        }
+
         public void Recompute(BattleMap map, int fromCell, int radius)
         {
             for (int i = 0; i < visible.Length; i++) visible[i] = false;

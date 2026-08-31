@@ -36,6 +36,10 @@ namespace TilesSkirmish
         public MatchPhase Phase { get; private set; }
         public BattleMap Map { get; private set; }
         public List<UnitState> Units { get; private set; }
+
+        /// <summary>Scouting birds on the field, at most one per player. See ResolveScouts.</summary>
+        public List<BirdState> Birds { get; private set; }
+
         public FogOfWar Fog { get; private set; }
         public int TurnNumber { get; private set; }
         public int ZoneCenter { get; private set; }
@@ -78,6 +82,9 @@ namespace TilesSkirmish
         const float SwingAt = 0.15f;
         const float ImpactAt = 0.42f;
 
+        /// <summary>A bird watches the 3x3 it is sitting in. Chebyshev, so radius 1 is that square.</summary>
+        public const int BirdVisionRadius = 1;
+
         readonly Dictionary<int, Order> submittedOrders = new Dictionary<int, Order>();
         readonly List<int> scratch = new List<int>();
         Camera cam;
@@ -86,6 +93,7 @@ namespace TilesSkirmish
         {
             Instance = this;
             Units = new List<UnitState>();
+            Birds = new List<BirdState>();
             HighlightCells = new List<int>();
             HitCells = new List<int>();
             Phase = MatchPhase.Waiting;
@@ -222,22 +230,29 @@ namespace TilesSkirmish
 
                 var action = (OrderType)TurnActions[i];
                 ClassDef def = ClassLibrary.Get(Units[i].Class);
+                bool walked = PrevCells != null && i < PrevCells.Length && PrevCells[i] != Units[i].Cell;
 
                 if (action == OrderType.Move)
                 {
-                    if (PrevCells != null && i < PrevCells.Length && PrevCells[i] != Units[i].Cell) moved = true;
+                    if (walked) moved = true;
+                    continue;
                 }
-                else if (action == OrderType.Attack)
+
+                if (action == OrderType.Attack)
                 {
                     if (def.AttackRange <= 1) melee = true;
                     else ranged = true;
+                    continue;
                 }
-                else if (action == OrderType.Skill)
-                {
-                    if (def.Skill == SkillKind.SelfGuard) guard = true;
-                    else if (def.Skill == SkillKind.AreaBlast) blast = true;
-                    else blink = true;
-                }
+
+                SkillDef skill = def.SkillAt(ClassLibrary.SkillSlot(action));
+                if (skill == null) continue;
+
+                if (skill.Kind == SkillKind.SelfGuard) guard = true;
+                else if (skill.Kind == SkillKind.AreaBlast) blast = true;
+                else if (skill.Kind == SkillKind.Teleport) blink = true;
+                else if (skill.Kind == SkillKind.Dash) { if (walked) moved = true; }
+                else if (skill.Kind == SkillKind.Scout) ranged = true;
             }
 
             if (moved) AudioBank.PlayStep();
@@ -292,7 +307,7 @@ namespace TilesSkirmish
             SubmitOrder(PendingType, cell);
         }
 
-        /// <summary>1-4 or QWER pick the action, arrows aim, Enter commits, Escape backs out.</summary>
+        /// <summary>1-5 or QWERT pick the action, arrows aim, Enter commits, Escape backs out.</summary>
         void HandleKeyboard()
         {
             UnitState me = LocalUnit();
@@ -314,6 +329,13 @@ namespace TilesSkirmish
                 return;
             }
             if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.R))
+            {
+                SelectOrderType(OrderType.SkillTwo);
+                return;
+            }
+            // Hold keeps a fixed key rather than sliding to wherever the class's skills stop, so
+            // the one order that is always available is always in the same place.
+            if (Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.T))
             {
                 SelectOrderType(OrderType.Wait);
                 return;
@@ -425,6 +447,12 @@ namespace TilesSkirmish
             return best;
         }
 
+        /// <summary>The local actor number, or -1 outside a room. Birds are owned by actor, not by index.</summary>
+        public int LocalActorNumber
+        {
+            get { return PhotonNetwork.InRoom ? PhotonNetwork.LocalPlayer.ActorNumber : -1; }
+        }
+
         public int LocalUnitIndex()
         {
             if (!PhotonNetwork.InRoom) return -1;
@@ -449,7 +477,12 @@ namespace TilesSkirmish
             if (me == null || !me.Alive) return;
 
             ClassDef def = ClassLibrary.Get(me.Class);
-            if (type == OrderType.Skill && me.Cooldown > 0)
+            int slot = ClassLibrary.SkillSlot(type);
+            SkillDef skill = def.SkillAt(slot);
+
+            // An empty slot and a slot still cooling both refuse the same way. The order bar hides
+            // the button in the first case, but the keyboard can still ask for it.
+            if (slot >= 0 && (skill == null || !SkillReady(me, slot)))
             {
                 AudioBank.PlayUiCancel();
                 return;
@@ -465,9 +498,9 @@ namespace TilesSkirmish
                 return;
             }
 
-            if (type == OrderType.Skill && def.Skill == SkillKind.SelfGuard)
+            if (skill != null && skill.Kind == SkillKind.SelfGuard)
             {
-                SubmitOrder(OrderType.Skill, me.Cell);
+                SubmitOrder(type, me.Cell);
                 return;
             }
 
@@ -479,15 +512,25 @@ namespace TilesSkirmish
             {
                 Map.CellsInSight(me.Cell, def.AttackRange, HighlightCells);
             }
-            else if (def.Skill == SkillKind.Teleport)
+            else if (skill.Kind == SkillKind.Teleport)
             {
-                Map.CellsInSight(me.Cell, def.SkillRange, scratch);
+                Map.CellsInSight(me.Cell, skill.Range, scratch);
                 for (int i = 0; i < scratch.Count; i++)
                     if (Map.IsPassable(scratch[i])) HighlightCells.Add(scratch[i]);
             }
+            else if (skill.Kind == SkillKind.Dash)
+            {
+                // A dash walks, so it offers exactly the tiles an ordinary move would - just more
+                // of them. Anything else and the highlight would promise a step the resolve refuses.
+                Map.ReachableCells(me.Cell, skill.Range, HighlightCells);
+            }
+            else if (skill.Kind == SkillKind.Scout)
+            {
+                Map.CellsInRange(me.Cell, skill.Range, HighlightCells);
+            }
             else
             {
-                Map.CellsInSight(me.Cell, def.SkillRange, HighlightCells);
+                Map.CellsInSight(me.Cell, skill.Range, HighlightCells);
             }
 
             CursorCell = PickInitialCursor(me);
@@ -495,6 +538,13 @@ namespace TilesSkirmish
 
             hud.Refresh();
             RenderNow();
+        }
+
+        /// <summary>Whether a unit may cast the skill in a slot right now.</summary>
+        public static bool SkillReady(UnitState unit, int slot)
+        {
+            if (unit == null || slot < 0 || slot >= ClassLibrary.MaxSkills) return false;
+            return unit.Cooldowns[slot] <= 0;
         }
 
         void SubmitOrder(OrderType type, int targetCell)
@@ -592,7 +642,7 @@ namespace TilesSkirmish
             var cells = new int[count];
             var hps = new int[count];
             var alive = new byte[count];
-            var cooldowns = new byte[count];
+            var cooldowns = new byte[count * ClassLibrary.MaxSkills];
             var nicks = new string[count];
             var taken = new List<int>();
 
@@ -606,7 +656,6 @@ namespace TilesSkirmish
                 cells[i] = PickSpawn(map, i, count, taken);
                 hps[i] = def.MaxHp;
                 alive[i] = 1;
-                cooldowns[i] = 0;
                 nicks[i] = string.IsNullOrEmpty(players[i].NickName)
                     ? def.Name + " " + players[i].ActorNumber
                     : players[i].NickName;
@@ -621,6 +670,8 @@ namespace TilesSkirmish
             // No playback beat before the first turn, so the opening deadline is one planning window.
             nextDeadline = PhotonNetwork.ServerTimestamp + PlanningMs;
 
+            Birds.Clear();
+
             BroadcastState(seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, 0,
                 ReceiverGroup.All, 0);
         }
@@ -629,9 +680,13 @@ namespace TilesSkirmish
             byte[] cooldowns, string[] nicks, int center, int radius, int turn,
             ReceiverGroup receivers, int targetActor)
         {
+            int[] birdOwners, birdCells;
+            PackBirds(out birdOwners, out birdCells);
+
             var payload = new object[]
             {
-                seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, turn, nextDeadline
+                seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, turn, nextDeadline,
+                birdOwners, birdCells
             };
 
             var options = targetActor > 0
@@ -697,7 +752,7 @@ namespace TilesSkirmish
             Units.Clear();
             for (int i = 0; i < actors.Length; i++)
             {
-                Units.Add(new UnitState
+                var unit = new UnitState
                 {
                     ActorNumber = actors[i],
                     Nick = nicks[i],
@@ -705,9 +760,12 @@ namespace TilesSkirmish
                     Cell = cells[i],
                     Hp = hps[i],
                     Alive = alive[i] != 0,
-                    Cooldown = cooldowns[i],
-                });
+                };
+                ReadCooldowns(unit, cooldowns, i);
+                Units.Add(unit);
             }
+
+            UnpackBirds((int[])d[12], (int[])d[13]);
 
             submittedOrders.Clear();
             HitCells.Clear();
@@ -736,6 +794,49 @@ namespace TilesSkirmish
             RenderNow();
         }
 
+        // ------------------------------------------------------------ payload packing
+
+        // Cooldowns travel as one flat byte array with a stride of MaxSkills rather than as an
+        // array per slot, so adding a third slot never adds a field to the payload.
+
+        static void ReadCooldowns(UnitState unit, byte[] packed, int index)
+        {
+            for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+            {
+                int at = index * ClassLibrary.MaxSkills + s;
+                unit.Cooldowns[s] = at < packed.Length ? packed[at] : 0;
+            }
+        }
+
+        static void WriteCooldowns(UnitState unit, byte[] packed, int index)
+        {
+            for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+                packed[index * ClassLibrary.MaxSkills + s] =
+                    (byte)Mathf.Clamp(unit.Cooldowns[s], 0, 255);
+        }
+
+        /// <summary>Only living birds are sent; a bird that died this turn simply stops appearing.</summary>
+        void PackBirds(out int[] owners, out int[] cells)
+        {
+            owners = new int[Birds.Count];
+            cells = new int[Birds.Count];
+
+            for (int i = 0; i < Birds.Count; i++)
+            {
+                owners[i] = Birds[i].OwnerActor;
+                cells[i] = Birds[i].Cell;
+            }
+        }
+
+        void UnpackBirds(int[] owners, int[] cells)
+        {
+            Birds.Clear();
+            if (owners == null || cells == null) return;
+
+            for (int i = 0; i < owners.Length && i < cells.Length; i++)
+                Birds.Add(new BirdState { OwnerActor = owners[i], Cell = cells[i] });
+        }
+
         // ------------------------------------------------------------ simulation (master only)
 
         void ResolveTurn()
@@ -759,9 +860,12 @@ namespace TilesSkirmish
 
             var log = new StringBuilder();
             var damage = new int[count];
-            var usedSkill = new bool[count];
             var hits = new List<int>();
             var acting = new Order[count];
+
+            // Which skill slot each unit actually spent this turn, or -1. A unit issues one order,
+            // so one slot at most - which is why this is an index rather than a flag per slot.
+            var usedSlot = new int[count];
 
             DropDepartedPlayers(log);
 
@@ -772,16 +876,23 @@ namespace TilesSkirmish
                     ? order
                     : new Order(OrderType.Wait, Units[i].Cell);
                 Units[i].Guarding = false;
+                usedSlot[i] = -1;
             }
 
-            ResolveGuards(acting, usedSkill, log);
-            ResolveMovement(acting, usedSkill, log);
-            ResolveOffence(acting, usedSkill, damage, hits, log);
+            ResolveGuards(acting, usedSlot, log);
+            ResolveMovement(acting, usedSlot, log);
+            ResolveOffence(acting, usedSlot, damage, hits, log);
             ResolveZone(damage, log);
             ApplyDamage(acting, damage, log);
 
+            // Birds are placed after the blows land, so one cast the same turn an enemy happens to
+            // strike that tile is not thrown away before it has seen anything. Birds already on the
+            // field were shot down inside ResolveOffence.
+            ResolveScouts(acting, usedSlot, log);
+
             for (int i = 0; i < count; i++)
-                if (!usedSkill[i] && Units[i].Cooldown > 0) Units[i].Cooldown--;
+                for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+                    if (usedSlot[i] != s && Units[i].Cooldowns[s] > 0) Units[i].Cooldowns[s]--;
 
             TurnNumber++;
 
@@ -808,19 +919,31 @@ namespace TilesSkirmish
             }
         }
 
-        void ResolveGuards(Order[] acting, bool[] usedSkill, StringBuilder log)
+        /// <summary>
+        /// The skill a unit is casting this turn, or null when its order is not a skill, the slot
+        /// is empty, or it is still on cooldown. Every resolve step starts here, so an unaffordable
+        /// skill is refused once rather than in five places.
+        /// </summary>
+        SkillDef CastThisTurn(Order[] acting, int index, out int slot)
+        {
+            slot = ClassLibrary.SkillSlot(acting[index].Type);
+            if (slot < 0 || !Units[index].Alive || !SkillReady(Units[index], slot)) return null;
+
+            return ClassLibrary.Get(Units[index].Class).SkillAt(slot);
+        }
+
+        void ResolveGuards(Order[] acting, int[] usedSlot, StringBuilder log)
         {
             for (int i = 0; i < Units.Count; i++)
             {
-                if (!Units[i].Alive || acting[i].Type != OrderType.Skill || Units[i].Cooldown > 0) continue;
-
-                ClassDef def = ClassLibrary.Get(Units[i].Class);
-                if (def.Skill != SkillKind.SelfGuard) continue;
+                int slot;
+                SkillDef skill = CastThisTurn(acting, i, out slot);
+                if (skill == null || skill.Kind != SkillKind.SelfGuard) continue;
 
                 Units[i].Guarding = true;
-                Units[i].Cooldown = def.SkillCooldown;
-                usedSkill[i] = true;
-                log.AppendLine(Units[i].Nick + " braces behind " + def.SkillName + ".");
+                Units[i].Cooldowns[slot] = skill.Cooldown;
+                usedSlot[i] = slot;
+                log.AppendLine(Units[i].Nick + " braces behind " + skill.Name + ".");
             }
         }
 
@@ -828,7 +951,7 @@ namespace TilesSkirmish
         /// Moves are simultaneous: two units that want the same tile both stay put, and a unit
         /// cannot walk into a tile whose occupant is not leaving.
         /// </summary>
-        void ResolveMovement(Order[] acting, bool[] usedSkill, StringBuilder log)
+        void ResolveMovement(Order[] acting, int[] usedSlot, StringBuilder log)
         {
             int count = Units.Count;
             var destination = new int[count];
@@ -849,20 +972,40 @@ namespace TilesSkirmish
                         destination[i] = acting[i].TargetCell;
                         moving[i] = true;
                     }
+                    continue;
                 }
-                else if (acting[i].Type == OrderType.Skill && def.Skill == SkillKind.Teleport
-                         && Units[i].Cooldown <= 0)
+
+                int slot;
+                SkillDef skill = CastThisTurn(acting, i, out slot);
+                if (skill == null) continue;
+
+                int target = acting[i].TargetCell;
+
+                if (skill.Kind == SkillKind.Teleport)
                 {
-                    int target = acting[i].TargetCell;
-                    if (Map.IsPassable(target) && Map.Distance(Units[i].Cell, target) <= def.SkillRange)
-                    {
-                        destination[i] = target;
-                        moving[i] = true;
-                        Units[i].Cooldown = def.SkillCooldown;
-                        usedSkill[i] = true;
-                        log.AppendLine(Units[i].Nick + " melts into shadow.");
-                    }
+                    // A blink ignores terrain entirely: anywhere passable inside the range.
+                    if (!Map.IsPassable(target) || Map.Distance(Units[i].Cell, target) > skill.Range) continue;
+
+                    log.AppendLine(Units[i].Nick + " melts into shadow.");
                 }
+                else if (skill.Kind == SkillKind.Dash)
+                {
+                    // A dash is a longer walk, so it is held to the same pathing as one - and it
+                    // joins the contest below, where two units wanting one tile both stay put.
+                    Map.ReachableCells(Units[i].Cell, skill.Range, scratch);
+                    if (!scratch.Contains(target)) continue;
+
+                    log.AppendLine(Units[i].Nick + " darts ahead.");
+                }
+                else
+                {
+                    continue;
+                }
+
+                destination[i] = target;
+                moving[i] = true;
+                Units[i].Cooldowns[slot] = skill.Cooldown;
+                usedSlot[i] = slot;
             }
 
             // Contested tiles: nobody wins.
@@ -902,7 +1045,7 @@ namespace TilesSkirmish
                 if (moving[i]) Units[i].Cell = destination[i];
         }
 
-        void ResolveOffence(Order[] acting, bool[] usedSkill, int[] damage, List<int> hits, StringBuilder log)
+        void ResolveOffence(Order[] acting, int[] usedSlot, int[] damage, List<int> hits, StringBuilder log)
         {
             for (int i = 0; i < Units.Count; i++)
             {
@@ -915,46 +1058,122 @@ namespace TilesSkirmish
                     if (Map.Distance(Units[i].Cell, target) > def.AttackRange) continue;
                     if (!Map.HasLineOfSight(Units[i].Cell, target)) continue;
 
-                    hits.Add(target);
-                    int victim = UnitAt(target);
-                    if (victim < 0 || victim == i) continue;
-
-                    int dealt = ApplyCover(def.AttackDamage, Units[victim], false);
-                    damage[victim] += dealt;
-                    log.AppendLine(Units[i].Nick + " hits " + Units[victim].Nick + " for " + dealt + ".");
+                    Strike(i, target, def.AttackDamage, false, hits, damage, log, "hits");
+                    CleaveFlanks(i, target, def, hits, damage, log);
+                    continue;
                 }
-                else if (acting[i].Type == OrderType.Skill && def.Skill == SkillKind.AreaBlast
-                         && Units[i].Cooldown <= 0)
+
+                int slot;
+                SkillDef skill = CastThisTurn(acting, i, out slot);
+                if (skill == null || skill.Kind != SkillKind.AreaBlast) continue;
+
+                int center = acting[i].TargetCell;
+                if (Map.Distance(Units[i].Cell, center) > skill.Range) continue;
+                if (!Map.HasLineOfSight(Units[i].Cell, center)) continue;
+
+                Units[i].Cooldowns[slot] = skill.Cooldown;
+                usedSlot[i] = slot;
+                log.AppendLine(Units[i].Nick + " looses " + skill.Name + ".");
+
+                bool ignoresCover = Units[i].Class == UnitClass.Mage;
+                for (int dy = -skill.Radius; dy <= skill.Radius; dy++)
                 {
-                    int center = acting[i].TargetCell;
-                    if (Map.Distance(Units[i].Cell, center) > def.SkillRange) continue;
-                    if (!Map.HasLineOfSight(Units[i].Cell, center)) continue;
-
-                    Units[i].Cooldown = def.SkillCooldown;
-                    usedSkill[i] = true;
-                    log.AppendLine(Units[i].Nick + " looses " + def.SkillName + ".");
-
-                    bool ignoresCover = Units[i].Class == UnitClass.Mage;
-                    for (int dy = -def.SkillRadius; dy <= def.SkillRadius; dy++)
+                    for (int dx = -skill.Radius; dx <= skill.Radius; dx++)
                     {
-                        for (int dx = -def.SkillRadius; dx <= def.SkillRadius; dx++)
-                        {
-                            int x = Map.X(center) + dx, y = Map.Y(center) + dy;
-                            if (!Map.InBounds(x, y)) continue;
+                        int x = Map.X(center) + dx, y = Map.Y(center) + dy;
+                        if (!Map.InBounds(x, y)) continue;
 
-                            int cell = Map.Index(x, y);
-                            hits.Add(cell);
-
-                            int victim = UnitAt(cell);
-                            if (victim < 0 || victim == i) continue;
-
-                            int dealt = ApplyCover(def.SkillDamage, Units[victim], ignoresCover);
-                            damage[victim] += dealt;
-                            log.AppendLine(Units[i].Nick + " scorches " + Units[victim].Nick + " for " + dealt + ".");
-                        }
+                        Strike(i, Map.Index(x, y), skill.Damage, ignoresCover, hits, damage, log, "scorches");
                     }
                 }
             }
+
+            // Anything struck this turn takes a bird with it. Doing it here, from the one list every
+            // hit already lands in, means a new way of dealing damage cannot forget about birds.
+            DownBirdsIn(hits, log);
+        }
+
+        /// <summary>One cell taking a blow: records the hit for playback, then damages whoever is on it.</summary>
+        void Strike(int attacker, int cell, int baseDamage, bool ignoresCover,
+            List<int> hits, int[] damage, StringBuilder log, string verb)
+        {
+            hits.Add(cell);
+
+            int victim = UnitAt(cell);
+            if (victim < 0 || victim == attacker) return;
+
+            int dealt = ApplyCover(baseDamage, Units[victim], ignoresCover);
+            damage[victim] += dealt;
+            log.AppendLine(Units[attacker].Nick + " " + verb + " " + Units[victim].Nick + " for " + dealt + ".");
+        }
+
+        /// <summary>
+        /// Sword Cleave. The blow carries into the two cells flanking the one aimed at - the three
+        /// neighbours spanning a quarter of the compass, so a swing to the east catches the
+        /// north-east and south-east tiles with it.
+        ///
+        /// It only applies to a neighbouring target. A class with reach and a cleave would be
+        /// striking three tiles from across the field, which is not what a sword does.
+        /// </summary>
+        void CleaveFlanks(int attacker, int target, ClassDef def, List<int> hits, int[] damage, StringBuilder log)
+        {
+            if (def.Passive != PassiveKind.Cleave) return;
+
+            int direction = Map.RingDirection(Units[attacker].Cell, target);
+            if (direction < 0) return;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int cell = Map.RingStep(Units[attacker].Cell, direction + side);
+                if (cell >= 0) Strike(attacker, cell, def.AttackDamage, false, hits, damage, log, "cleaves into");
+            }
+        }
+
+        /// <summary>
+        /// Sends up a bird, replacing whatever the caster already had in the air. One bird per
+        /// player: the ability is a moving eye, not an accumulating map.
+        /// </summary>
+        void ResolveScouts(Order[] acting, int[] usedSlot, StringBuilder log)
+        {
+            for (int i = 0; i < Units.Count; i++)
+            {
+                int slot;
+                SkillDef skill = CastThisTurn(acting, i, out slot);
+                if (skill == null || skill.Kind != SkillKind.Scout) continue;
+
+                int target = acting[i].TargetCell;
+                if (Map.Distance(Units[i].Cell, target) > skill.Range) continue;
+
+                Units[i].Cooldowns[slot] = skill.Cooldown;
+                usedSlot[i] = slot;
+
+                Birds.RemoveAll(b => b.OwnerActor == Units[i].ActorNumber);
+                Birds.Add(new BirdState { OwnerActor = Units[i].ActorNumber, Cell = target });
+
+                log.AppendLine(Units[i].Nick + " sends up " + skill.Name + ".");
+            }
+        }
+
+        /// <summary>
+        /// A bird has one health and no cover, so anything that reaches its tile takes it out of the
+        /// sky. Called with the full hit list, and again from the zone for birds left in the mist.
+        /// </summary>
+        void DownBirdsIn(List<int> cells, StringBuilder log)
+        {
+            for (int i = Birds.Count - 1; i >= 0; i--)
+            {
+                if (!cells.Contains(Birds[i].Cell)) continue;
+
+                log.AppendLine(Ink.Tint(Ink.Mute, NickOfActor(Birds[i].OwnerActor) + "'s bird is brought down."));
+                Birds.RemoveAt(i);
+            }
+        }
+
+        string NickOfActor(int actor)
+        {
+            for (int i = 0; i < Units.Count; i++)
+                if (Units[i].ActorNumber == actor) return Units[i].Nick;
+            return "A scout";
         }
 
         void ResolveZone(int[] damage, StringBuilder log)
@@ -976,6 +1195,14 @@ namespace TilesSkirmish
                 log.AppendLine(Ink.Tint(Ink.Wither,
                     Units[i].Nick + " is withering in the mist (" + turnDamage + ")."));
             }
+
+            // The mist takes birds too, or a scout parked in dead ground would keep watching the
+            // one part of the map its owner can never reach.
+            scratch.Clear();
+            for (int i = 0; i < Birds.Count; i++)
+                if (!IsInZone(Birds[i].Cell)) scratch.Add(Birds[i].Cell);
+
+            if (scratch.Count > 0) DownBirdsIn(scratch, log);
         }
 
         void ApplyDamage(Order[] acting, int[] damage, StringBuilder log)
@@ -1009,7 +1236,7 @@ namespace TilesSkirmish
             var cells = new int[count];
             var hps = new int[count];
             var alive = new byte[count];
-            var cooldowns = new byte[count];
+            var cooldowns = new byte[count * ClassLibrary.MaxSkills];
             var actions = new byte[count];
             var targets = new int[count];
 
@@ -1018,15 +1245,18 @@ namespace TilesSkirmish
                 cells[i] = Units[i].Cell;
                 hps[i] = Units[i].Hp;
                 alive[i] = Units[i].Alive ? (byte)1 : (byte)0;
-                cooldowns[i] = (byte)Mathf.Clamp(Units[i].Cooldown, 0, 255);
                 actions[i] = (byte)acting[i].Type;
                 targets[i] = acting[i].TargetCell;
+                WriteCooldowns(Units[i], cooldowns, i);
             }
+
+            int[] birdOwners, birdCells;
+            PackBirds(out birdOwners, out birdCells);
 
             var payload = new object[]
             {
                 TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
-                nextDeadline, startCells, startAlive
+                nextDeadline, startCells, startAlive, birdOwners, birdCells
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -1076,8 +1306,10 @@ namespace TilesSkirmish
                 Units[i].Cell = cells[i];
                 Units[i].Hp = hps[i];
                 Units[i].Alive = alive[i] != 0;
-                Units[i].Cooldown = cooldowns[i];
+                ReadCooldowns(Units[i], cooldowns, i);
             }
+
+            UnpackBirds((int[])d[13], (int[])d[14]);
 
             HitCells.Clear();
             HitCells.AddRange(hits);
@@ -1179,6 +1411,15 @@ namespace TilesSkirmish
             int vision = me != null ? ClassLibrary.Get(me.Class).Vision : 0;
             Fog.Recompute(Map, eye, vision);
 
+            // Your own birds see for you, and they see over the crag rather than round it - a scout
+            // that obeyed line of sight from the ground would be no better than standing there.
+            if (eye >= 0)
+            {
+                int actor = PhotonNetwork.LocalPlayer.ActorNumber;
+                for (int i = 0; i < Birds.Count; i++)
+                    if (Birds[i].OwnerActor == actor) Fog.RevealAround(Map, Birds[i].Cell, BirdVisionRadius);
+            }
+
             view.Render(this, Fog);
         }
 
@@ -1196,7 +1437,7 @@ namespace TilesSkirmish
             var cells = new int[count];
             var hps = new int[count];
             var alive = new byte[count];
-            var cooldowns = new byte[count];
+            var cooldowns = new byte[count * ClassLibrary.MaxSkills];
             var nicks = new string[count];
 
             for (int i = 0; i < count; i++)
@@ -1206,8 +1447,8 @@ namespace TilesSkirmish
                 cells[i] = Units[i].Cell;
                 hps[i] = Units[i].Hp;
                 alive[i] = Units[i].Alive ? (byte)1 : (byte)0;
-                cooldowns[i] = (byte)Mathf.Clamp(Units[i].Cooldown, 0, 255);
                 nicks[i] = Units[i].Nick;
+                WriteCooldowns(Units[i], cooldowns, i);
             }
 
             BroadcastState(CurrentSeed, actors, classes, cells, hps, alive, cooldowns, nicks,

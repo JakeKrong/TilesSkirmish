@@ -19,6 +19,15 @@ namespace TilesSkirmish
         public Sprite puffSprite;
         public Sprite wardSprite;
 
+        [Tooltip("Scouting bird, drawn on the board wherever one is perched.")]
+        public Sprite birdSprite;
+
+        [Tooltip("Your own bird. Gold for the same reason your unit's ring is gold.")]
+        public Color ownBirdTint = new Color(1f, 0.85f, 0.42f, 1f);
+
+        [Tooltip("Someone else's bird - something to shoot down, not something of yours.")]
+        public Color enemyBirdTint = new Color(0.86f, 0.88f, 0.94f, 1f);
+
         [Header("Fog and zone")]
         public Color fogUnseen = new Color(0.05f, 0.06f, 0.09f);
         public Color exploredTint = new Color(0.42f, 0.44f, 0.50f);
@@ -246,6 +255,7 @@ namespace TilesSkirmish
                 }
             }
 
+            RenderBirds(match, fog, ref used);
             RenderEffects(match, fog, ref used);
 
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
@@ -297,6 +307,34 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// Scouting birds, drawn under the units and over the ring markers.
+        ///
+        /// A bird obeys the same fog as everything else, which is what makes it killable: an enemy
+        /// has to be able to see the thing that is watching them. Your own is always visible,
+        /// because it lights its own tile.
+        /// </summary>
+        void RenderBirds(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (birdSprite == null || match.Birds.Count == 0) return;
+
+            int localActor = match.LocalActorNumber;
+
+            // A slow bob, so a perched bird reads as alive rather than as another tile marker.
+            float bob = Mathf.Sin(Time.time * 2.6f) * 0.06f * tileSize;
+
+            for (int i = 0; i < match.Birds.Count; i++)
+            {
+                BirdState bird = match.Birds[i];
+                if (!fog.IsVisible(bird.Cell)) continue;
+
+                bool mine = bird.OwnerActor == localActor;
+                PaintAt(overlayRoot, birdSprite, ref used,
+                    CellToWorld(bird.Cell) + new Vector3(0f, bob, 0f),
+                    mine ? ownBirdTint : enemyBirdTint, 9, tileSize * 0.62f, 0f);
+            }
+        }
+
+        /// <summary>
         /// Single-frame effect sprites keyed off the playback clock: a projectile crosses before
         /// the blow lands, a slash sweeps on impact, a blast ring expands after it.
         /// </summary>
@@ -330,11 +368,14 @@ namespace TilesSkirmish
                     continue;
                 }
 
-                if (def.Skill == SkillKind.SelfGuard)
+                SkillDef skill = def.SkillAt(ClassLibrary.SkillSlot(action));
+                if (skill == null) continue;
+
+                if (skill.Kind == SkillKind.SelfGuard)
                 {
                     DrawWard(ref used, CellToWorld(match.Units[i].Cell), t);
                 }
-                else if (def.Skill == SkillKind.AreaBlast)
+                else if (skill.Kind == SkillKind.AreaBlast)
                 {
                     // A fireball travels as a glowing mote; a volley travels as an arrow.
                     bool fiery = match.Units[i].Class == UnitClass.Mage;
@@ -342,11 +383,16 @@ namespace TilesSkirmish
 
                     DrawProjectile(ref used, origin, destination, t,
                         fiery ? puffSprite : arrowSprite, ember);
-                    DrawBurst(ref used, destination, def.SkillRadius, t, ember);
+                    DrawBurst(ref used, destination, skill.Radius, t, ember);
                 }
-                else
+                else if (skill.Kind == SkillKind.Teleport)
                 {
                     DrawBlink(ref used, origin, CellToWorld(match.Units[i].Cell), t);
+                }
+                else if (skill.Kind == SkillKind.Scout)
+                {
+                    // The bird itself is drawn every frame it is alive; this is just the throw.
+                    DrawProjectile(ref used, origin, destination, t, birdSprite, Color.white);
                 }
             }
         }
@@ -549,7 +595,9 @@ namespace TilesSkirmish
 
             Vector3 from = CellToWorld(match.PrevCells[index]);
 
-            if (action == OrderType.Move || action == OrderType.Skill)
+            // Everything except an attack that stays put walks to where it ended: an ordinary move,
+            // a dash, a blink. A skill that does not move at all lerps from a cell to itself.
+            if (action == OrderType.Move || ClassLibrary.SkillSlot(action) >= 0)
             {
                 float eased = t * t * (3f - 2f * t);
                 return Vector3.Lerp(from, target, eased);

@@ -77,6 +77,7 @@ public static class TilesSkirmishSetup
         PaintRing("ui_marker");
         PaintBurst("ui_hit");
         PaintEffects();
+        PaintBird();
         PaintIcons();
 
         // Not painted - hand-authored art that only needs its import settings enforced.
@@ -633,6 +634,42 @@ public static class TilesSkirmishSetup
             Encode("fx_puff", CharacterSize, puff.Pixels, CharacterSize),
             Encode("fx_ward", CharacterSize, ward.Pixels, CharacterSize),
         };
+    }
+
+    /// <summary>
+    /// The Archer's scouting bird, drawn in profile so it reads at the 60% of a tile it occupies.
+    ///
+    /// Kept pale and low-contrast on purpose: BattleView multiplies a tint over it - gold for your
+    /// own bird, cool white for someone else's - and any colour baked in here would fight that.
+    /// The beak and eye are the exceptions, dark and warm enough to survive either tint.
+    /// </summary>
+    static Sprite PaintBird()
+    {
+        var c = new Canvas2D(CharacterSize);
+
+        var plume = new Color(0.94f, 0.95f, 0.97f);
+        var shade = new Color(0.66f, 0.69f, 0.77f);
+        var beak = new Color(0.96f, 0.72f, 0.26f);
+        var eye = new Color(0.10f, 0.10f, 0.14f);
+
+        // Back to front: tail, legs, body, wing, head. The tail overlaps the body rather than
+        // meeting it, or the contour pass draws a seam straight down the middle of the bird.
+        c.Tri(new Vector2(-0.26f, 0.10f), new Vector2(-0.30f, -0.16f), new Vector2(-0.90f, 0.22f), shade);
+
+        c.Capsule(-0.02f, -0.26f, -0.02f, -0.66f, 0.030f, shade);
+        c.Capsule(0.18f, -0.24f, 0.18f, -0.66f, 0.030f, shade);
+
+        c.Ellipse(-0.02f, -0.04f, 0.40f, 0.30f, plume);
+
+        // A slanted stroke, because the canvas only draws axis-aligned ellipses and a level one
+        // reads as a hole in the bird rather than as a folded wing.
+        c.Capsule(-0.20f, 0.02f, 0.14f, -0.12f, 0.095f, shade);
+
+        c.Ellipse(0.30f, 0.30f, 0.22f, 0.22f, plume);
+        c.Tri(new Vector2(0.46f, 0.36f), new Vector2(0.46f, 0.22f), new Vector2(0.88f, 0.29f), beak);
+        c.Ellipse(0.36f, 0.34f, 0.050f, 0.050f, eye);
+
+        return Encode("unit_bird", CharacterSize, FinishCharacter(c.Pixels, 0.26f), CharacterSize);
     }
 
     // ================================================================ interface icons

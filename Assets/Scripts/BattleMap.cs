@@ -37,6 +37,14 @@ namespace TilesSkirmish
         static readonly int[] NeighbourX = { 1, -1, 0, 0, 1, 1, -1, -1 };
         static readonly int[] NeighbourY = { 0, 0, 1, -1, 1, -1, 1, -1 };
 
+        // The same eight neighbours again, but walked round the compass from east so that adjacent
+        // directions are adjacent indices. The BFS order above is arbitrary and cannot be used for
+        // anything that needs to know what is *beside* a direction, which a cleave arc does.
+        static readonly int[] RingX = { 1, 1, 0, -1, -1, -1, 0, 1 };
+        static readonly int[] RingY = { 0, 1, 1, 1, 0, -1, -1, -1 };
+
+        public const int RingLength = 8;
+
         public readonly int Width;
         public readonly int Height;
 
@@ -158,6 +166,49 @@ namespace TilesSkirmish
                     bfsDistance[next] = steps + 1;
                     result.Add(next);
                     bfsQueue.Enqueue(next);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Where <paramref name="to"/> sits on the compass ring around <paramref name="from"/>,
+        /// or -1 when the two are not neighbours.
+        /// </summary>
+        public int RingDirection(int from, int to)
+        {
+            int dx = X(to) - X(from), dy = Y(to) - Y(from);
+            if (Mathf.Abs(dx) > 1 || Mathf.Abs(dy) > 1 || (dx == 0 && dy == 0)) return -1;
+
+            for (int i = 0; i < RingLength; i++)
+                if (RingX[i] == dx && RingY[i] == dy) return i;
+
+            return -1;
+        }
+
+        /// <summary>One step off <paramref name="from"/> along a ring direction, or -1 off the map.</summary>
+        public int RingStep(int from, int direction)
+        {
+            int d = ((direction % RingLength) + RingLength) % RingLength;
+            int x = X(from) + RingX[d], y = Y(from) + RingY[d];
+            return InBounds(x, y) ? Index(x, y) : -1;
+        }
+
+        /// <summary>
+        /// Cells within range regardless of what is in the way. A scouting bird is sent over the
+        /// crag rather than around it, so line of sight is exactly what it must not be limited by.
+        /// </summary>
+        public void CellsInRange(int origin, int range, List<int> result)
+        {
+            result.Clear();
+            int ox = X(origin), oy = Y(origin);
+
+            for (int y = oy - range; y <= oy + range; y++)
+            {
+                for (int x = ox - range; x <= ox + range; x++)
+                {
+                    if (!InBounds(x, y)) continue;
+                    int cell = Index(x, y);
+                    if (cell != origin) result.Add(cell);
                 }
             }
         }

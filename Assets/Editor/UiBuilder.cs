@@ -360,7 +360,18 @@ public static class UiBuilder
 
         EditorSceneManager.MarkSceneDirty(game);
         EditorSceneManager.SaveScene(game);
-        Debug.Log("Built the hall backdrop.");
+
+        // The lobby has no wrapper panel - its content sits straight on the Canvas - so the backdrop
+        // goes there, and the whole screen is the menu anyway.
+        Scene lobby = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        Transform lobbyCanvas = FindCanvas(lobby);
+        if (lobbyCanvas == null) { Debug.LogError("No Canvas in " + LobbyScene); return; }
+
+        Backdrop(lobbyCanvas, "Assets/Art/Backgrounds/menu.png");
+
+        EditorSceneManager.MarkSceneDirty(lobby);
+        EditorSceneManager.SaveScene(lobby);
+        Debug.Log("Built both backdrops.");
     }
 
     /// <summary>

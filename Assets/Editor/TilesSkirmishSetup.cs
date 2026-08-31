@@ -62,6 +62,7 @@ public static class TilesSkirmishSetup
         EnsureFolder(AudioDir);
 
         PaintSolid("ui_solid");
+        PaintScrim("ui_scrim");
         PaintFrames();
         SynthesiseSounds();
 
@@ -1432,6 +1433,28 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
+    /// The veil that goes between a painted backdrop and the interface on top of it.
+    ///
+    /// The backdrops are painterly and the UI is flat vector - the same collision that sank an
+    /// earlier art pass. What makes the two sit together is pushing the painting back until it reads
+    /// as atmosphere rather than as artwork competing for attention, and that is all this does:
+    /// darken everything, and darken the edges harder than the middle so the corners the panels sit
+    /// in are guaranteed contrast while the centre of the image still shows through.
+    ///
+    /// White with baked alpha, so the scene can tint it toward whatever the backdrop needs.
+    /// </summary>
+    static Sprite PaintScrim(string name)
+    {
+        return Paint(name, 64, 64, (u, v, step) =>
+        {
+            // Distance from centre on the diagonal, 0 in the middle and 1 at the corners.
+            float falloff = Mathf.Clamp01(new Vector2(u, v).magnitude / 1.414f);
+            float alpha = Mathf.Lerp(0.58f, 0.92f, Mathf.SmoothStep(0f, 1f, falloff));
+            return new Color(1f, 1f, 1f, alpha);
+        });
+    }
+
+    /// <summary>
     /// The 9-sliced frame pair every panel and button is built from: a rounded fill and a matching
     /// outline, kept separate so each can be tinted independently.
     /// </summary>
@@ -1648,6 +1671,14 @@ public static class TilesSkirmishSetup
             importer.mipmapEnabled = false;
             importer.filterMode = FilterMode.Bilinear;
             importer.alphaIsTransparency = false;
+
+            // High quality rather than the default. A dark painterly gradient is the worst case for
+            // BC1, which quantises each 4x4 block to two endpoints, and these are the only textures
+            // that get stretched across the whole display - the one place banding would show.
+            //
+            // It will not rescue a weak source. hall.png is 888x500 but already blocky at 1:1, so it
+            // looks blocky on screen no matter what this is set to; the detail is not in the file.
+            importer.textureCompression = TextureImporterCompression.CompressedHQ;
             importer.SaveAndReimport();
         }
     }

@@ -81,6 +81,82 @@ public static class UiBuilder
         RewireHud();
     }
 
+    // ================================================================ backdrops
+
+    /// <summary>Tint applied over the scrim. Warm, to sit with the hall's amber rather than fight it.</summary>
+    static readonly Color ScrimTint = new Color(0.06f, 0.05f, 0.07f, 1f);
+
+    [MenuItem("TilesSkirmish/Build Backdrops")]
+    public static void BuildBackdrops()
+    {
+        Scene game = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(game);
+        Transform waiting = canvas != null ? canvas.Find("WaitingPanel") : null;
+
+        if (waiting == null) { Debug.LogError("No WaitingPanel in " + GameScene); return; }
+
+        // Inside the waiting panel rather than on the Canvas: the hall is where players gather, and
+        // the backdrop has to disappear along with that screen when the match starts.
+        Backdrop(waiting, "Assets/Art/Backgrounds/hall.png");
+
+        EditorSceneManager.MarkSceneDirty(game);
+        EditorSceneManager.SaveScene(game);
+        Debug.Log("Built the hall backdrop.");
+    }
+
+    /// <summary>
+    /// Creates - or updates - a full-bleed backdrop and its scrim as the first two children of
+    /// <paramref name="parent"/>, so they draw behind everything already there.
+    /// </summary>
+    static void Backdrop(Transform parent, string spritePath)
+    {
+        var art = AssetDatabase.LoadAssetAtPath<Sprite>(spritePath);
+        if (art == null) { Debug.LogError("No sprite at " + spritePath); return; }
+
+        var scrimSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/ui_scrim.png");
+
+        Image backdrop = FullBleed(parent, "Backdrop", 0);
+        backdrop.sprite = art;
+        backdrop.color = Color.white;
+        backdrop.type = Image.Type.Simple;
+        backdrop.preserveAspect = false;   // full bleed: letterboxing a menu backdrop looks broken
+        backdrop.raycastTarget = false;
+
+        Image scrim = FullBleed(parent, "Scrim", 1);
+        scrim.sprite = scrimSprite;
+        scrim.color = ScrimTint;
+        scrim.type = Image.Type.Simple;
+        scrim.raycastTarget = false;
+    }
+
+    /// <summary>Find-or-create a stretched-to-fill Image at a fixed sibling index.</summary>
+    static Image FullBleed(Transform parent, string name, int siblingIndex)
+    {
+        Transform existing = parent.Find(name);
+        GameObject go;
+
+        if (existing != null)
+        {
+            go = existing.gameObject;
+        }
+        else
+        {
+            go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(parent, false);
+        }
+
+        go.transform.SetSiblingIndex(siblingIndex);
+
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+
+        return go.GetComponent<Image>();
+    }
+
     /// <summary>Re-fits button captions without touching anything else. Safe to run at any time.</summary>
     [MenuItem("TilesSkirmish/Fit Button Labels")]
     public static void FitAllButtonLabels()

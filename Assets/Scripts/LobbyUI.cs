@@ -249,8 +249,7 @@ namespace TilesSkirmish
 
             row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0,
                 Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
-                + Ink.Loud(Ink.Cool, def.AttackRange.ToString())
-                + ", moves " + Ink.Loud(Ink.Cool, def.MoveRange.ToString()) + " a turn");
+                + Ink.Loud(Ink.Cool, def.AttackRange.ToString()));
 
             row = Write(row, def.SkillIcon, def.SkillName, AbilityRole.Active, def.SkillCooldown,
                 def.SkillText);

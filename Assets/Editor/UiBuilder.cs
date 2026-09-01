@@ -272,10 +272,25 @@ public static class UiBuilder
             art.preserveAspect = true;
             art.raycastTarget = false;
 
-            // The count sits over the bottom-right of the art, where it covers least of it.
-            RectTransform count = Place(tile, "Cooldown", 0f, 0f, 48f, 20f,
-                new Vector2(0f, 0f), new Vector2(1f, 0f));
-            Label(count, body, 19, "", TextAlignmentOptions.BottomRight, Color.white);
+            // Anchored to the tile's own bottom-right corner rather than stretched across it. On a
+            // stretched axis sizeDelta is an inset from the parent's edges, not a width - a "48"
+            // there made the box 96 wide and threw the number three quarters of a tile clear of the
+            // art it was meant to be sitting on.
+            var corner = new Vector2(1f, 0f);
+            RectTransform badge = Place(tile, "CooldownBadge", -3f, 3f, 26f, 22f, corner, corner);
+
+            // A chip behind it. The skill art is photographic, and a bare glyph over a lightning
+            // bolt is not a number anyone can read at 26 pixels.
+            var chip = Ensure<Image>(badge.gameObject);
+            chip.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+            chip.type = Image.Type.Sliced;
+            chip.color = new Color(0.08f, 0.08f, 0.11f, 0.88f);
+            chip.raycastTarget = false;
+
+            RectTransform count = Place(badge, "Cooldown", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+            Label(count, body, 17, "", TextAlignmentOptions.Center, Color.white);
+
+            badge.gameObject.SetActive(false);
         }
 
         EditorSceneManager.MarkSceneDirty(scene);
@@ -675,10 +690,13 @@ public static class UiBuilder
             if (tile == null) { Debug.LogError("No SkillTile" + slot + " - run Rebuild Unit Panel."); continue; }
 
             SerializedProperty element = tiles.GetArrayElementAtIndex(slot);
+            Transform badge = tile.Find("CooldownBadge");
+
             element.FindPropertyRelative("root").objectReferenceValue = tile.gameObject;
             element.FindPropertyRelative("icon").objectReferenceValue = tile.GetComponent<Image>();
+            element.FindPropertyRelative("badge").objectReferenceValue = badge.gameObject;
             element.FindPropertyRelative("cooldown").objectReferenceValue =
-                tile.Find("Cooldown").GetComponent<TMP_Text>();
+                badge.Find("Cooldown").GetComponent<TMP_Text>();
         }
 
         SetText(so, canvas, "inspectTitleText", "BattlePanel/InspectPanel/Coords");

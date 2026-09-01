@@ -47,6 +47,11 @@ namespace TilesSkirmish
         {
             public GameObject root;
             public Image icon;
+
+            [Tooltip("Chip and number in the icon's corner. Switched off entirely while ready, so " +
+                     "an available skill is clean art rather than art with an empty box on it.")]
+            public GameObject badge;
+
             public TMP_Text cooldown;
         }
 
@@ -699,10 +704,9 @@ namespace TilesSkirmish
                     tile.icon.color = ArtTint(ready);
                 }
 
-                if (tile.cooldown != null)
-                    tile.cooldown.text = ready
-                        ? string.Empty
-                        : Ink.Loud(Ink.Warn, me.Cooldowns[slot].ToString());
+                if (tile.badge != null) tile.badge.SetActive(!ready);
+                if (tile.cooldown != null && !ready)
+                    tile.cooldown.text = Ink.Loud(Ink.Warn, me.Cooldowns[slot].ToString());
             }
         }
 

@@ -78,6 +78,11 @@ built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`. O
 `ExtraAbilities` is authored prose, and nothing reads it during a turn. Don't add a parallel
 description table.
 
+**Anything the fog hides, hiding hides too.** A vanished unit must be invisible on the board *and*
+indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one predicate, and
+both surfaces ask it. A readout that treats "hidden" and "empty" differently leaks the position as
+surely as drawing the unit would.
+
 **Damage goes through `Strike`, and `Strike` asks `MatchController.IsFriendly` first.** That one
 call is also what kills scouting birds, so anything new that deals damage inherits both the
 friendly-fire rule and bird deaths for free. Don't hand-roll a damage path beside it, and don't

@@ -64,8 +64,8 @@ it starts with.
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
 | Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
-| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
-| Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
+| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, and lights it (cd 4) |
+| Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 5)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -101,6 +101,47 @@ A cleaving attack plays a **blade arc** instead of the ordinary slash: `fx_cleav
 from the Knight and rotated from 45° behind the target to 45° past it, so the ground the sweep
 wipes is exactly the arc the rules damage. The shape of the area is invisible in the numbers, and a
 player who only ever sees the tile they clicked would never learn it.
+
+Aiming shows it too. While a cleaving class is choosing an attack, the two flanking tiles are
+washed in a **paler** version of the attack highlight — struck, but not the tile you picked.
+Colouring all three identically made them read as three separate choices.
+
+### Hiding
+
+**Shadowstep** takes the Rogue out of sight and moves them one tile — or none, since aiming your
+own tile is allowed and standing still unseen is a real choice when every way out is watched. The
+shroud closes over them *before* the step, so what an onlooker sees is someone disappearing rather
+than someone appearing elsewhere.
+
+It lasts **the turn it is cast and the one after**, and ends the instant they strike or are struck.
+That is what keeps it a way to move rather than a way to fight: you cannot open from hiding without
+leaving it, and a lucky blow into the right tile drags them out. Five turns to recharge.
+
+A hidden unit is not drawn to anyone else — not faded, not drawn. Your own is drawn at
+`vanishedAlpha` so you can tell you are hidden while still seeing the piece you are commanding.
+
+Two things enforce it and both matter:
+
+| Where | Rule |
+| --- | --- |
+| `BattleView.RenderUnits` | hiding beats line of sight — a vanished enemy is not drawn standing in the open beside you |
+| `BattleHUD.DescribeOccupant` | a hidden tile reads exactly like an empty one |
+
+The inspector is the easy one to forget. A panel that says *"No one here"* for an empty tile and
+anything else for a hidden one has given the position away as surely as drawing the unit would
+have. Like the fog, this is presentation-side: the master broadcasts everything and each client
+declines to draw it, so a modified client could see through it. Same caveat, same reason.
+
+### Wayward Bolt
+
+The Mage's second skill has **no range at all** — it strikes any tile on the map for 5, seen or
+not, and lights that tile for a moment afterwards (`UnitState.RevealCell` / `RevealTurns`, revealed
+at radius 0, so the one cell and nothing around it).
+
+It is mostly a way to buy information, and it is the answer to hiding: damage drops a unit out of
+the shadows whether or not the blow was aimed at something the caster could see. Aiming it washes
+the whole board in a much fainter highlight than an ordinary range — at that size the usual wash is
+a sheet of colour rather than a range, and the point being made is "anywhere".
 
 ### Scouting birds
 
@@ -341,6 +382,8 @@ Effect sprites are single frames placed and scaled against the playback clock, n
 | Blast ring | expands and fades from t 0.38 |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |
+| Vanish shroud | closes *in* on the caster to t 0.45, then a fainter puff at the tile stepped to |
+| Bolt strike | a ring collapsing onto the struck tile over t 0.20 - 0.80, with no travel to draw |
 
 Fifteen sound effects are synthesised by the setup script into `Assets/Audio` - additive tones plus
 filtered noise written straight to WAV, no external assets. `AudioBank` plays them through a
@@ -388,7 +431,8 @@ whatever the cursor is on, so inspecting works without a mouse. It reports:
 Fog is respected in both directions. A tile you have never scouted reads *"Unscouted"* and nothing
 more. A tile you have explored but cannot presently see reads *"Out of sight - anything could be
 here"*, rather than quietly revealing that it is empty - the inspector must not leak what the fog
-is hiding.
+is hiding. A tile holding a **hidden** unit reads exactly like an empty one, for the same reason:
+see [Hiding](#hiding).
 
 It rebuilds only when the inspected tile changes, so hovering costs nothing per frame.
 
@@ -582,19 +626,20 @@ top row slipping under the timer rail.
 
 ## Skill art
 
-The four hand-authored 512x512 skill illustrations in `Assets/Art/Skills` are imported by the setup
-script at max size 256 (they display around 50px; the full resolution is wasted download).
+The hand-authored skill illustrations live in `Assets/Art/Skills` and are imported by the setup
+script at max size 256 (they display around 50px; the full resolution is wasted download). The
+folder is **scanned**, not listed, so dropping a new drawing in and pointing a `SkillDef` at it
+needs no code change.
 
 Art belongs to the **skill**, not the class - it is a field on `SkillDef`, so a class with two of
-them has two pictures. `BattleHUD` and `LobbyUI` assign them at runtime rather than baking them
-into scenes: the character sheet's ability rows, the unit panel's skill block, and each skill
-button on the order bar all show whichever skill they are actually about. On cooldown the art dims
-rather than disappearing.
+them has two pictures. A passive can carry one too, on `ClassDef.PassiveIcon`, falling back to a
+generic glyph. `BattleHUD` and `LobbyUI` assign them at runtime rather than baking them into
+scenes: the character sheet's ability rows, the unit panel's skill block, and each skill button on
+the order bar all show whichever skill they are actually about. On cooldown the art dims rather
+than disappearing.
 
-The four illustrations cover the signature skills. The two second-slot skills borrow generated art
-for now - the Scouting Bird uses the bird sprite itself, Swift Step the `icon_move` glyph - which
-is honest placeholder work rather than a decision. Drop a drawing in `Assets/Art/Skills` and point
-the `SkillDef` at it.
+One skill is still on placeholder art: the Scouting Bird uses the bird sprite itself, which is
+honest stand-in work rather than a decision.
 
 They are illustrations, not tintable glyphs, so they sit alongside the generated `icon_*` set rather
 than replacing it - the flat glyphs still carry move/attack/hold and the stat rows.

@@ -40,6 +40,7 @@ always safe:
 | `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
 | `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet |
 | `Rebuild Order Bar` | `UiBuilder.cs` | The five order buttons |
+| `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel and its skill tiles |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
 | `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` / `BattleView` fields by path |
 | `Fit Button Labels` | `UiBuilder.cs` | Re-applies the auto-size floor to button captions |

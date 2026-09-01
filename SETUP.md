@@ -27,14 +27,17 @@ in `Assets/Art/Skills` is hand-drawn and never painted over; that pass only enfo
 
 ## The loop
 
-Each turn you choose exactly one order, then click a highlighted tile to commit it:
+Each turn you choose exactly one order, then click a highlighted tile to commit it. The three orders
+every class always has hold the number row — `1` Move, `2` Attack, `3` Hold — and skills sit on the
+letters beside them, `Q` then `W`. Split that way, nothing you have learned moves when you change
+class, and the order bar reads left to right in the same order as the keyboard.
 
 | Order | Effect |
 | --- | --- |
 | **Move** | Walk one tile. Terrain-aware pathing, 8-directional. |
 | **Attack** | Strike a tile in range that you have line of sight to. |
-| **Skill I** | Your class's signature ability, on cooldown. |
-| **Skill II** | A second ability, if the class has one. The button is hidden if it does not. |
+| **Skill Q** | Your class's signature ability, on cooldown. |
+| **Skill W** | A second ability, if the class has one. The button is hidden if it does not. |
 | **Hold** | Recover 2 HP. |
 
 Resolution order is fixed: guards → movement → attacks and blasts → zone damage → deaths →
@@ -113,7 +116,7 @@ own tile is allowed and standing still unseen is a real choice when every way ou
 shroud closes over them *before* the step, so what an onlooker sees is someone disappearing rather
 than someone appearing elsewhere.
 
-It lasts **the turn it is cast and the one after**, and ends the instant they strike or are struck.
+It lasts **the turn it is cast and the two after it**, and ends the instant they strike or are struck.
 That is what keeps it a way to move rather than a way to fight: you cannot open from hiding without
 leaving it, and a lucky blow into the right tile drags them out. Five turns to recharge.
 
@@ -358,7 +361,7 @@ Mouse works throughout; the keyboard covers everything too.
 | --- | --- |
 | Lobby | `1`-`4` or `←` `→` pick a class, `Enter` enters the hall, `Esc` quits the game |
 | Great Hall | `Enter` calls the muster (needs two players), `Esc` leaves the room |
-| Planning | `1`/`Q` Move, `2`/`W` Attack, `3`/`E` Skill I, `4`/`R` Skill II, `5`/`T` Hold |
+| Planning | `1` Move, `2` Attack, `3` Hold, `Q` / `W` skills |
 | Aiming | `←` `↑` `→` `↓` move the cursor, `Enter` commits, `Esc` backs out |
 | Result | `Enter` fight again, `Esc` leave |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
@@ -434,7 +437,28 @@ here"*, rather than quietly revealing that it is empty - the inspector must not 
 is hiding. A tile holding a **hidden** unit reads exactly like an empty one, for the same reason:
 see [Hiding](#hiding).
 
-It rebuilds only when the inspected tile changes, so hovering costs nothing per frame.
+It rebuilds only when what it is describing changes, so hovering costs nothing per frame.
+
+### It doubles as the skill inspector
+
+Resting the pointer on a skill tile in the unit panel hands this panel over to that skill: what it
+does, how many turns it takes to recharge, and how far it reaches. The reach is drawn **on the
+board** at the same time, dimmer than a live aim — a range given as a number of tiles is far harder
+to judge than the same range drawn on the tiles you would be aiming at.
+
+One panel rather than two, because they are never both wanted: the pointer is only ever in one
+place, and a second box would have to go somewhere the board currently is.
+
+The wording is per skill kind (`BattleHUD.RangeLine`), not one template with the number swapped in.
+A dash measures in steps walked, a blast in tiles to the centre plus the size of the blast, and a
+bolt does not measure at all — *"Reaches 0 tiles"* would be worse than saying nothing.
+
+### The aiming cursor is not shown until it is used
+
+Choosing an order pre-aims the keyboard cursor so `Enter` can commit straight away, but it is not
+drawn until an arrow key is actually pressed. Painting it immediately put a pulsing white tile on
+the board that a mouse player never asked for and could not account for. `InspectCell` follows the
+same rule, or the panel would describe a tile nothing on screen is pointing at.
 
 ## Icons
 
@@ -576,6 +600,7 @@ that matter back under version control as intent rather than coordinates, behind
 | --- | --- |
 | `Rebuild Lobby Layout` | The two-column lobby and the character sheet |
 | `Rebuild Order Bar` | The five order buttons, cloning the second skill button from the first |
+| `Rebuild Unit Panel` | The in-battle unit panel and its row of skill tiles |
 | `Build Backdrops` | Backdrop + scrim behind the Great Hall |
 | `Convert UI to TextMeshPro` | One-shot migration; a no-op once there is no legacy `Text` left |
 | `Rewire UI References` | Reconnects `LobbyUI` / `BattleHUD` fields by path |
@@ -614,7 +639,22 @@ Two things are deliberately absent from the panel. The attack row does **not** r
 every class steps one tile, so the line said the same thing four times, and move range is not part
 of an attack in any case. And **damage is not a stat row** — it belongs to the basic attack, which
 reports it in its own row; listing it beside health and sight made the attack read as an attribute.
-Both are still on the unit panel in battle, where they are your own live numbers.
+
+Hovering a stat explains it. Health and Sight nearly explain themselves, but Strength is a word
+nobody has met in a game before and a bare number beside it is worth nothing. The alternative was
+three labels long enough to explain themselves, which wrecks the row. The popup follows the stat
+rather than the pointer — a box that moves while you are trying to read it is worse than one that
+sits still.
+
+### The unit panel in battle
+
+Not the same panel, and deliberately shorter: class, name, **health, damage, sight**, then a row of
+skill art with the turns left painted over anything still recharging.
+
+Attack range and move range are not here either, for the same reasons as above. The skill row used
+to be one picture beside a stack of *"Shadowstep — ready in 2"* lines, which spent the panel's whole
+width restating what a number on the icon says. Hovering a tile is what gets you the words, in the
+[tile inspector](#it-doubles-as-the-skill-inspector) below.
 
 ### Layout budget
 

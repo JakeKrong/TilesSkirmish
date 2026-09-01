@@ -608,6 +608,10 @@ public static class UiBuilder
             viewSo.FindProperty("cleaveSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_cleave.png");
 
+            // birdFlapRate changed meaning from frames-per-second to wingbeats-per-second, so the
+            // value already serialized into the scene is four times too fast. Restated here.
+            viewSo.FindProperty("birdFlapRate").floatValue = 3f;
+
             viewSo.ApplyModifiedProperties();
         }
 

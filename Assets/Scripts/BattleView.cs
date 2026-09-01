@@ -25,11 +25,15 @@ namespace TilesSkirmish
         [Tooltip("Scouting bird, one frame per wingbeat position. Cycled 0-1-2-1.")]
         public Sprite[] birdSprites;
 
-        [Tooltip("Wingbeats per second.")]
-        public float birdFlapRate = 4.5f;
+        [Tooltip("Wingbeats per second. One beat is the whole 0-1-2-1 cycle, not one frame of it.")]
+        public float birdFlapRate = 3f;
 
         [Tooltip("How far above its tile the bird is drawn, as a fraction of a tile.")]
         [Range(0f, 0.8f)] public float birdAltitude = 0.34f;
+
+        /// <summary>Playback beat over which a newly cast bird crosses to its tile.</summary>
+        const float BirdLaunchAt = 0.08f;
+        const float BirdLandsAt = 0.68f;
 
         [Header("Fog and zone")]
         public Color fogUnseen = new Color(0.05f, 0.06f, 0.09f);
@@ -322,19 +326,22 @@ namespace TilesSkirmish
 
             int localActor = match.LocalActorNumber;
 
-            // 0-1-2-1: one wingbeat, no jump back from the bottom of the stroke to the top.
-            int[] cycle = { 0, 1, 2, 1 };
-            float phase = Time.time * birdFlapRate;
-            Sprite frame = birdSprites[Mathf.Min(cycle[Mathf.Abs((int)phase) % cycle.Length],
-                                                 birdSprites.Length - 1)];
+            float beats = Time.time * birdFlapRate;
+            Sprite frame = birdSprites[FlapFrame(beats)];
 
-            // Riding the same phase as the wings, so the bird rises on the downstroke.
-            float ride = Mathf.Sin(phase * Mathf.PI * 0.5f) * 0.05f;
+            // One rise and fall per wingbeat, so the bob is the wings doing something rather than a
+            // second animation running at its own speed.
+            float ride = Mathf.Sin(beats * Mathf.PI * 2f) * 0.05f;
 
             for (int i = 0; i < match.Birds.Count; i++)
             {
                 BirdState bird = match.Birds[i];
                 if (!fog.IsVisible(bird.Cell)) continue;
+
+                // A bird cast this turn exists in the state the moment the turn resolves. Drawing
+                // it here straight away put a copy on the tile while DrawBirdLaunch was still
+                // carrying another one across the board.
+                if (StillInFlight(match, bird)) continue;
 
                 Vector3 ground = CellToWorld(bird.Cell);
 
@@ -475,21 +482,63 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The bird crossing to the tile it will watch. Unlike an arrow it is not rotated to face
-        /// its flight - a bird sent west would fly upside down - and it arcs, because something
-        /// alive does not travel in a straight line.
+        /// The bird crossing to the tile it will watch: straight from the archer to the target,
+        /// then it settles. It is not rotated to face its flight the way an arrow is - a bird sent
+        /// west would fly upside down.
+        ///
+        /// The flight ends at exactly the height and position RenderBirds draws it at, so the
+        /// hand-off at <see cref="BirdLandsAt"/> is invisible.
         /// </summary>
         void DrawBirdLaunch(ref int used, Vector3 from, Vector3 to, float t)
         {
-            if (t < 0.08f || t > 0.62f) return;
             if (birdSprites == null || birdSprites.Length == 0) return;
+            if (t < BirdLaunchAt || t > BirdLandsAt) return;
 
-            float k = Mathf.InverseLerp(0.08f, 0.62f, t);
+            float k = Mathf.InverseLerp(BirdLaunchAt, BirdLandsAt, t);
+
             Vector3 at = Vector3.Lerp(from, to, k);
-            at.y += Mathf.Sin(k * Mathf.PI) * tileSize * 0.85f + tileSize * birdAltitude * k;
 
-            int frame = ((int)(t * birdFlapRate * 4f)) % birdSprites.Length;
-            PaintAt(overlayRoot, birdSprites[frame], ref used, at, Color.white, 9, tileSize * 0.60f, 0f);
+            // Climbs to cruising height over the first third and holds it, so the straight line
+            // still reads as flight rather than as a token sliding across the ground.
+            at.y += tileSize * birdAltitude * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(k * 3f));
+
+            // Wall-clock, like the hovering bird - a bird crossing the board should not visibly
+            // change gear the instant it arrives.
+            PaintAt(overlayRoot, birdSprites[FlapFrame(Time.time * birdFlapRate)], ref used,
+                at, Color.white, 9, tileSize * 0.60f, 0f);
+        }
+
+        /// <summary>
+        /// Whether a bird is still on its way to its tile, and so should not also be sitting on it.
+        /// </summary>
+        bool StillInFlight(MatchController match, BirdState bird)
+        {
+            if (match.Phase != MatchPhase.Resolving || match.ResolveT >= BirdLandsAt) return false;
+            if (match.TurnActions == null || match.TurnTargets == null) return false;
+
+            for (int i = 0; i < match.Units.Count; i++)
+            {
+                if (i >= match.TurnActions.Length || i >= match.TurnTargets.Length) continue;
+                if (match.Units[i].ActorNumber != bird.OwnerActor) continue;
+                if (match.TurnTargets[i] != bird.Cell) continue;
+
+                SkillDef cast = ClassLibrary.Get(match.Units[i].Class)
+                    .SkillAt(ClassLibrary.SkillSlot((OrderType)match.TurnActions[i]));
+
+                if (cast != null && cast.Kind == SkillKind.Scout) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Which frame a given number of elapsed wingbeats lands on. The cycle is 0-1-2-1, so the
+        /// loop never jumps from the bottom of the stroke straight back to the top.
+        /// </summary>
+        int FlapFrame(float beats)
+        {
+            int[] cycle = { 0, 1, 2, 1 };
+            int step = Mathf.Abs(Mathf.FloorToInt(beats * cycle.Length)) % cycle.Length;
+            return Mathf.Min(cycle[step], birdSprites.Length - 1);
         }
 
         void DrawBurst(ref int used, Vector3 at, int radius, float t, Color color)

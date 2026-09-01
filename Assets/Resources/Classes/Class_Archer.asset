@@ -32,10 +32,10 @@ MonoBehaviour:
     Icon: {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
   - Name: Scouting Bird
     Kind: 4
-    Text: Sends a bird to any tile within 6, seen or not. It watches the 3x3 around
+    Text: Sends a bird up to 3 tiles away, seen or not. It watches the 5x5 around
       it through woods and crag alike, until something strikes it down.
-    Range: 6
-    Radius: 1
+    Range: 3
+    Radius: 2
     Damage: 0
     Cooldown: 3
     Icon: {fileID: 21300000, guid: 301e3e2d631174c4c8872da77766f61b, type: 3}

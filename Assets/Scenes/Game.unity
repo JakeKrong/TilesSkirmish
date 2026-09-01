@@ -9534,7 +9534,7 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 301e3e2d631174c4c8872da77766f61b, type: 3}
   - {fileID: 21300000, guid: 43f82b447520f4d4cb8d2b064736bfaa, type: 3}
   - {fileID: 21300000, guid: a5649d2bcfd0b7241b544599ba88f12b, type: 3}
-  birdFlapRate: 4.5
+  birdFlapRate: 3
   birdAltitude: 0.34
   fogUnseen: {r: 0.05, g: 0.06, b: 0.09, a: 1}
   exploredTint: {r: 0.42, g: 0.44, b: 0.5, a: 1}

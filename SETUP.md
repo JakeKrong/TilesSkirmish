@@ -63,13 +63,16 @@ it starts with.
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 3×3 eye anywhere within 6 (cd 3) |
+| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
 while the game is running — rather than editing C#. The table above is a snapshot; the assets win.
+
+Every client reads these from its own build, so two players only agree on the numbers if they are
+running the same build. Treat a balance change as a version bump.
 
 A class fills up to `ClassLibrary.MaxSkills` skill slots (currently two) and one `PassiveKind`.
 Slot 0 is the signature skill: it is the one the unit panel shows the art for, and the one a class
@@ -101,9 +104,13 @@ player who only ever sees the tile they clicked would never learn it.
 
 ### Scouting birds
 
-The Archer sends a bird to any tile within 6 — **seen or not**, because being able to look behind
-the crag is the whole ability. It watches the 3×3 around it and **ignores line of sight**: a scout
+The Archer sends a bird up to 3 tiles away — **seen or not**, because being able to look behind the
+crag is the whole ability. It watches the 5×5 around it and **ignores line of sight**: a scout
 bound by the same rule as a pair of eyes on the ground would be worth nothing.
+
+Both numbers are the Scout `SkillDef`'s own `Range` and `Radius`, read straight off the class
+asset — how far it is thrown and how much it sees are balance knobs, so neither belongs in C#.
+`Radius` is Chebyshev, so 2 is the 5×5.
 
 One bird per player. Casting again replaces the one already up. A bird has no health worth the
 name — anything **hostile** that touches its tile takes it down, and the mist takes one left in
@@ -122,6 +129,12 @@ tile above the ground, with its owner's ring on the tile below. The ring is the 
 its ownership mark at once — without something on the ground, a sprite that far up its own tile
 reads as belonging to the tile above it.
 
+On the turn it is cast the bird **flies there**: straight from the archer to the target over
+`t 0.08 - 0.68` of the playback beat, climbing to cruising height as it leaves. It is deliberately
+not drawn sitting on the tile during that flight — a bird cast this turn exists in the state the
+instant the turn resolves, so without `BattleView.StillInFlight` you got one copy already perched
+and a second still crossing the board.
+
 ### Sides
 
 `MatchController.IsFriendly` is the single answer to "are these two on the same side". Today every
@@ -129,9 +142,6 @@ player is their own side, so it is an equality test on actor number — but it i
 than an `==` scattered through the resolve steps, because everything a player owns has to agree
 about it. Adding teams, summons or allied NPCs is one edit there rather than an audit of every
 place something takes damage.
-
-Every client reads these from its own build, so two players only agree on the numbers if they are
-running the same build. Treat a balance change as a version bump.
 
 ## Terrain
 
@@ -150,7 +160,7 @@ so they double as ambush points — the fog means an Archer's range is worthless
 
 Visibility is recomputed every turn from your unit's sight radius with Bresenham line of sight.
 Terrain stays drawn once explored; **enemies are only drawn while actually in sight**. Dead players
-and spectators see everything. Your own scouting birds add their 3×3 on top, with no line-of-sight
+and spectators see everything. Your own scouting birds add their 5×5 on top, with no line-of-sight
 test — see [Scouting birds](#scouting-birds).
 
 The safe radius starts just inside the map corners and shrinks by 1 every 3 turns down to 2.
@@ -264,6 +274,19 @@ A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `reso
 Only then does the next planning window open. The master gates the next turn on the same clock,
 so every client stays in step.
 
+### The board redraws every frame, planning included
+
+Playback obviously has to redraw continuously, but so does planning. The mist breathes, the closing
+ring pulses, the aiming cursor throbs and a scouting bird beats its wings — all of it off
+`Time.time`. The board used to be redrawn only when something happened, so it froze the moment you
+committed an order and stopped moving the mouse, and a bird sat mid-flap until you touched
+something.
+
+`MatchController.Redraw` runs every frame during planning and deliberately does **not** recompute
+the fog. Nothing moves while orders are being given, so visibility cannot change, and a full
+line-of-sight sweep per frame would be paid for nothing. `RenderNow` is still the call for "the
+world changed" — it recomputes vision and then draws.
+
 ## Character art
 
 Twelve sprites: four classes x three poses (idle / attack / guard), drawn in the editor script
@@ -314,7 +337,7 @@ Effect sprites are single frames placed and scaled against the playback clock, n
 | Arrow / mote | crosses from shooter to target over t 0.10 - 0.46 |
 | Slash | sweeps through 64 degrees at the target over t 0.32 - 0.72 |
 | Cleave arc | a tapered blade swept 90 degrees across the three struck tiles, t 0.18 - 0.78 |
-| Bird launch | arcs to the scouted tile over t 0.08 - 0.62, unrotated - a banking bird flying west would be upside down |
+| Bird launch | flies straight to the scouted tile over t 0.08 - 0.68, unrotated - a banking bird flying west would be upside down |
 | Blast ring | expands and fades from t 0.38 |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |

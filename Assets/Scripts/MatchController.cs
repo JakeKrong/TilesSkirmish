@@ -82,8 +82,6 @@ namespace TilesSkirmish
         const float SwingAt = 0.15f;
         const float ImpactAt = 0.42f;
 
-        /// <summary>A bird watches the 3x3 it is sitting in. Chebyshev, so radius 1 is that square.</summary>
-        public const int BirdVisionRadius = 1;
 
         readonly Dictionary<int, Order> submittedOrders = new Dictionary<int, Order>();
         readonly List<int> scratch = new List<int>();
@@ -175,6 +173,7 @@ namespace TilesSkirmish
 
             HandleKeyboard();
             HandleClick();
+            Redraw();
 
             if (PhotonNetwork.IsMasterClient && msLeft <= 0) ResolveTurn();
         }
@@ -1214,6 +1213,29 @@ namespace TilesSkirmish
             }
         }
 
+        /// <summary>
+        /// How far a bird sees, read off the Scout skill that put it there rather than from a
+        /// constant here - the range it was thrown and the square it watches are both numbers you
+        /// tune on the class asset, so neither should live in C#.
+        ///
+        /// Chebyshev, so radius 2 is the 5x5 around it.
+        /// </summary>
+        public int BirdVisionFor(int ownerActor)
+        {
+            for (int i = 0; i < Units.Count; i++)
+            {
+                if (Units[i].ActorNumber != ownerActor) continue;
+
+                ClassDef def = ClassLibrary.Get(Units[i].Class);
+                for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+                {
+                    SkillDef skill = def.SkillAt(s);
+                    if (skill != null && skill.Kind == SkillKind.Scout) return skill.Radius;
+                }
+            }
+            return 0;
+        }
+
         string NickOfActor(int actor)
         {
             for (int i = 0; i < Units.Count; i++)
@@ -1445,6 +1467,23 @@ namespace TilesSkirmish
             return n;
         }
 
+        /// <summary>
+        /// Redraws the board without recomputing what you can see.
+        ///
+        /// Plenty of the board moves on its own: the mist breathes, the closing ring pulses, the
+        /// aiming cursor throbs and a scouting bird beats its wings. All of that runs off Time.time,
+        /// so a board only redrawn when something happened froze the instant you committed an order
+        /// and stopped moving the mouse.
+        ///
+        /// Vision is deliberately not recomputed here. Nothing moves during planning, so the fog
+        /// cannot change, and a full line-of-sight sweep every frame would be paid for nothing.
+        /// </summary>
+        void Redraw()
+        {
+            if (Map == null || Fog == null) return;
+            view.Render(this, Fog);
+        }
+
         void RenderNow()
         {
             if (Map == null) return;
@@ -1460,7 +1499,8 @@ namespace TilesSkirmish
             {
                 int actor = PhotonNetwork.LocalPlayer.ActorNumber;
                 for (int i = 0; i < Birds.Count; i++)
-                    if (Birds[i].OwnerActor == actor) Fog.RevealAround(Map, Birds[i].Cell, BirdVisionRadius);
+                    if (Birds[i].OwnerActor == actor)
+                        Fog.RevealAround(Map, Birds[i].Cell, BirdVisionFor(actor));
             }
 
             view.Render(this, Fog);

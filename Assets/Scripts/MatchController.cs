@@ -57,11 +57,28 @@ namespace TilesSkirmish
         /// <summary>Keyboard targeting cursor, -1 when no order type is being aimed.</summary>
         public int CursorCell { get; private set; }
 
+        /// <summary>
+        /// Whether the keyboard cursor should be drawn.
+        ///
+        /// Picking an order pre-aims the cursor so a keyboard player can press Enter straight away,
+        /// but painting it immediately put a pulsing white tile on the board that a mouse player
+        /// never asked for and could not explain. The cursor now exists from the moment an order is
+        /// chosen and only becomes *visible* once an arrow key is actually pressed.
+        /// </summary>
+        public bool CursorShown { get; private set; }
+
         /// <summary>Tile under the mouse, -1 when the pointer is off the board or over the UI.</summary>
         public int HoverCell { get; private set; }
 
-        /// <summary>What the tile inspector reads: the keyboard cursor if aiming, otherwise the mouse.</summary>
-        public int InspectCell { get { return CursorCell >= 0 ? CursorCell : HoverCell; } }
+        /// <summary>
+        /// What the tile inspector reads: the keyboard cursor while it is being used to aim,
+        /// otherwise the mouse. A pre-aimed but unshown cursor does not count - it would have the
+        /// inspector describing a tile nothing on screen is pointing at.
+        /// </summary>
+        public int InspectCell
+        {
+            get { return CursorShown && CursorCell >= 0 ? CursorCell : HoverCell; }
+        }
 
         /// <summary>Playback state, valid while Phase is Resolving. ResolveT runs 0 -> 1.</summary>
         public float ResolveT { get; private set; }
@@ -83,10 +100,10 @@ namespace TilesSkirmish
         const float ImpactAt = 0.42f;
 
         /// <summary>
-        /// Both counters tick down on the turn they are set, so 2 covers the turn of the cast and
-        /// the one after it - two turns, as the abilities are described.
+        /// Both counters tick down on the turn they are set, so the number is inclusive of the cast
+        /// itself: 3 is the turn it was cast plus the two after it.
         /// </summary>
-        const int VanishTurns = 2;
+        const int VanishTurns = 3;
         const int RevealTurns = 2;
 
 
@@ -147,6 +164,10 @@ namespace TilesSkirmish
             if (!PhotonNetwork.InRoom) return;
 
             UpdateHover();
+
+            // Before the Resolving branch returns, so a preview raised during planning is cleared
+            // rather than left painted over the playback that follows it.
+            UpdatePreview();
 
             // Both phases are derived from one shared deadline rather than accumulated locally,
             // so every client agrees on the clock and a backgrounded tab snaps straight to the
@@ -313,37 +334,40 @@ namespace TilesSkirmish
             SubmitOrder(PendingType, cell);
         }
 
-        /// <summary>1-5 or QWERT pick the action, arrows aim, Enter commits, Escape backs out.</summary>
+        /// <summary>
+        /// The three orders every class always has are the number row - 1 Move, 2 Attack, 3 Hold -
+        /// and skills are the letter row beside them, Q then W. Splitting them that way means the
+        /// keys that never change never move, whichever class you picked.
+        /// </summary>
+        static readonly KeyCode[] SkillKeys = { KeyCode.Q, KeyCode.W, KeyCode.E, KeyCode.R };
+
+        /// <summary>1-3 order, Q/W skills, arrows aim, Enter commits, Escape backs out.</summary>
         void HandleKeyboard()
         {
             UnitState me = LocalUnit();
             if (me == null || !me.Alive) return;
 
-            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Q))
+            if (Input.GetKeyDown(KeyCode.Alpha1))
             {
                 SelectOrderType(OrderType.Move);
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.W))
+            if (Input.GetKeyDown(KeyCode.Alpha2))
             {
                 SelectOrderType(OrderType.Attack);
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.E))
-            {
-                SelectOrderType(OrderType.Skill);
-                return;
-            }
-            if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.R))
-            {
-                SelectOrderType(OrderType.SkillTwo);
-                return;
-            }
-            // Hold keeps a fixed key rather than sliding to wherever the class's skills stop, so
-            // the one order that is always available is always in the same place.
-            if (Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.T))
+            if (Input.GetKeyDown(KeyCode.Alpha3))
             {
                 SelectOrderType(OrderType.Wait);
+                return;
+            }
+
+            for (int slot = 0; slot < ClassLibrary.MaxSkills && slot < SkillKeys.Length; slot++)
+            {
+                if (!Input.GetKeyDown(SkillKeys[slot])) continue;
+
+                SelectOrderType(ClassLibrary.OrderForSlot(slot));
                 return;
             }
             if (Input.GetKeyDown(KeyCode.Escape))
@@ -372,6 +396,7 @@ namespace TilesSkirmish
 
             HighlightCells.Clear();
             CursorCell = -1;
+            CursorShown = false;
             AudioBank.PlayUiCancel();
             hud.Refresh();
             RenderNow();
@@ -379,6 +404,19 @@ namespace TilesSkirmish
 
         void MoveCursor(int dx, int dy)
         {
+            // The first arrow press is what makes the cursor real on screen. Before that it is a
+            // pre-aim that Enter can commit but nothing paints.
+            if (!CursorShown)
+            {
+                CursorShown = true;
+                if (CursorCell >= 0)
+                {
+                    AudioBank.PlayUiMove();
+                    RenderNow();
+                    return;
+                }
+            }
+
             if (CursorCell < 0)
             {
                 CursorCell = HighlightCells[0];
@@ -497,6 +535,7 @@ namespace TilesSkirmish
             PendingType = type;
             HighlightCells.Clear();
             CursorCell = -1;
+            CursorShown = false;
 
             if (type == OrderType.Wait)
             {
@@ -510,48 +549,11 @@ namespace TilesSkirmish
                 return;
             }
 
-            if (type == OrderType.Move)
-            {
-                Map.ReachableCells(me.Cell, def.MoveRange, HighlightCells);
-            }
-            else if (type == OrderType.Attack)
-            {
-                Map.CellsInSight(me.Cell, def.AttackRange, HighlightCells);
-            }
-            else if (skill.Kind == SkillKind.Teleport)
-            {
-                Map.CellsInSight(me.Cell, skill.Range, scratch);
-                for (int i = 0; i < scratch.Count; i++)
-                    if (Map.IsPassable(scratch[i])) HighlightCells.Add(scratch[i]);
-            }
-            else if (skill.Kind == SkillKind.Dash)
-            {
-                // A dash walks, so it offers exactly the tiles an ordinary move would - just more
-                // of them. Anything else and the highlight would promise a step the resolve refuses.
-                Map.ReachableCells(me.Cell, skill.Range, HighlightCells);
-            }
-            else if (skill.Kind == SkillKind.Scout)
-            {
-                Map.CellsInRange(me.Cell, skill.Range, HighlightCells);
-            }
-            else if (skill.Kind == SkillKind.Vanish)
-            {
-                // Your own tile included: vanishing where you stand is a real choice when every
-                // way out is watched.
-                Map.ReachableCells(me.Cell, skill.Range, HighlightCells);
-                HighlightCells.Add(me.Cell);
-            }
-            else if (skill.Kind == SkillKind.Bolt)
-            {
-                // Anywhere. The board is the range.
-                for (int cell = 0; cell < Map.CellCount; cell++) HighlightCells.Add(cell);
-            }
-            else
-            {
-                Map.CellsInSight(me.Cell, skill.Range, HighlightCells);
-            }
+            CellsForOrder(me, type, HighlightCells);
 
+            // Pre-aimed but not yet painted - see CursorShown.
             CursorCell = PickInitialCursor(me);
+            CursorShown = false;
             AudioBank.PlayUiMove();
 
             hud.Refresh();
@@ -583,6 +585,27 @@ namespace TilesSkirmish
             return unit != null && unit.Hidden && !IsFriendly(unit.ActorNumber, viewerActor);
         }
 
+        /// <summary>
+        /// The skill slot the pointer is resting on in the unit panel, or -1. Set by the HUD and
+        /// read by the board, which previews that skill's reach - a range described in words is far
+        /// harder to judge than the same range drawn on the tiles you would be aiming at.
+        /// </summary>
+        public int HoveredSkillSlot { get; set; }
+
+        /// <summary>Tiles the hovered skill could reach, or empty when nothing is hovered.</summary>
+        public readonly List<int> PreviewCells = new List<int>();
+
+        void UpdatePreview()
+        {
+            PreviewCells.Clear();
+
+            UnitState me = LocalUnit();
+            if (HoveredSkillSlot < 0 || me == null || !me.Alive) return;
+            if (ClassLibrary.Get(me.Class).SkillAt(HoveredSkillSlot) == null) return;
+
+            CellsForOrder(me, ClassLibrary.OrderForSlot(HoveredSkillSlot), PreviewCells);
+        }
+
         /// <summary>The skill behind the order currently being aimed, or null if it is not a skill.</summary>
         public SkillDef PendingSkill
         {
@@ -591,6 +614,73 @@ namespace TilesSkirmish
                 UnitState me = LocalUnit();
                 if (me == null) return null;
                 return ClassLibrary.Get(me.Class).SkillAt(ClassLibrary.SkillSlot(PendingType));
+            }
+        }
+
+        /// <summary>
+        /// Every tile an order could be aimed at. Pulled out of SelectOrderType so the same answer
+        /// serves both jobs it has: painting the range you are about to aim in, and previewing the
+        /// range of a skill you are only hovering over in the unit panel. Two versions of "where
+        /// does this reach" would eventually disagree, and the preview would start lying.
+        /// </summary>
+        public void CellsForOrder(UnitState me, OrderType type, List<int> into)
+        {
+            into.Clear();
+            if (me == null || Map == null) return;
+
+            ClassDef def = ClassLibrary.Get(me.Class);
+
+            if (type == OrderType.Move)
+            {
+                Map.ReachableCells(me.Cell, def.MoveRange, into);
+                return;
+            }
+            if (type == OrderType.Attack)
+            {
+                Map.CellsInSight(me.Cell, def.AttackRange, into);
+                return;
+            }
+
+            SkillDef skill = def.SkillAt(ClassLibrary.SkillSlot(type));
+            if (skill == null) return;
+
+            switch (skill.Kind)
+            {
+                case SkillKind.SelfGuard:
+                    into.Add(me.Cell);
+                    break;
+
+                case SkillKind.Teleport:
+                    Map.CellsInSight(me.Cell, skill.Range, scratch);
+                    for (int i = 0; i < scratch.Count; i++)
+                        if (Map.IsPassable(scratch[i])) into.Add(scratch[i]);
+                    break;
+
+                case SkillKind.Dash:
+                    // A dash walks, so it offers exactly the tiles an ordinary move would - just
+                    // more of them. Anything else and the highlight promises a step resolve refuses.
+                    Map.ReachableCells(me.Cell, skill.Range, into);
+                    break;
+
+                case SkillKind.Scout:
+                    Map.CellsInRange(me.Cell, skill.Range, into);
+                    break;
+
+                case SkillKind.Vanish:
+                    // Your own tile included: vanishing where you stand is a real choice when every
+                    // way out is watched.
+                    Map.ReachableCells(me.Cell, skill.Range, into);
+                    into.Add(me.Cell);
+                    break;
+
+                case SkillKind.Bolt:
+                    // Anywhere. The board is the range.
+                    for (int cell = 0; cell < Map.CellCount; cell++) into.Add(cell);
+                    break;
+
+                default:
+                    Map.CellsInSight(me.Cell, skill.Range, into);
+                    break;
             }
         }
 
@@ -608,6 +698,7 @@ namespace TilesSkirmish
             OrderLocked = true;
             HighlightCells.Clear();
             CursorCell = -1;
+            CursorShown = false;
             AudioBank.PlayUiConfirm();
 
             var payload = new object[] { (byte)type, targetCell };
@@ -835,6 +926,7 @@ namespace TilesSkirmish
             swingPlayed = false;
             impactPlayed = false;
             CursorCell = -1;
+            CursorShown = false;
             PrevCells = null;
             TurnActions = null;
             TurnTargets = null;
@@ -1520,6 +1612,7 @@ namespace TilesSkirmish
             submittedOrders.Clear();
             HighlightCells.Clear();
             CursorCell = -1;
+            CursorShown = false;
             OrderLocked = false;
             PendingType = OrderType.Wait;
 

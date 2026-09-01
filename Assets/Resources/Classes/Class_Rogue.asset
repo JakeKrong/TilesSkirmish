@@ -25,7 +25,7 @@ MonoBehaviour:
   - Name: Shadowstep
     Kind: 5
     Text: Slip out of sight and take a single step - or stay where you are. You stay
-      unseen for this turn and the next, until you strike or are struck.
+      unseen for this turn and the two after, until you strike or are struck.
     Range: 1
     Radius: 0
     Damage: 0

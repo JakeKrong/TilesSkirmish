@@ -51,6 +51,13 @@ namespace TilesSkirmish
         /// <summary>Three values sitting beside the health / damage / sight icons, in that order.</summary>
         public TMP_Text[] statValues;
 
+        [Tooltip("Areas that raise the stat explanation, one per stat, in the same order.")]
+        public RectTransform[] statHitboxes;
+
+        [Tooltip("The explanation popup itself, switched off until a stat is hovered.")]
+        public GameObject statTip;
+        public TMP_Text statTipText;
+
         /// <summary>Name of the class, at the head of the character sheet.</summary>
         public TMP_Text sheetTitleText;
 
@@ -154,6 +161,8 @@ namespace TilesSkirmish
 
         void Update()
         {
+            UpdateStatTip();
+
             // While the name field has focus the letter keys belong to it. Without this, typing
             // "Dave" would step the class picker on the D and A, and Escape would quit the game
             // mid-word.
@@ -194,6 +203,49 @@ namespace TilesSkirmish
             for (int i = 0; i < classButtons.Length && i < 4; i++)
                 if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
         }
+
+        /// <summary>
+        /// A one-line explanation of whichever stat the pointer is resting on.
+        ///
+        /// Health and Sight almost explain themselves; Strength does not, and a bare number beside
+        /// a word the player has never seen in a game before is worth nothing. Rather than write
+        /// three labels long enough to explain themselves and wreck the row, the row stays terse
+        /// and the explanation appears when asked for.
+        /// </summary>
+        void UpdateStatTip()
+        {
+            if (statTip == null || statTipText == null) return;
+
+            int over = -1;
+            for (int i = 0; i < statHitboxes.Length && i < StatTips.Length; i++)
+            {
+                if (statHitboxes[i] == null) continue;
+                if (!RectTransformUtility.RectangleContainsScreenPoint(
+                        statHitboxes[i], Input.mousePosition, null)) continue;
+
+                over = i;
+                break;
+            }
+
+            statTip.SetActive(over >= 0);
+            if (over < 0) return;
+
+            statTipText.text = Ink.Bold(StatNames[over]) + Ink.Tint(Ink.Mute, "\n" + StatTips[over]);
+
+            // Follows the stat it is describing rather than the pointer: a box that moves with the
+            // mouse is harder to read than one that stays put while you look at it.
+            var tip = (RectTransform)statTip.transform;
+            tip.position = statHitboxes[over].position;
+        }
+
+        static readonly string[] StatNames = { "Health", "Strength", "Sight" };
+
+        static readonly string[] StatTips =
+        {
+            "Damage you can take before you fall. Holding your ground recovers 2 a turn.",
+            "Who wins a tile two fighters step into. Higher takes it; equal and neither moves.",
+            "How far you see. Woods and crags block line of sight, so reach without vision is wasted.",
+        };
 
         void Select(int index)
         {

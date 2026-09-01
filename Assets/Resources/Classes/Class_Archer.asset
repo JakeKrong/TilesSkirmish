@@ -38,10 +38,11 @@ MonoBehaviour:
     Radius: 2
     Damage: 0
     Cooldown: 3
-    Icon: {fileID: 21300000, guid: 301e3e2d631174c4c8872da77766f61b, type: 3}
+    Icon: {fileID: 21300000, guid: 37ef43a9ba6ff1b499e0e55625f15b0b, type: 3}
   Passive: 0
   ExtraAbilities: []
   Icon: {fileID: 21300000, guid: 2f9250124a19b74479dc27a7fb61dd0a, type: 3}
+  PassiveIcon: {fileID: 0}
   IdlePose: {fileID: 21300000, guid: 2f9250124a19b74479dc27a7fb61dd0a, type: 3}
   AttackPose: {fileID: 21300000, guid: 5bf2a5f6835802747899016c2011fc2d, type: 3}
   GuardPose: {fileID: 21300000, guid: 8844d0387582afd40bc31c455d683a35, type: 3}

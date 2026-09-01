@@ -173,7 +173,13 @@ public static class UiBuilder
 
             RectTransform value = Place(sheetT, "StatValue" + i, x + 34f, -180f, 130f, 32f, topLeft, topLeft);
             Label(value, body, 25, "", TextAlignmentOptions.TopLeft, Color.white);
+
+            // One rectangle covering the icon, the name and the number, so pointing anywhere near
+            // a stat explains it. Nothing is drawn - it exists only to be hit-tested.
+            Place(sheetT, "StatHover" + i, x - 4f, -152f, 176f, 62f, topLeft, topLeft);
         }
+
+        StatTip(sheetT, canvas, body);
 
         Rule(sheetT, canvas, "AbilityRule", -222f);
 
@@ -200,6 +206,81 @@ public static class UiBuilder
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Debug.Log("Rebuilt the lobby layout.");
+    }
+
+    /// <summary>
+    /// The stat explanation popup. Built once, parked at the sheet's top-left and moved onto
+    /// whichever stat is being hovered at runtime; it starts switched off.
+    /// </summary>
+    static void StatTip(Transform sheet, Transform canvas, TMP_FontAsset body)
+    {
+        RectTransform tip = Place(sheet, "StatTip", 26f, -196f, 300f, 96f,
+            new Vector2(0f, 1f), new Vector2(0f, 1f));
+
+        // Pivoted at its own bottom-left so it sits above and to the right of the stat it is
+        // moved onto, rather than covering it.
+        tip.pivot = new Vector2(0f, 0f);
+        Panel(tip, canvas);
+
+        RectTransform text = Place(tip, "TipText", 14f, -12f, 272f, 72f,
+            new Vector2(0f, 1f), new Vector2(0f, 1f));
+        Label(text, body, 15, "", TextAlignmentOptions.TopLeft, new Color(0.86f, 0.85f, 0.82f));
+
+        tip.gameObject.SetActive(false);
+    }
+
+    // ================================================================ unit panel
+
+    /// <summary>
+    /// The in-battle unit panel: identity, three stats, then a row of skill art.
+    ///
+    /// Two rows leave in this pass. Attack range belongs to the attack and is on the attack's own
+    /// row in the lobby; move range is one tile for every class, so the line said the same thing to
+    /// everyone. The single skill picture and its stack of "ready in 2" lines become one tile per
+    /// skill, with the turns left painted over the art instead of spelled out beside it.
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Unit Panel")]
+    public static void RebuildUnitPanel()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        if (canvas == null) { Debug.LogError("No Canvas in " + GameScene); return; }
+
+        Transform panel = canvas.Find("BattlePanel/SelfPanel");
+        if (panel == null) { Debug.LogError("No BattlePanel/SelfPanel in " + GameScene); return; }
+
+        TMP_FontAsset body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+        var topLeft = new Vector2(0f, 1f);
+
+        Remove(panel, "RangeIcon");
+        Remove(panel, "RangeValue");
+        Remove(panel, "SkillArt");
+        Remove(panel, "Skill");
+
+        // Sight closes the gap the range row left behind.
+        Place(panel, "SightIcon", 18f, -165f, 22f, 22f, topLeft, topLeft);
+        Place(panel, "SightValue", 48f, -166f, 234f, 24f, topLeft, topLeft);
+
+        Rule(panel, canvas, "SkillRule", -195f);
+
+        for (int slot = 0; slot < TilesSkirmish.ClassLibrary.MaxSkills; slot++)
+        {
+            RectTransform tile = Place(panel, "SkillTile" + slot,
+                16f + slot * 56f, -207f, 48f, 48f, topLeft, topLeft);
+
+            var art = Ensure<Image>(tile.gameObject);
+            art.preserveAspect = true;
+            art.raycastTarget = false;
+
+            // The count sits over the bottom-right of the art, where it covers least of it.
+            RectTransform count = Place(tile, "Cooldown", 0f, 0f, 48f, 20f,
+                new Vector2(0f, 0f), new Vector2(1f, 0f));
+            Label(count, body, 19, "", TextAlignmentOptions.BottomRight, Color.white);
+        }
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Rebuilt the unit panel.");
     }
 
     // ================================================================ order bar
@@ -238,8 +319,12 @@ public static class UiBuilder
                     UnityEditor.Events.UnityEventTools.RemovePersistentListener(button.onClick, i);
         }
 
+        // Hold sits third, beside Move and Attack, because those three are the orders every class
+        // always has and they hold the number row: 1, 2, 3. The skills follow on Q and W. Reading
+        // the bar left to right now matches reading the keyboard left to right.
+        //
         // 160-wide buttons on a 172 pitch: the same 12px gap the four-button bar had, recentred.
-        string[] order = { "MoveButton", "AttackButton", "SkillButton", "SkillTwoButton", "WaitButton" };
+        string[] order = { "MoveButton", "AttackButton", "WaitButton", "SkillButton", "SkillTwoButton" };
         const float pitch = 172f;
         float first = -pitch * (order.Length - 1) * 0.5f;
 
@@ -255,7 +340,7 @@ public static class UiBuilder
 
         SeedButtonCaption(bar, "MoveButton", "Move  [1]");
         SeedButtonCaption(bar, "AttackButton", "Attack  [2]");
-        SeedButtonCaption(bar, "WaitButton", "Hold  [5]");
+        SeedButtonCaption(bar, "WaitButton", "Hold  [3]");
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
@@ -286,6 +371,16 @@ public static class UiBuilder
         for (int i = 0; i < 3; i++)
             stats.GetArrayElementAtIndex(i).objectReferenceValue =
                 Label(canvas, "SheetPanel/StatValue" + i);
+
+        SerializedProperty boxes = so.FindProperty("statHitboxes");
+        boxes.arraySize = 3;
+        for (int i = 0; i < 3; i++)
+            boxes.GetArrayElementAtIndex(i).objectReferenceValue =
+                canvas.Find("SheetPanel/StatHover" + i);
+
+        Transform tip = canvas.Find("SheetPanel/StatTip");
+        so.FindProperty("statTip").objectReferenceValue = tip != null ? tip.gameObject : null;
+        so.FindProperty("statTipText").objectReferenceValue = Label(canvas, "SheetPanel/StatTip/TipText");
 
         SerializedProperty rows = so.FindProperty("abilityRows");
         rows.arraySize = AbilityRows;
@@ -570,9 +665,21 @@ public static class UiBuilder
         SetText(so, canvas, "selfNameText", "BattlePanel/SelfPanel/Name");
         SetText(so, canvas, "selfHpText", "BattlePanel/SelfPanel/HpValue");
         SetText(so, canvas, "selfDamageText", "BattlePanel/SelfPanel/DamageValue");
-        SetText(so, canvas, "selfRangeText", "BattlePanel/SelfPanel/RangeValue");
         SetText(so, canvas, "selfSightText", "BattlePanel/SelfPanel/SightValue");
-        SetText(so, canvas, "selfSkillText", "BattlePanel/SelfPanel/Skill");
+
+        SerializedProperty tiles = so.FindProperty("skillTiles");
+        tiles.arraySize = TilesSkirmish.ClassLibrary.MaxSkills;
+        for (int slot = 0; slot < TilesSkirmish.ClassLibrary.MaxSkills; slot++)
+        {
+            Transform tile = canvas.Find("BattlePanel/SelfPanel/SkillTile" + slot);
+            if (tile == null) { Debug.LogError("No SkillTile" + slot + " - run Rebuild Unit Panel."); continue; }
+
+            SerializedProperty element = tiles.GetArrayElementAtIndex(slot);
+            element.FindPropertyRelative("root").objectReferenceValue = tile.gameObject;
+            element.FindPropertyRelative("icon").objectReferenceValue = tile.GetComponent<Image>();
+            element.FindPropertyRelative("cooldown").objectReferenceValue =
+                tile.Find("Cooldown").GetComponent<TMP_Text>();
+        }
 
         SetText(so, canvas, "inspectTitleText", "BattlePanel/InspectPanel/Coords");
         SetText(so, canvas, "inspectTerrainText", "BattlePanel/InspectPanel/Terrain");

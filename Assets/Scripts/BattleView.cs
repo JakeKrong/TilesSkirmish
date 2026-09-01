@@ -59,6 +59,9 @@ namespace TilesSkirmish
         public Color skillHighlight = new Color(0.78f, 0.52f, 0.95f, 0.50f);
         public Color confirmedHighlight = new Color(1f, 0.88f, 0.40f, 0.85f);
         public Color cursorColor = new Color(1f, 1f, 1f, 0.95f);
+
+        [Tooltip("Reach of a skill being hovered over in the unit panel. Dimmer than a live aim.")]
+        public Color previewHighlight = new Color(0.78f, 0.52f, 0.95f, 0.22f);
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
         [Header("Playback")]
@@ -242,6 +245,12 @@ namespace TilesSkirmish
             for (int i = 0; i < match.HighlightCells.Count; i++)
                 Paint(overlayRoot, highlightSprite, ref used, match.HighlightCells[i], tint, 2, 1f);
 
+            // The reach of a skill being hovered in the unit panel. Dimmer than a live aim, because
+            // this is showing you what an ability could do, not what you are about to do.
+            for (int i = 0; i < match.PreviewCells.Count; i++)
+                Paint(overlayRoot, highlightSprite, ref used, match.PreviewCells[i],
+                    previewHighlight, 2, 1f);
+
             RenderCleavePreview(match, ref used);
 
             // A faint outline under the mouse, so hovering to inspect gives feedback even when
@@ -249,8 +258,9 @@ namespace TilesSkirmish
             if (match.HoverCell >= 0 && match.HoverCell != match.CursorCell)
                 Paint(overlayRoot, highlightSprite, ref used, match.HoverCell, hoverColor, 1, 1f);
 
-            // The keyboard aiming cursor, pulsing so it reads apart from the range highlight.
-            if (match.CursorCell >= 0 && match.Phase == MatchPhase.Planning)
+            // The keyboard aiming cursor, pulsing so it reads apart from the range highlight. Only
+            // once the keyboard has actually been used to aim - see MatchController.CursorShown.
+            if (match.CursorShown && match.CursorCell >= 0 && match.Phase == MatchPhase.Planning)
             {
                 float pulse = 1.02f + 0.07f * Mathf.Sin(Time.time * 6f);
                 Paint(overlayRoot, highlightSprite, ref used, match.CursorCell, cursorColor, 4, pulse);

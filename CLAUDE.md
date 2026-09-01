@@ -78,6 +78,11 @@ built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`. O
 `ExtraAbilities` is authored prose, and nothing reads it during a turn. Don't add a parallel
 description table.
 
+**Damage goes through `Strike`, and `Strike` asks `MatchController.IsFriendly` first.** That one
+call is also what kills scouting birds, so anything new that deals damage inherits both the
+friendly-fire rule and bird deaths for free. Don't hand-roll a damage path beside it, and don't
+write `== attacker` — sides are a named rule so teams would be one edit.
+
 **A class's skills live in `ClassDef.Skills`, capped at `ClassLibrary.MaxSkills`.** Read a slot
 through `SkillAt`, never by indexing — it returns null for an empty or half-authored slot instead of
 throwing mid-resolution. Each `SkillKind` is handled in exactly one resolve step, named in the

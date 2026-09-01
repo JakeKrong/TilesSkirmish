@@ -42,20 +42,30 @@ scouts. Damage is pooled and applied at the end, so a unit that dies this turn s
 blow. Birds are placed last so a scout cast into a tile someone happens to shell that same turn is
 not thrown away before it has seen anything.
 
-Movement is genuinely simultaneous — two players who want the same tile **both stay put**, and you
-cannot walk into a tile whose occupant is holding position.
+Movement is genuinely simultaneous. Two fighters stepping into the same tile settle it by
+**Strength**: the stronger one takes it and the other stays put. Equal strength and **neither**
+moves. You also cannot walk into a tile whose occupant is holding position — strength does not
+push anyone off ground they already hold.
+
+The tie is a deadlock rather than a coin toss on purpose. Orders are given blind and resolve at
+once, so the only thing worth planning around is what the rules guarantee: *I am stronger, so that
+tile is mine* is a plan, and *I probably get it* is not. Ties are usually two of the same class
+anyway, where a standoff reads as fair. `ResolveMovement` is the one place to change if you would
+rather roll for it.
+
+Nothing else reads Strength. It is not damage and not a carry limit.
 
 ## Classes
 
 Everyone steps one tile a turn. Distance is something a class buys with an ability, not something
 it starts with.
 
-| Class | HP | Range | Dmg | Sight | Abilities |
-| --- | --- | --- | --- | --- | --- |
-| Knight | 34 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 3×3 eye anywhere within 6 (cd 3) |
-| Mage | 20 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
-| Rogue | 24 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
+| Class | HP | Str | Range | Dmg | Sight | Abilities |
+| --- | --- | --- | --- | --- | --- | --- |
+| Knight | 34 | 4 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
+| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 3×3 eye anywhere within 6 (cd 3) |
+| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
+| Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -84,6 +94,11 @@ reach and a cleave would be striking three tiles from across the field, which is
 does. `BattleMap` carries a compass-ordered ring for this: the neighbour order the BFS already had
 is arbitrary, and cannot answer what is *beside* a direction.
 
+A cleaving attack plays a **blade arc** instead of the ordinary slash: `fx_cleave` drawn a tile out
+from the Knight and rotated from 45° behind the target to 45° past it, so the ground the sweep
+wipes is exactly the arc the rules damage. The shape of the area is invisible in the numbers, and a
+player who only ever sees the tile they clicked would never learn it.
+
 ### Scouting birds
 
 The Archer sends a bird to any tile within 6 — **seen or not**, because being able to look behind
@@ -91,13 +106,29 @@ the crag is the whole ability. It watches the 3×3 around it and **ignores line 
 bound by the same rule as a pair of eyes on the ground would be worth nothing.
 
 One bird per player. Casting again replaces the one already up. A bird has no health worth the
-name — anything that touches its tile takes it down, and the mist takes one left in dead ground, so
-a scout cannot be parked forever over the part of the map its owner can never reach. Birds are
-killed off the same hit list every attack already lands in, which is what stops a new way of
-dealing damage from quietly forgetting they exist.
+name — anything **hostile** that touches its tile takes it down, and the mist takes one left in
+dead ground, so a scout cannot be parked forever over the part of the map its owner can never
+reach. Its owner's own blows pass straight through it: bird deaths go through the same
+`IsFriendly` check as damage to a fighter (see [Sides](#sides)).
+
+Every blow lands through one `Strike`, and `Strike` is what kills birds, so a new way of dealing
+damage cannot quietly forget they exist.
 
 A bird obeys the fog like everything else, so an enemy can only shoot the one they can see. Your
 own is always visible, because it lights its own tile.
+
+It is drawn flying rather than perched: three frames of a wingbeat cycled 0-1-2-1, a third of a
+tile above the ground, with its owner's ring on the tile below. The ring is the bird's shadow and
+its ownership mark at once — without something on the ground, a sprite that far up its own tile
+reads as belonging to the tile above it.
+
+### Sides
+
+`MatchController.IsFriendly` is the single answer to "are these two on the same side". Today every
+player is their own side, so it is an equality test on actor number — but it is a named rule rather
+than an `==` scattered through the resolve steps, because everything a player owns has to agree
+about it. Adding teams, summons or allied NPCs is one edit there rather than an audit of every
+place something takes damage.
 
 Every client reads these from its own build, so two players only agree on the numbers if they are
 running the same build. Treat a balance change as a version bump.
@@ -243,10 +274,17 @@ ellipse at its feet, derived from the actor number, with the local player's in g
 Note that only the Knight has a self-guard skill, so the archer / mage / rogue guard poses are
 generated but currently unused - they are there for whenever those classes get a defensive ability.
 
-A thirteenth sprite, `unit_bird`, is the Archer's scout. It is drawn pale and low-contrast on
-purpose: the board multiplies a tint over it - gold for your own, cool white for someone else's -
-and any colour baked into the art would fight that. The beak and eye are the exceptions, warm and
-dark enough to survive either tint.
+Three more, `unit_bird_0..2`, are the Archer's scout - one wingbeat, cycled 0-1-2-1 so no frame of
+the loop shows it holding still. The wings carry the whole read at the size it is drawn, so they
+are painted large and the body small; a bird in true proportion just looks like a dart.
+
+It keeps its own russet colours instead of being tinted per player. Ownership is marked the way a
+unit's is, with a coloured ring on the ground - a coloured bird multiplied by a player colour goes
+to mud, and the ring doubles as the shadow that pins it to its tile.
+
+The near wing is drawn twice, once oversized in the contour colour. The outline pass only traces
+the silhouette, so on the downstroke - where that wing lies across the body and the tail - it is
+the only thing stopping the wing from dissolving into the bird.
 
 ## Controls
 
@@ -275,6 +313,8 @@ Effect sprites are single frames placed and scaled against the playback clock, n
 | --- | --- |
 | Arrow / mote | crosses from shooter to target over t 0.10 - 0.46 |
 | Slash | sweeps through 64 degrees at the target over t 0.32 - 0.72 |
+| Cleave arc | a tapered blade swept 90 degrees across the three struck tiles, t 0.18 - 0.78 |
+| Bird launch | arcs to the scouted tile over t 0.08 - 0.62, unrotated - a banking bird flying west would be upside down |
 | Blast ring | expands and fades from t 0.38 |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |
@@ -331,8 +371,8 @@ It rebuilds only when the inspected tile changes, so hovering costs nothing per 
 
 ## Icons
 
-Ten placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
-them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone. They appear on the
+Eleven placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
+them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength. They appear on the
 order buttons, the stat rows in your unit panel, the top bar, and the class strip in the lobby.
 Terrain and class icons are not separate assets - the inspector reuses the tile and character
 sprites directly. Replace the `icon_*.png` files to restyle without touching code.
@@ -484,8 +524,8 @@ left pivots at centre and a 480px row anchored 58px inside the panel hung 182px 
 
 ### The character sheet
 
-The lobby's right-hand column shows the class name, blurb, three stats (health, damage, sight) and
-up to four ability rows, in this order:
+The lobby's right-hand column shows the class name, blurb, three stats (health, strength, sight)
+and up to four ability rows, in this order:
 
 1. the basic attack, from `AttackDamage` and `AttackRange`
 2. one row per filled skill slot, from that `SkillDef`
@@ -503,9 +543,11 @@ while a turn resolves. It exists so a class idea can be written down and looked 
 implements it. Rows a class does not fill are switched off, so two abilities read as two rather
 than as two and a pair of blanks.
 
-Note the attack row does **not** report move range. Every class steps one tile, so the line said
-the same thing four times, and move range is not part of an attack in any case. It is still on the
-unit panel in battle, where it is your own live stat.
+Two things are deliberately absent from the panel. The attack row does **not** report move range:
+every class steps one tile, so the line said the same thing four times, and move range is not part
+of an attack in any case. And **damage is not a stat row** — it belongs to the basic attack, which
+reports it in its own row; listing it beside health and sight made the attack read as an attribute.
+Both are still on the unit panel in battle, where they are your own live numbers.
 
 ### Layout budget
 

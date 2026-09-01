@@ -20,6 +20,7 @@ MonoBehaviour:
   AttackRange: 1
   AttackDamage: 13
   Vision: 5
+  Strength: 3
   Skills:
   - Name: Shadowstep
     Kind: 2

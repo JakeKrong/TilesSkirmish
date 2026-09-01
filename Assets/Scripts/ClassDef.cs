@@ -26,6 +26,10 @@ namespace TilesSkirmish
         public int AttackDamage;
         public int Vision;
 
+        [Tooltip("Who wins a tile two fighters both step into. Higher takes it; equal and neither " +
+                 "does. Nothing else reads it - it is not a damage or carry stat.")]
+        public int Strength;
+
         [Header("Skills")]
         [Tooltip("Up to ClassLibrary.MaxSkills active skills, in order. The order bar shows a " +
                  "button per filled slot, so slot 0 is the class's signature skill.")]

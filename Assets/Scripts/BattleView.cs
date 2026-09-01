@@ -19,14 +19,17 @@ namespace TilesSkirmish
         public Sprite puffSprite;
         public Sprite wardSprite;
 
-        [Tooltip("Scouting bird, drawn on the board wherever one is perched.")]
-        public Sprite birdSprite;
+        [Tooltip("Wide blade arc for a cleaving attack. Swept through the tiles the blow lands on.")]
+        public Sprite cleaveSprite;
 
-        [Tooltip("Your own bird. Gold for the same reason your unit's ring is gold.")]
-        public Color ownBirdTint = new Color(1f, 0.85f, 0.42f, 1f);
+        [Tooltip("Scouting bird, one frame per wingbeat position. Cycled 0-1-2-1.")]
+        public Sprite[] birdSprites;
 
-        [Tooltip("Someone else's bird - something to shoot down, not something of yours.")]
-        public Color enemyBirdTint = new Color(0.86f, 0.88f, 0.94f, 1f);
+        [Tooltip("Wingbeats per second.")]
+        public float birdFlapRate = 4.5f;
+
+        [Tooltip("How far above its tile the bird is drawn, as a fraction of a tile.")]
+        [Range(0f, 0.8f)] public float birdAltitude = 0.34f;
 
         [Header("Fog and zone")]
         public Color fogUnseen = new Color(0.05f, 0.06f, 0.09f);
@@ -315,22 +318,39 @@ namespace TilesSkirmish
         /// </summary>
         void RenderBirds(MatchController match, FogOfWar fog, ref int used)
         {
-            if (birdSprite == null || match.Birds.Count == 0) return;
+            if (birdSprites == null || birdSprites.Length == 0 || match.Birds.Count == 0) return;
 
             int localActor = match.LocalActorNumber;
 
-            // A slow bob, so a perched bird reads as alive rather than as another tile marker.
-            float bob = Mathf.Sin(Time.time * 2.6f) * 0.06f * tileSize;
+            // 0-1-2-1: one wingbeat, no jump back from the bottom of the stroke to the top.
+            int[] cycle = { 0, 1, 2, 1 };
+            float phase = Time.time * birdFlapRate;
+            Sprite frame = birdSprites[Mathf.Min(cycle[Mathf.Abs((int)phase) % cycle.Length],
+                                                 birdSprites.Length - 1)];
+
+            // Riding the same phase as the wings, so the bird rises on the downstroke.
+            float ride = Mathf.Sin(phase * Mathf.PI * 0.5f) * 0.05f;
 
             for (int i = 0; i < match.Birds.Count; i++)
             {
                 BirdState bird = match.Birds[i];
                 if (!fog.IsVisible(bird.Cell)) continue;
 
-                bool mine = bird.OwnerActor == localActor;
-                PaintAt(overlayRoot, birdSprite, ref used,
-                    CellToWorld(bird.Cell) + new Vector3(0f, bob, 0f),
-                    mine ? ownBirdTint : enemyBirdTint, 9, tileSize * 0.62f, 0f);
+                Vector3 ground = CellToWorld(bird.Cell);
+
+                // The marker is the bird's shadow and its owner's colour at once. Without something
+                // on the ground a bird drawn this far up its tile looks like it belongs to the tile
+                // above - the ring is what pins it down.
+                Color ring = bird.OwnerActor == localActor
+                    ? new Color(1f, 0.85f, 0.30f, 0.75f)
+                    : PlayerColor(bird.OwnerActor) * new Color(1f, 1f, 1f, 0.75f);
+
+                PaintAt(overlayRoot, markerSprite, ref used, ground + new Vector3(0f, -tileSize * 0.10f, 0f),
+                    ring, 8, new Vector2(tileSize * 0.40f, tileSize * 0.17f), 0f);
+
+                PaintAt(overlayRoot, frame, ref used,
+                    ground + new Vector3(0f, tileSize * (birdAltitude + ride), 0f),
+                    Color.white, 9, new Vector2(tileSize * 0.60f, tileSize * 0.60f), 0f);
             }
         }
 
@@ -363,8 +383,12 @@ namespace TilesSkirmish
 
                 if (action == OrderType.Attack)
                 {
-                    if (def.AttackRange <= 1) DrawSlash(ref used, origin, destination, t);
-                    else DrawProjectile(ref used, origin, destination, t, arrowSprite, Color.white);
+                    if (def.Passive == PassiveKind.Cleave)
+                        DrawCleave(ref used, origin, destination, t);
+                    else if (def.AttackRange <= 1)
+                        DrawSlash(ref used, origin, destination, t);
+                    else
+                        DrawProjectile(ref used, origin, destination, t, arrowSprite, Color.white);
                     continue;
                 }
 
@@ -392,7 +416,7 @@ namespace TilesSkirmish
                 else if (skill.Kind == SkillKind.Scout)
                 {
                     // The bird itself is drawn every frame it is alive; this is just the throw.
-                    DrawProjectile(ref used, origin, destination, t, birdSprite, Color.white);
+                    DrawBirdLaunch(ref used, origin, destination, t);
                 }
             }
         }
@@ -409,6 +433,35 @@ namespace TilesSkirmish
                 new Color(1f, 1f, 1f, 1f - k), 7, tileSize * (0.75f + k * 0.45f), angle - 32f + k * 64f);
         }
 
+        /// <summary>
+        /// A sword sweeping through the three tiles a cleave strikes.
+        ///
+        /// The blade arc is drawn one tile out from the attacker and rotated from 45 degrees behind
+        /// the target to 45 degrees past it, so the ground it wipes is exactly the arc the rules
+        /// damage. That is the point of the effect: the AoE is invisible in the numbers, and a
+        /// player who only ever sees the tile they clicked will not learn the shape of it.
+        /// </summary>
+        void DrawCleave(ref int used, Vector3 from, Vector3 to, float t)
+        {
+            if (cleaveSprite == null) { DrawSlash(ref used, from, to, t); return; }
+            if (t < 0.18f || t > 0.78f) return;
+
+            float k = Mathf.InverseLerp(0.18f, 0.78f, t);
+            Vector3 direction = to - from;
+            if (direction.sqrMagnitude < 0.0001f) return;
+
+            float facing = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+
+            // Eased so the blade is quickest through the middle of the swing.
+            float swing = Mathf.SmoothStep(-45f, 45f, k);
+
+            // In fast, out slow: the fade is the trail.
+            float alpha = k < 0.25f ? Mathf.InverseLerp(0f, 0.25f, k) : 1f - Mathf.InverseLerp(0.25f, 1f, k);
+
+            PaintAt(overlayRoot, cleaveSprite, ref used, from,
+                new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * 3f, facing + swing);
+        }
+
         void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite, Color color)
         {
             if (t < 0.10f || t > 0.46f) return;
@@ -419,6 +472,24 @@ namespace TilesSkirmish
 
             float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
             PaintAt(overlayRoot, sprite, ref used, Vector3.Lerp(from, to, k), color, 7, tileSize * 0.62f, angle);
+        }
+
+        /// <summary>
+        /// The bird crossing to the tile it will watch. Unlike an arrow it is not rotated to face
+        /// its flight - a bird sent west would fly upside down - and it arcs, because something
+        /// alive does not travel in a straight line.
+        /// </summary>
+        void DrawBirdLaunch(ref int used, Vector3 from, Vector3 to, float t)
+        {
+            if (t < 0.08f || t > 0.62f) return;
+            if (birdSprites == null || birdSprites.Length == 0) return;
+
+            float k = Mathf.InverseLerp(0.08f, 0.62f, t);
+            Vector3 at = Vector3.Lerp(from, to, k);
+            at.y += Mathf.Sin(k * Mathf.PI) * tileSize * 0.85f + tileSize * birdAltitude * k;
+
+            int frame = ((int)(t * birdFlapRate * 4f)) % birdSprites.Length;
+            PaintAt(overlayRoot, birdSprites[frame], ref used, at, Color.white, 9, tileSize * 0.60f, 0f);
         }
 
         void DrawBurst(ref int used, Vector3 at, int radius, float t, Color color)
@@ -468,6 +539,14 @@ namespace TilesSkirmish
         void PaintAt(Transform root, Sprite sprite, ref int used, Vector3 position, Color color,
             int sortingOrder, float size, float rotation)
         {
+            PaintAt(root, sprite, ref used, position, color, sortingOrder,
+                new Vector2(size, size), rotation);
+        }
+
+        /// <summary>Non-square overload - a bird's ground marker is an ellipse, not a circle.</summary>
+        void PaintAt(Transform root, Sprite sprite, ref int used, Vector3 position, Color color,
+            int sortingOrder, Vector2 size, float rotation)
+        {
             if (sprite == null) return;
 
             while (overlays.Count <= used)
@@ -483,7 +562,7 @@ namespace TilesSkirmish
             sr.color = color;
             sr.sortingOrder = sortingOrder;
             sr.transform.position = position;
-            sr.transform.localScale = Vector3.one * size;
+            sr.transform.localScale = new Vector3(size.x, size.y, 1f);
             sr.transform.localRotation = Quaternion.Euler(0f, 0f, rotation);
         }
 

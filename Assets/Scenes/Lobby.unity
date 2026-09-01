@@ -2649,7 +2649,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Damage
+  m_text: Strength
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 713dffbd653548947882159e906b954b, type: 2}
   m_sharedMaterial: {fileID: -4676259376020330485, guid: 713dffbd653548947882159e906b954b, type: 2}
@@ -6561,7 +6561,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: fcd7e9ef3c4338343a02c988c27b4063, type: 3}
+  m_Sprite: {fileID: 21300000, guid: c3ecabc5b31ea274ead7ed252ca604df, type: 3}
   m_Type: 0
   m_PreserveAspect: 1
   m_FillCenter: 1

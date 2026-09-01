@@ -20,6 +20,7 @@ MonoBehaviour:
   AttackRange: 4
   AttackDamage: 8
   Vision: 7
+  Strength: 2
   Skills:
   - Name: Volley
     Kind: 1
@@ -37,7 +38,7 @@ MonoBehaviour:
     Radius: 1
     Damage: 0
     Cooldown: 3
-    Icon: {fileID: 21300000, guid: 43928d0fe76b1874f9135907b4ad73de, type: 3}
+    Icon: {fileID: 21300000, guid: 301e3e2d631174c4c8872da77766f61b, type: 3}
   Passive: 0
   ExtraAbilities: []
   Icon: {fileID: 21300000, guid: 2f9250124a19b74479dc27a7fb61dd0a, type: 3}

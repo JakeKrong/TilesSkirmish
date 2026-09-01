@@ -595,7 +595,7 @@ public static class TilesSkirmishSetup
 
     // ================================================================ effect sprites
 
-    /// <summary>Order: slash, arrow, burst, puff, ward.</summary>
+    /// <summary>Order: slash, arrow, burst, puff, ward, cleave.</summary>
     static Sprite[] PaintEffects()
     {
         var slash = new Canvas2D(CharacterSize);
@@ -617,6 +617,33 @@ public static class TilesSkirmishSetup
         puff.Ellipse(0.02f, 0.30f, 0.26f, 0.23f, new Color(1f, 1f, 1f, 0.50f));
         puff.Ellipse(0.04f, -0.28f, 0.28f, 0.22f, new Color(1f, 1f, 1f, 0.45f));
 
+        // The Knight's cleave. A blade arc drawn at the radius of the neighbouring tiles, so when
+        // BattleView sweeps it through ninety degrees it wipes exactly the three tiles the attack
+        // strikes. Tapered from the leading edge back, which is what makes it read as a swing
+        // rather than as a ring segment: Arc's thickness is uniform, so the taper is four passes
+        // of decreasing span.
+        var cleave = new Canvas2D(CharacterSize);
+        {
+            // Beads along the arc rather than a stroke of even width: Arc draws one thickness the
+            // whole way round, and a crescent of constant width read as a lozenge rather than as
+            // anything moving. Thickness and opacity both climb towards the leading edge, which is
+            // what turns it into a swipe with a trail behind it.
+            //
+            // The leading edge sits at 0 degrees so BattleView can point it straight at the target
+            // and rotate plus or minus 45 to cover the three tiles the blow lands on.
+            const int beads = 30;
+            for (int i = 0; i < beads; i++)
+            {
+                float k = i / (beads - 1f);
+                float angle = Mathf.Deg2Rad * Mathf.Lerp(-78f, 0f, k);
+                float width = Mathf.Lerp(0.010f, 0.075f, k * k);
+                float alpha = Mathf.Lerp(0.045f, 0.85f, k * k);
+
+                cleave.Ellipse(Mathf.Cos(angle) * 0.66f, Mathf.Sin(angle) * 0.66f,
+                    width, width, new Color(1f, 1f, 1f, alpha));
+            }
+        }
+
         var ward = new Canvas2D(CharacterSize);
         Arc(ward, 0f, 0f, 0.74f, 0f, 360f, 0.06f, new Color(1f, 1f, 1f, 0.9f), 28);
         for (int i = 0; i < 6; i++)
@@ -633,43 +660,103 @@ public static class TilesSkirmishSetup
             Encode("fx_burst", CharacterSize, burst.Pixels, CharacterSize),
             Encode("fx_puff", CharacterSize, puff.Pixels, CharacterSize),
             Encode("fx_ward", CharacterSize, ward.Pixels, CharacterSize),
+            Encode("fx_cleave", CharacterSize, cleave.Pixels, CharacterSize),
         };
     }
 
+    // The Archer's scout, in flight. Three frames of one wingbeat - BattleView cycles 0,1,2,1 so a
+    // perched-looking bird is never on screen; a scout that sat still read as a token on the tile
+    // rather than as something in the air above it.
+    static readonly Color BirdPlume = new Color(0.78f, 0.51f, 0.27f);
+    static readonly Color BirdWing = new Color(0.58f, 0.35f, 0.18f);
+    static readonly Color BirdBelly = new Color(0.91f, 0.80f, 0.60f);
+    static readonly Color BirdBeak = new Color(0.97f, 0.74f, 0.22f);
+    static readonly Color BirdEye = new Color(0.11f, 0.09f, 0.10f);
+
     /// <summary>
-    /// The Archer's scouting bird, drawn in profile so it reads at the 60% of a tile it occupies.
+    /// One frame of the wingbeat. <paramref name="beat"/> runs -1 (wings swept down) through
+    /// 0 (spread level) to +1 (raised in a V).
     ///
-    /// Kept pale and low-contrast on purpose: BattleView multiplies a tint over it - gold for your
-    /// own bird, cool white for someone else's - and any colour baked in here would fight that.
-    /// The beak and eye are the exceptions, dark and warm enough to survive either tint.
+    /// Unlike every other board sprite this one keeps its own colours rather than being tinted by
+    /// the view: a russet bird multiplied by a player colour goes to mud. Ownership is marked the
+    /// same way a unit's is - a coloured ring on the ground - which doubles as the bird's shadow
+    /// and is what sells it as flying *over* the tile rather than standing on it.
     /// </summary>
-    static Sprite PaintBird()
+    static Sprite PaintBirdFrame(string name, float beat)
     {
         var c = new Canvas2D(CharacterSize);
 
-        var plume = new Color(0.94f, 0.95f, 0.97f);
-        var shade = new Color(0.66f, 0.69f, 0.77f);
-        var beak = new Color(0.96f, 0.72f, 0.26f);
-        var eye = new Color(0.10f, 0.10f, 0.14f);
+        // The wings carry the whole read at this size, so they are drawn large and the body small.
+        // A bird with a body to scale just looks like a dart.
+        float lift = beat * 0.52f;
+        float reach = 1f - Mathf.Abs(beat) * 0.20f;   // foreshortened at the ends of the beat
 
-        // Back to front: tail, legs, body, wing, head. The tail overlaps the body rather than
-        // meeting it, or the contour pass draws a seam straight down the middle of the bird.
-        c.Tri(new Vector2(-0.26f, 0.10f), new Vector2(-0.30f, -0.16f), new Vector2(-0.90f, 0.22f), shade);
+        // Far wing, body, near wing: the overlap is the only depth a flat canvas gets.
+        Wing(c, 0.04f, 0.06f, 0.62f * reach, 0.30f + lift, BirdWing, false);
 
-        c.Capsule(-0.02f, -0.26f, -0.02f, -0.66f, 0.030f, shade);
-        c.Capsule(0.18f, -0.24f, 0.18f, -0.66f, 0.030f, shade);
+        // Tail, swept back off the rump and forked.
+        c.Tri(new Vector2(-0.10f, -0.02f), new Vector2(-0.14f, -0.28f), new Vector2(-0.82f, -0.30f), BirdWing);
+        c.Tri(new Vector2(-0.12f, -0.14f), new Vector2(-0.16f, -0.30f), new Vector2(-0.70f, -0.56f), BirdWing);
 
-        c.Ellipse(-0.02f, -0.04f, 0.40f, 0.30f, plume);
+        c.Capsule(-0.16f, -0.16f, 0.20f, 0.02f, 0.175f, BirdPlume);
+        c.Capsule(-0.10f, -0.22f, 0.18f, -0.06f, 0.105f, BirdBelly);
 
-        // A slanted stroke, because the canvas only draws axis-aligned ellipses and a level one
-        // reads as a hole in the bird rather than as a folded wing.
-        c.Capsule(-0.20f, 0.02f, 0.14f, -0.12f, 0.095f, shade);
+        Wing(c, -0.02f, 0.00f, -0.56f * reach, 0.26f + lift, BirdPlume, true);
 
-        c.Ellipse(0.30f, 0.30f, 0.22f, 0.22f, plume);
-        c.Tri(new Vector2(0.46f, 0.36f), new Vector2(0.46f, 0.22f), new Vector2(0.88f, 0.29f), beak);
-        c.Ellipse(0.36f, 0.34f, 0.050f, 0.050f, eye);
+        c.Ellipse(0.32f, 0.13f, 0.150f, 0.145f, BirdPlume);
+        c.Tri(new Vector2(0.43f, 0.18f), new Vector2(0.43f, 0.06f), new Vector2(0.74f, 0.11f), BirdBeak);
+        c.Ellipse(0.37f, 0.17f, 0.036f, 0.036f, BirdEye);
 
-        return Encode("unit_bird", CharacterSize, FinishCharacter(c.Pixels, 0.26f), CharacterSize);
+        Color[] body = Inset(c.Pixels, CharacterSize, FigureInset);
+        body = Outline(body, CharacterSize, Contour, ContourWidth);
+        return Encode(name, CharacterSize, body, CharacterSize);
+    }
+
+    /// <summary>
+    /// A wing as a thick blade off the shoulder with a fan of feathers behind it. Built from a
+    /// capsule rather than a polygon because the capsule's rounded ends give the leading edge its
+    /// curve for free, and a hand-plotted quad at this size read as a shard of glass.
+    ///
+    /// <paramref name="edged"/> draws the whole shape once oversized in the contour colour first.
+    /// The outline pass at the end only traces the silhouette, so on the downstroke - where the
+    /// near wing lies across the body and the tail - it is the only thing keeping the wing from
+    /// dissolving into the bird.
+    /// </summary>
+    static void Wing(Canvas2D c, float shoulderX, float shoulderY, float spanX, float spanY,
+        Color colour, bool edged)
+    {
+        var root = new Vector2(shoulderX, shoulderY);
+        var tip = new Vector2(shoulderX + spanX, shoulderY + spanY);
+        var trail = new Vector2(shoulderX + spanX * 0.34f, shoulderY + spanY * 0.18f - 0.16f);
+
+        if (edged)
+        {
+            Vector2 hub = (root + tip + trail) / 3f;
+            const float grow = 0.05f;
+
+            c.Capsule(root.x, root.y, tip.x, tip.y, 0.135f + grow, Contour);
+            c.Tri(Push(root, hub, grow), Push(trail, hub, grow), Push(tip, hub, grow), Contour);
+        }
+
+        c.Capsule(root.x, root.y, tip.x, tip.y, 0.135f, colour);
+        c.Tri(root, trail, tip, colour);
+    }
+
+    /// <summary>Nudges a point away from a hub, to fatten a polygon for its own outline pass.</summary>
+    static Vector2 Push(Vector2 point, Vector2 hub, float by)
+    {
+        Vector2 away = point - hub;
+        return away.sqrMagnitude < 0.0001f ? point : point + away.normalized * by;
+    }
+
+    static Sprite[] PaintBird()
+    {
+        return new[]
+        {
+            PaintBirdFrame("unit_bird_0", 1f),
+            PaintBirdFrame("unit_bird_1", 0f),
+            PaintBirdFrame("unit_bird_2", -1f),
+        };
     }
 
     // ================================================================ interface icons
@@ -677,6 +764,7 @@ public static class TilesSkirmishSetup
     // Index into the array returned by PaintIcons.
     const int IconMove = 0, IconAttack = 1, IconSkill = 2, IconHold = 3, IconHp = 4;
     const int IconRange = 5, IconSight = 6, IconClock = 7, IconPlayers = 8, IconZone = 9;
+    const int IconStrength = 10;
 
     /// <summary>Flat white glyphs so the UI can tint them. Placeholders - swap the PNGs to restyle.</summary>
     static Sprite[] PaintIcons()
@@ -744,6 +832,15 @@ public static class TilesSkirmishSetup
         zone.Tri(new Vector2(0.98f, -0.18f), new Vector2(0.98f, 0.18f), new Vector2(0.50f, 0f), w);
         zone.Tri(new Vector2(-0.98f, -0.18f), new Vector2(-0.98f, 0.18f), new Vector2(-0.50f, 0f), w);
 
+        // Strength: a braced gauntlet. It marks who wins a contested tile, so it wants to read as
+        // a shove rather than as a weapon - the sword glyph is already the attack.
+        var strength = new Canvas2D(TileSize);
+        strength.Capsule(-0.86f, -0.30f, -0.30f, -0.30f, 0.17f, w);          // forearm
+        strength.Box(0.06f, -0.06f, 0.40f, 0.40f, 0.16f, w);                 // fist
+        for (int i = 0; i < 3; i++)
+            strength.Ellipse(0.46f, 0.22f - i * 0.30f, 0.10f, 0.11f, w);     // knuckles
+        strength.Capsule(-0.10f, 0.40f, 0.22f, 0.40f, 0.11f, w);             // thumb over the top
+
         return new[]
         {
             Encode("icon_move", TileSize, move.Pixels, TileSize),
@@ -756,6 +853,7 @@ public static class TilesSkirmishSetup
             Encode("icon_clock", TileSize, clock.Pixels, TileSize),
             Encode("icon_players", TileSize, players.Pixels, TileSize),
             Encode("icon_zone", TileSize, zone.Pixels, TileSize),
+            Encode("icon_strength", TileSize, strength.Pixels, TileSize),
         };
     }
 

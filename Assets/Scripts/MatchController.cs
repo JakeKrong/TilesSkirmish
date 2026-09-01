@@ -540,6 +540,19 @@ namespace TilesSkirmish
             RenderNow();
         }
 
+        /// <summary>
+        /// Whether two actors are on the same side.
+        ///
+        /// Every player is their own side today - it is a battle royale - so this is an equality
+        /// test. It exists as a named rule rather than as `==` scattered through the resolve steps
+        /// because everything a player owns has to agree about it: an Archer's arrow should pass
+        /// through their own bird, and if allied units or teams ever arrive, this is the one edit.
+        /// </summary>
+        public static bool IsFriendly(int actorA, int actorB)
+        {
+            return actorA == actorB;
+        }
+
         /// <summary>Whether a unit may cast the skill in a slot right now.</summary>
         public static bool SkillReady(UnitState unit, int slot)
         {
@@ -1008,18 +1021,42 @@ namespace TilesSkirmish
                 usedSlot[i] = slot;
             }
 
-            // Contested tiles: nobody wins.
+            // Contested tiles go to the strongest mover. Equal strength and neither of them takes
+            // it, which is the rule the whole board ran on before Strength existed.
+            //
+            // A deadlock rather than a coin toss is deliberate. Orders are given simultaneously and
+            // blind, so the only thing a player can reason about is what the rules guarantee - and
+            // "I am stronger, so that tile is mine" is a plan, where "I probably get it" is not.
+            // A tie is also usually two of the same class, where a standoff reads as fair.
             var blocked = new bool[count];
+            var outmuscled = new bool[count];
+
             for (int i = 0; i < count; i++)
             {
                 if (!moving[i]) continue;
+                int mine = ClassLibrary.Get(Units[i].Class).Strength;
+
                 for (int j = 0; j < count; j++)
                 {
-                    if (i == j || !moving[j]) continue;
-                    if (destination[j] == destination[i]) { blocked[i] = true; break; }
+                    if (i == j || !moving[j] || destination[j] != destination[i]) continue;
+
+                    int theirs = ClassLibrary.Get(Units[j].Class).Strength;
+                    if (theirs < mine) continue;
+
+                    blocked[i] = true;
+                    if (theirs > mine) outmuscled[i] = true;
                 }
             }
-            for (int i = 0; i < count; i++) if (blocked[i]) moving[i] = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!blocked[i]) continue;
+                moving[i] = false;
+
+                log.AppendLine(Ink.Tint(Ink.Mute, outmuscled[i]
+                    ? Units[i].Nick + " is shouldered off the tile."
+                    : Units[i].Nick + " and another reach the same tile, and neither gives ground."));
+            }
 
             // Walking into someone who is staying fails, and that can cascade.
             bool changed = true;
@@ -1088,19 +1125,22 @@ namespace TilesSkirmish
                 }
             }
 
-            // Anything struck this turn takes a bird with it. Doing it here, from the one list every
-            // hit already lands in, means a new way of dealing damage cannot forget about birds.
-            DownBirdsIn(hits, log);
         }
 
-        /// <summary>One cell taking a blow: records the hit for playback, then damages whoever is on it.</summary>
+        /// <summary>
+        /// One cell taking a blow: records the hit for playback, then hurts whatever hostile thing
+        /// is standing on it. Friendly fire does not exist - a blow passes through your own.
+        /// </summary>
         void Strike(int attacker, int cell, int baseDamage, bool ignoresCover,
             List<int> hits, int[] damage, StringBuilder log, string verb)
         {
             hits.Add(cell);
 
+            int by = Units[attacker].ActorNumber;
+            DownBirdAt(cell, by, log);
+
             int victim = UnitAt(cell);
-            if (victim < 0 || victim == attacker) return;
+            if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return;
 
             int dealt = ApplyCover(baseDamage, Units[victim], ignoresCover);
             damage[victim] += dealt;
@@ -1155,14 +1195,19 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// A bird has one health and no cover, so anything that reaches its tile takes it out of the
-        /// sky. Called with the full hit list, and again from the zone for birds left in the mist.
+        /// A bird has one health and no cover, so anything hostile that reaches its tile takes it out
+        /// of the sky. Every blow goes through Strike, and Strike calls this, so a new way of dealing
+        /// damage cannot quietly forget that birds exist.
+        ///
+        /// <paramref name="byActor"/> is the actor swinging, or -1 for the mist, which has no side
+        /// and spares nothing.
         /// </summary>
-        void DownBirdsIn(List<int> cells, StringBuilder log)
+        void DownBirdAt(int cell, int byActor, StringBuilder log)
         {
             for (int i = Birds.Count - 1; i >= 0; i--)
             {
-                if (!cells.Contains(Birds[i].Cell)) continue;
+                if (Birds[i].Cell != cell) continue;
+                if (byActor >= 0 && IsFriendly(byActor, Birds[i].OwnerActor)) continue;
 
                 log.AppendLine(Ink.Tint(Ink.Mute, NickOfActor(Birds[i].OwnerActor) + "'s bird is brought down."));
                 Birds.RemoveAt(i);
@@ -1197,12 +1242,10 @@ namespace TilesSkirmish
             }
 
             // The mist takes birds too, or a scout parked in dead ground would keep watching the
-            // one part of the map its owner can never reach.
-            scratch.Clear();
-            for (int i = 0; i < Birds.Count; i++)
-                if (!IsInZone(Birds[i].Cell)) scratch.Add(Birds[i].Cell);
-
-            if (scratch.Count > 0) DownBirdsIn(scratch, log);
+            // one part of the map its owner can never reach. It belongs to no one, so it spares
+            // no one - hence the -1.
+            for (int i = Birds.Count - 1; i >= 0; i--)
+                if (!IsInZone(Birds[i].Cell)) DownBirdAt(Birds[i].Cell, -1, log);
         }
 
         void ApplyDamage(Order[] acting, int[] damage, StringBuilder log)

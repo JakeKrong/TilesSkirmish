@@ -23,6 +23,9 @@ public static class UiBuilder
     const string LobbyScene = "Assets/Scenes/Lobby.unity";
     const string GameScene = "Assets/Scenes/Game.unity";
 
+    /// <summary>Frames in the scouting bird's wingbeat, as painted by the setup script.</summary>
+    const int BirdFrames = 3;
+
     const string DisplayFontPath = "Assets/Fonts/Cinzel SDF.asset";
     const string BodyFontPath = "Assets/Fonts/Alegreya SDF.asset";
 
@@ -153,8 +156,8 @@ public static class UiBuilder
 
         Rule(sheetT, canvas, "StatRule", -144f);
 
-        string[] statNames = { "Health", "Damage", "Sight" };
-        string[] statIcons = { "icon_hp", "icon_attack", "icon_sight" };
+        string[] statNames = { "Health", "Strength", "Sight" };
+        string[] statIcons = { "icon_hp", "icon_strength", "icon_sight" };
         for (int i = 0; i < 3; i++)
         {
             float x = 26f + i * 186f;
@@ -163,6 +166,10 @@ public static class UiBuilder
 
             RectTransform label = Place(sheetT, "StatName" + i, x + 34f, -158f, 130f, 20f, topLeft, topLeft);
             Label(label, body, 15, statNames[i], TextAlignmentOptions.TopLeft, new Color(0.58f, 0.57f, 0.54f));
+
+            // Label only seeds an empty caption, so it will not repaint one that already reads
+            // "Damage". These three are the builder's to own, so they are set outright.
+            label.GetComponent<TMP_Text>().text = statNames[i];
 
             RectTransform value = Place(sheetT, "StatValue" + i, x + 34f, -180f, 130f, 32f, topLeft, topLeft);
             Label(value, body, 25, "", TextAlignmentOptions.TopLeft, Color.white);
@@ -585,14 +592,22 @@ public static class UiBuilder
 
         so.ApplyModifiedProperties();
 
-        // The board's sprites are scene references to generated art. Every one but this was wired
-        // by hand before there was a builder; the bird arrived after, so it is wired here.
+        // The board's sprites are scene references to generated art. The older ones were wired by
+        // hand before there was a builder; these arrived after, so they are wired here.
         var view = FindBehaviour<TilesSkirmish.BattleView>(scene);
         if (view != null)
         {
             var viewSo = new SerializedObject(view);
-            viewSo.FindProperty("birdSprite").objectReferenceValue =
-                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/unit_bird.png");
+
+            SerializedProperty birds = viewSo.FindProperty("birdSprites");
+            birds.arraySize = BirdFrames;
+            for (int i = 0; i < BirdFrames; i++)
+                birds.GetArrayElementAtIndex(i).objectReferenceValue =
+                    AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/unit_bird_" + i + ".png");
+
+            viewSo.FindProperty("cleaveSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_cleave.png");
+
             viewSo.ApplyModifiedProperties();
         }
 

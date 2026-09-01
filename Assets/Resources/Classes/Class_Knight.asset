@@ -20,6 +20,7 @@ MonoBehaviour:
   AttackRange: 1
   AttackDamage: 11
   Vision: 4
+  Strength: 4
   Skills:
   - Name: Shield Wall
     Kind: 0

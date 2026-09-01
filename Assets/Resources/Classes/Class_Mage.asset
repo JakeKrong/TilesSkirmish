@@ -20,6 +20,7 @@ MonoBehaviour:
   AttackRange: 2
   AttackDamage: 7
   Vision: 5
+  Strength: 1
   Skills:
   - Name: Fireball
     Kind: 1

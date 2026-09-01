@@ -223,8 +223,10 @@ namespace TilesSkirmish
 
             if (statValues != null && statValues.Length >= 3)
             {
+                // Damage is not here on purpose: it belongs to the basic attack, which says so in
+                // its own row, and repeating it made the panel look like the attack was a stat.
                 statValues[0].text = Ink.Loud(Ink.Good, def.MaxHp.ToString());
-                statValues[1].text = Ink.Loud(Ink.Bad, def.AttackDamage.ToString());
+                statValues[1].text = Ink.Loud(Ink.Warn, def.Strength.ToString());
                 statValues[2].text = Ink.Loud(Ink.Cool, def.Vision.ToString());
             }
 

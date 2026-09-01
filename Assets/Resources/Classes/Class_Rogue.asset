@@ -23,12 +23,13 @@ MonoBehaviour:
   Strength: 3
   Skills:
   - Name: Shadowstep
-    Kind: 2
-    Text: Blink up to 4 tiles, through anything.
-    Range: 4
+    Kind: 5
+    Text: Slip out of sight and take a single step - or stay where you are. You stay
+      unseen for this turn and the next, until you strike or are struck.
+    Range: 1
     Radius: 0
     Damage: 0
-    Cooldown: 3
+    Cooldown: 5
     Icon: {fileID: 21300000, guid: 11a43a781d623f9459fcb18572627110, type: 3}
   - Name: Swift Step
     Kind: 3
@@ -38,10 +39,11 @@ MonoBehaviour:
     Radius: 0
     Damage: 0
     Cooldown: 1
-    Icon: {fileID: 21300000, guid: 0327e16a9f016504ba212a2b8e02bd72, type: 3}
+    Icon: {fileID: 21300000, guid: b516864f3f288914fbf11151829aae5f, type: 3}
   Passive: 0
   ExtraAbilities: []
   Icon: {fileID: 21300000, guid: 0c3e033f394e2d44ab75f7a57fa5a11c, type: 3}
+  PassiveIcon: {fileID: 0}
   IdlePose: {fileID: 21300000, guid: 0c3e033f394e2d44ab75f7a57fa5a11c, type: 3}
   AttackPose: {fileID: 21300000, guid: ac707ab1be3a59940a9ad36de8812a2a, type: 3}
   GuardPose: {fileID: 21300000, guid: 61c7da74e12298a479613da740061c56, type: 3}

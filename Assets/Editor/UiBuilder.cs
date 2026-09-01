@@ -609,8 +609,9 @@ public static class UiBuilder
                 AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_cleave.png");
 
             // birdFlapRate changed meaning from frames-per-second to wingbeats-per-second, so the
-            // value already serialized into the scene is four times too fast. Restated here.
-            viewSo.FindProperty("birdFlapRate").floatValue = 3f;
+            // value already serialized into the scene needed restating. Eased off again since:
+            // a hovering bird beating three times a second reads as panic.
+            viewSo.FindProperty("birdFlapRate").floatValue = 2.2f;
 
             viewSo.ApplyModifiedProperties();
         }

@@ -508,6 +508,12 @@ namespace TilesSkirmish
         void DescribeOccupant(int cell)
         {
             int index = match.UnitAt(cell);
+
+            // Hiding has to hold here as firmly as the fog does. An inspector that says "No one
+            // here" for an empty tile and something else for a vanished one has given the game away
+            // just as surely as drawing them would have.
+            if (index >= 0 && match.IsHiddenFrom(match.Units[index], match.LocalActorNumber)) index = -1;
+
             bool visible = index >= 0 && (match.Fog == null || match.Fog.IsVisible(cell));
 
             if (!visible)

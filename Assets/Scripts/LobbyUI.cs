@@ -259,8 +259,8 @@ namespace TilesSkirmish
             }
 
             if (def.Passive != PassiveKind.None)
-                row = Write(row, passiveIcon, PassiveName(def.Passive), AbilityRole.Passive, 0,
-                    PassiveText(def));
+                row = Write(row, def.PassiveIcon != null ? def.PassiveIcon : passiveIcon,
+                    PassiveName(def.Passive), AbilityRole.Passive, 0, PassiveText(def));
 
             if (def.ExtraAbilities != null)
             {

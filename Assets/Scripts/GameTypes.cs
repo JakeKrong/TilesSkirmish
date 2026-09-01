@@ -28,6 +28,8 @@ namespace TilesSkirmish
         Teleport = 2,    // ResolveMovement - ignores terrain
         Dash = 3,        // ResolveMovement - walks, so it contests tiles like an ordinary move
         Scout = 4,       // ResolveScouts
+        Vanish = 5,      // ResolveMovement - a short step taken unseen
+        Bolt = 6,        // ResolveOffence - struck from anywhere on the map, and lights the tile
     }
 
     /// <summary>
@@ -126,8 +128,23 @@ namespace TilesSkirmish
         public bool Alive;
         public bool Guarding;
 
+        /// <summary>
+        /// Turns left unseen by other players. Set by a Vanish skill and cleared the moment the
+        /// unit attacks or is hurt - so it is a way to move, not a way to fight.
+        /// </summary>
+        public int InvisibleTurns;
+
+        /// <summary>
+        /// A tile this unit's owner can see regardless of distance or line of sight, and how many
+        /// turns that lasts. Wayward Bolt lights the tile it strikes; nothing else sets it.
+        /// </summary>
+        public int RevealCell;
+        public int RevealTurns;
+
         /// <summary>Turns left on each skill slot, indexed the same way as ClassDef.Skills.</summary>
         public int[] Cooldowns = new int[ClassLibrary.MaxSkills];
+
+        public bool Hidden { get { return Alive && InvisibleTurns > 0; } }
     }
 
     /// <summary>
@@ -238,7 +255,7 @@ namespace TilesSkirmish
             if (skill == null) return UnitPose.Idle;
 
             if (skill.Kind == SkillKind.SelfGuard) return UnitPose.Guard;
-            if (skill.Kind == SkillKind.AreaBlast) return UnitPose.Attack;
+            if (skill.Kind == SkillKind.AreaBlast || skill.Kind == SkillKind.Bolt) return UnitPose.Attack;
             return UnitPose.Idle;
         }
 

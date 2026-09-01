@@ -832,14 +832,20 @@ public static class TilesSkirmishSetup
         zone.Tri(new Vector2(0.98f, -0.18f), new Vector2(0.98f, 0.18f), new Vector2(0.50f, 0f), w);
         zone.Tri(new Vector2(-0.98f, -0.18f), new Vector2(-0.98f, 0.18f), new Vector2(-0.50f, 0f), w);
 
-        // Strength: a braced gauntlet. It marks who wins a contested tile, so it wants to read as
-        // a shove rather than as a weapon - the sword glyph is already the attack.
+        // Strength: a flexed arm. It marks who wins a contested tile, so it wants to read as a
+        // shove rather than as a weapon - the sword glyph is already the attack.
+        //
+        // The forearm folds back over the bicep rather than standing straight up: that overlap is
+        // the shape people recognise, and it is what makes the bulge read as a bulge instead of as
+        // a thick elbow. The upper arm is drawn deliberately thinner than the bicep for the same
+        // reason - both at one width and the silhouette is just a bent pipe.
         var strength = new Canvas2D(TileSize);
-        strength.Capsule(-0.86f, -0.30f, -0.30f, -0.30f, 0.17f, w);          // forearm
-        strength.Box(0.06f, -0.06f, 0.40f, 0.40f, 0.16f, w);                 // fist
-        for (int i = 0; i < 3; i++)
-            strength.Ellipse(0.46f, 0.22f - i * 0.30f, 0.10f, 0.11f, w);     // knuckles
-        strength.Capsule(-0.10f, 0.40f, 0.22f, 0.40f, 0.11f, w);             // thumb over the top
+        strength.Capsule(-0.84f, -0.48f, 0.38f, -0.56f, 0.150f, w);          // upper arm
+        strength.Ellipse(-0.08f, -0.14f, 0.42f, 0.34f, w);                   // the bicep itself
+        strength.Ellipse(0.38f, -0.54f, 0.175f, 0.175f, w);                  // elbow
+        strength.Capsule(0.38f, -0.54f, 0.28f, 0.32f, 0.160f, w);            // forearm, folded back
+        strength.Ellipse(0.24f, 0.52f, 0.25f, 0.23f, w);                     // fist
+        strength.Ellipse(-0.02f, 0.44f, 0.11f, 0.14f, w);                    // thumb
 
         return new[]
         {
@@ -1760,18 +1766,19 @@ public static class TilesSkirmishSetup
     /// Enforces the import settings on the hand-authored skill art dropped into Assets/Art/Skills.
     /// These PNGs are never painted - they are source art - so this only corrects how they import.
     /// </summary>
+    /// <summary>
+    /// Enforces import settings on the hand-drawn skill art. The folder is scanned rather than
+    /// listed: dropping a new illustration in and pointing a SkillDef at it should not also require
+    /// editing this file, which is exactly what the old hardcoded list demanded.
+    /// </summary>
     static void ImportSkillArt()
     {
-        string[] files = { "Shield_Wall", "Volley", "Fireball", "Shadow_Step" };
+        string[] files = Directory.GetFiles(SkillDir, "*.png");
+        if (files.Length == 0) Debug.LogWarning("No skill art in " + SkillDir + ".");
 
         for (int i = 0; i < files.Length; i++)
         {
-            string path = SkillDir + "/" + files[i] + ".png";
-            if (!File.Exists(path))
-            {
-                Debug.LogWarning("Skill art missing: " + path + " - that skill will show no icon.");
-                continue;
-            }
+            string path = files[i].Replace('\\', '/');
 
             var importer = (TextureImporter)AssetImporter.GetAtPath(path);
             if (importer == null) continue;

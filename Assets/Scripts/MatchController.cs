@@ -82,6 +82,13 @@ namespace TilesSkirmish
         const float SwingAt = 0.15f;
         const float ImpactAt = 0.42f;
 
+        /// <summary>
+        /// Both counters tick down on the turn they are set, so 2 covers the turn of the cast and
+        /// the one after it - two turns, as the abilities are described.
+        /// </summary>
+        const int VanishTurns = 2;
+        const int RevealTurns = 2;
+
 
         readonly Dictionary<int, Order> submittedOrders = new Dictionary<int, Order>();
         readonly List<int> scratch = new List<int>();
@@ -527,6 +534,18 @@ namespace TilesSkirmish
             {
                 Map.CellsInRange(me.Cell, skill.Range, HighlightCells);
             }
+            else if (skill.Kind == SkillKind.Vanish)
+            {
+                // Your own tile included: vanishing where you stand is a real choice when every
+                // way out is watched.
+                Map.ReachableCells(me.Cell, skill.Range, HighlightCells);
+                HighlightCells.Add(me.Cell);
+            }
+            else if (skill.Kind == SkillKind.Bolt)
+            {
+                // Anywhere. The board is the range.
+                for (int cell = 0; cell < Map.CellCount; cell++) HighlightCells.Add(cell);
+            }
             else
             {
                 Map.CellsInSight(me.Cell, skill.Range, HighlightCells);
@@ -550,6 +569,29 @@ namespace TilesSkirmish
         public static bool IsFriendly(int actorA, int actorB)
         {
             return actorA == actorB;
+        }
+
+        /// <summary>
+        /// Whether a unit is hidden from a given player. Your own is never hidden from you - you
+        /// need to see the piece you are giving orders to.
+        ///
+        /// This is presentation, like the fog: the master broadcasts everything and each client
+        /// declines to draw it. Same caveat as the fog, for the same reason.
+        /// </summary>
+        public bool IsHiddenFrom(UnitState unit, int viewerActor)
+        {
+            return unit != null && unit.Hidden && !IsFriendly(unit.ActorNumber, viewerActor);
+        }
+
+        /// <summary>The skill behind the order currently being aimed, or null if it is not a skill.</summary>
+        public SkillDef PendingSkill
+        {
+            get
+            {
+                UnitState me = LocalUnit();
+                if (me == null) return null;
+                return ClassLibrary.Get(me.Class).SkillAt(ClassLibrary.SkillSlot(PendingType));
+            }
         }
 
         /// <summary>Whether a unit may cast the skill in a slot right now.</summary>
@@ -698,7 +740,7 @@ namespace TilesSkirmish
             var payload = new object[]
             {
                 seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, turn, nextDeadline,
-                birdOwners, birdCells
+                birdOwners, birdCells, PackMarks()
             };
 
             var options = targetActor > 0
@@ -778,6 +820,7 @@ namespace TilesSkirmish
             }
 
             UnpackBirds((int[])d[12], (int[])d[13]);
+            UnpackMarks((int[])d[14]);
 
             submittedOrders.Clear();
             HitCells.Clear();
@@ -825,6 +868,39 @@ namespace TilesSkirmish
             for (int s = 0; s < ClassLibrary.MaxSkills; s++)
                 packed[index * ClassLibrary.MaxSkills + s] =
                     (byte)Mathf.Clamp(unit.Cooldowns[s], 0, 255);
+        }
+
+        // Hiding and the bolt's lit tile ride together in one array of three shorts per unit. They
+        // are separate ideas, but both are small per-unit timers and neither is worth its own
+        // field in two payloads.
+
+        const int MarksStride = 3;
+
+        int[] PackMarks()
+        {
+            var packed = new int[Units.Count * MarksStride];
+            for (int i = 0; i < Units.Count; i++)
+            {
+                packed[i * MarksStride] = Units[i].InvisibleTurns;
+                packed[i * MarksStride + 1] = Units[i].RevealCell;
+                packed[i * MarksStride + 2] = Units[i].RevealTurns;
+            }
+            return packed;
+        }
+
+        void UnpackMarks(int[] packed)
+        {
+            if (packed == null) return;
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                int at = i * MarksStride;
+                if (at + 2 >= packed.Length) break;
+
+                Units[i].InvisibleTurns = packed[at];
+                Units[i].RevealCell = packed[at + 1];
+                Units[i].RevealTurns = packed[at + 2];
+            }
         }
 
         /// <summary>Only living birds are sent; a bird that died this turn simply stops appearing.</summary>
@@ -903,8 +979,15 @@ namespace TilesSkirmish
             ResolveScouts(acting, usedSlot, log);
 
             for (int i = 0; i < count; i++)
+            {
                 for (int s = 0; s < ClassLibrary.MaxSkills; s++)
                     if (usedSlot[i] != s && Units[i].Cooldowns[s] > 0) Units[i].Cooldowns[s]--;
+
+                // These two count down on the turn they are set as well, so "2" means the turn it
+                // was cast plus the one after - which is what the ability promises.
+                if (Units[i].InvisibleTurns > 0) Units[i].InvisibleTurns--;
+                if (Units[i].RevealTurns > 0) Units[i].RevealTurns--;
+            }
 
             TurnNumber++;
 
@@ -1009,6 +1092,23 @@ namespace TilesSkirmish
 
                     log.AppendLine(Units[i].Nick + " darts ahead.");
                 }
+                else if (skill.Kind == SkillKind.Vanish)
+                {
+                    // Aiming your own tile is allowed: vanishing on the spot is a real choice when
+                    // every neighbouring tile is watched. ReachableCells never returns the start,
+                    // so that case is tested separately rather than being quietly rejected.
+                    bool standStill = target == Units[i].Cell;
+                    if (!standStill)
+                    {
+                        Map.ReachableCells(Units[i].Cell, skill.Range, scratch);
+                        if (!scratch.Contains(target)) continue;
+                    }
+
+                    // Set here rather than at the end of the turn so the step itself is already
+                    // unseen - the whole point is that nobody watches you take it.
+                    Units[i].InvisibleTurns = VanishTurns;
+                    log.AppendLine(Units[i].Nick + " melts into shadow.");
+                }
                 else
                 {
                     continue;
@@ -1094,6 +1194,7 @@ namespace TilesSkirmish
                     if (Map.Distance(Units[i].Cell, target) > def.AttackRange) continue;
                     if (!Map.HasLineOfSight(Units[i].Cell, target)) continue;
 
+                    Reveal(i, log);
                     Strike(i, target, def.AttackDamage, false, hits, damage, log, "hits");
                     CleaveFlanks(i, target, def, hits, damage, log);
                     continue;
@@ -1101,7 +1202,25 @@ namespace TilesSkirmish
 
                 int slot;
                 SkillDef skill = CastThisTurn(acting, i, out slot);
-                if (skill == null || skill.Kind != SkillKind.AreaBlast) continue;
+                if (skill == null) continue;
+
+                if (skill.Kind == SkillKind.Bolt)
+                {
+                    // No range and no line of sight: the whole idea is striking somewhere you
+                    // cannot see, and being shown a glimpse of what you hit.
+                    Units[i].Cooldowns[slot] = skill.Cooldown;
+                    usedSlot[i] = slot;
+
+                    Units[i].RevealCell = acting[i].TargetCell;
+                    Units[i].RevealTurns = RevealTurns;
+
+                    Reveal(i, log);
+                    log.AppendLine(Units[i].Nick + " calls down " + skill.Name + ".");
+                    Strike(i, acting[i].TargetCell, skill.Damage, false, hits, damage, log, "strikes");
+                    continue;
+                }
+
+                if (skill.Kind != SkillKind.AreaBlast) continue;
 
                 int center = acting[i].TargetCell;
                 if (Map.Distance(Units[i].Cell, center) > skill.Range) continue;
@@ -1109,6 +1228,7 @@ namespace TilesSkirmish
 
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
+                Reveal(i, log);
                 log.AppendLine(Units[i].Nick + " looses " + skill.Name + ".");
 
                 bool ignoresCover = Units[i].Class == UnitClass.Mage;
@@ -1124,6 +1244,18 @@ namespace TilesSkirmish
                 }
             }
 
+        }
+
+        /// <summary>
+        /// Drops a unit out of hiding. Throwing anything gives you away, so this is called from
+        /// every offensive branch, and again from ApplyDamage for a hidden unit that gets hit.
+        /// </summary>
+        void Reveal(int index, StringBuilder log)
+        {
+            if (Units[index].InvisibleTurns <= 0) return;
+
+            Units[index].InvisibleTurns = 0;
+            log.AppendLine(Ink.Tint(Ink.Mute, Units[index].Nick + " is out of the shadows."));
         }
 
         /// <summary>
@@ -1279,6 +1411,10 @@ namespace TilesSkirmish
                 if (damage[i] > 0)
                 {
                     Units[i].Hp -= damage[i];
+
+                    // Being hit gives you away even if the blow was blind - which is what makes a
+                    // guessed shot into a hiding place worth taking.
+                    Reveal(i, log);
                 }
                 else if (acting[i].Type == OrderType.Wait)
                 {
@@ -1321,7 +1457,7 @@ namespace TilesSkirmish
             var payload = new object[]
             {
                 TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
-                nextDeadline, startCells, startAlive, birdOwners, birdCells
+                nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks()
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -1375,6 +1511,7 @@ namespace TilesSkirmish
             }
 
             UnpackBirds((int[])d[13], (int[])d[14]);
+            UnpackMarks((int[])d[15]);
 
             HitCells.Clear();
             HitCells.AddRange(hits);
@@ -1501,6 +1638,10 @@ namespace TilesSkirmish
                 for (int i = 0; i < Birds.Count; i++)
                     if (Birds[i].OwnerActor == actor)
                         Fog.RevealAround(Map, Birds[i].Cell, BirdVisionFor(actor));
+
+                // The tile a Wayward Bolt lit, for as long as the flash lasts. Radius 0 is the one
+                // cell it struck and nothing around it.
+                if (me.RevealTurns > 0) Fog.RevealAround(Map, me.RevealCell, 0);
             }
 
             view.Render(this, Fog);

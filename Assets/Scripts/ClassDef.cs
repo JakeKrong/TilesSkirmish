@@ -50,6 +50,9 @@ namespace TilesSkirmish
         [Tooltip("Portrait shown in the lobby picker, the HUD and the tile inspector.")]
         public Sprite Icon;
 
+        [Tooltip("Art for the passive's row on the character sheet. Falls back to a generic glyph.")]
+        public Sprite PassiveIcon;
+
         [Tooltip("Board sprite per pose. Attack and Guard fall back to Idle when left empty.")]
         public Sprite IdlePose;
         public Sprite AttackPose;

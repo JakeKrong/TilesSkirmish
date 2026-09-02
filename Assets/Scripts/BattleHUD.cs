@@ -819,7 +819,8 @@ namespace TilesSkirmish
 
             if (match.WinnerActor < 0)
             {
-                resultText.text = Ink.Loud(Ink.Mute, "No one is left standing.") + "\n\n" + ResultKeys();
+                resultText.text = Ink.Loud(Ink.Mute, "No one is left standing.")
+                                  + Summary() + "\n\n" + ResultKeys();
                 return;
             }
 
@@ -833,7 +834,21 @@ namespace TilesSkirmish
             resultText.text = (isLocal
                                   ? Ink.Tint(Ink.Good, "You hold the field.\n") + Ink.Loud(Ink.Good, "Victory.")
                                   : Ink.Loud(Ink.Cool, name) + Ink.Tint(Ink.Mute, " holds the field."))
-                              + "\n\n" + ResultKeys();
+                              + Summary() + "\n\n" + ResultKeys();
+        }
+
+        /// <summary>
+        /// The match summary under the result, quiet enough not to compete with it.
+        ///
+        /// It is here to be read off the screen and typed or screenshotted into wherever the
+        /// playtest is being discussed - a WebGL build cannot put it on the clipboard without a
+        /// user gesture, and the sandbox will not let the page hand over a file either, so being
+        /// legible at a glance is the whole of the design. MatchController also logs it, which is
+        /// the route for anyone willing to open a console.
+        /// </summary>
+        string Summary()
+        {
+            return "\n\n" + Ink.Tint(Ink.Mute, match.MatchSummary());
         }
 
         static string ResultKeys()

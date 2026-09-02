@@ -532,6 +532,44 @@ bug and is not one.
 and it is the one number to change. Treat it as part of making a build, alongside tagging the commit
 you built from - a balance change is a version bump, and now there is a single place to make it.
 
+Change it **in the Inspector, not in `ProjectSettings.asset`**. The editor keeps Player Settings in
+memory and does not reliably re-read that file when something else edits it, so hand-editing the
+YAML while the editor is open gives you a repository that says `0.1.0` and a running editor that
+still says `1.0` - and a build made from that session ships the stale one. Which is the same
+mismatched-version bug this whole arrangement exists to prevent, arriving through a different door.
+
+## Match summary
+
+The result screen ends with a plain-text account of the match, and `MatchController` logs the same
+string - the player log on a desktop build, the browser console on WebGL:
+
+```
+TilesSkirmish 0.1.0 - 4 players, 23 turns (~2m21s)
+  Jake (Rogue) held the field
+  Sam (Knight) fell on turn 18
+  Ali (Archer) fell on turn 11
+  Kim (Mage) left on turn 7
+```
+
+It exists because a playtest that is only remembered is a playtest that produces adjectives. This
+answers the three things that are actually countable - how long a match ran, which class took it,
+and whether anyone left before the end. The fourth question, whether five seconds is the right turn
+length, is not a number and no summary is going to produce it.
+
+Length is given in **turns** first because that is exact and identical on every client; the time
+beside it is nominal, turns times the turn length, rather than a wall clock - so a match that stalled
+on a frozen host still reports the length it was played at rather than the length it took.
+
+Two details. It carries **no `Ink` markup**, unlike everything else the HUD prints, because
+`<color=#8FD694>` pasted into Discord is worse than useless. And "fell on turn 11" and "left on turn
+11" are tracked separately (`fellOnTurn`, `leftOnTurn`) even though they are the same row to the
+simulation, because *did anyone quit* is one of the questions being asked. Both are filled from
+state every client already has - deaths from the alive-to-dead edge in the turn payload, departures
+from `OnPlayerLeftRoom` - so the summary added nothing to the wire.
+
+A WebGL build cannot put it on the clipboard without a user gesture and the sandbox will not let the
+page hand over a file, so being legible enough to screenshot is the whole of the design.
+
 **Region.** With `FixedRegion` blank each client pings and picks its own lowest-latency region, and
 rooms do not span regions - two players in different parts of the world both "join GREAT_HALL" and
 never see each other. `LobbyUI.fixedRegion` pins everyone to one cluster (default `asia`). It is an

@@ -112,6 +112,18 @@ namespace TilesSkirmish
         /// <summary>Set on whoever won a takeover, and spent by the next resolve's log line.</summary>
         bool announceTakeover;
 
+        /// <summary>
+        /// Turn each unit fell on, and turn each one walked out on, by actor number. Both feed the
+        /// end-of-match summary and nothing else. Kept apart because "died on turn 11" and "quit on
+        /// turn 11" are the same row to the simulation and completely different answers to the only
+        /// question a playtest is really asking.
+        ///
+        /// Both are filled from state every client already has - deaths from the turn payload,
+        /// departures from OnPlayerLeftRoom - so the summary needs nothing added to the wire.
+        /// </summary>
+        readonly Dictionary<int, int> fellOnTurn = new Dictionary<int, int>();
+        readonly Dictionary<int, int> leftOnTurn = new Dictionary<int, int>();
+
         const float SwingAt = 0.15f;
         const float ImpactAt = 0.42f;
 
@@ -326,6 +338,50 @@ namespace TilesSkirmish
             bool won = PhotonNetwork.InRoom && WinnerActor == PhotonNetwork.LocalPlayer.ActorNumber;
             if (won) AudioBank.PlayVictory();
             else AudioBank.PlayDefeat();
+
+            // Also to the log, so it survives on whichever client can be bothered to look: the
+            // player log on a desktop build, the browser console on WebGL.
+            Debug.Log(MatchSummary());
+        }
+
+        /// <summary>
+        /// A plain-text account of the match, for pasting wherever the playtest is being discussed.
+        ///
+        /// Deliberately carries no Ink markup: everything else the HUD prints is rich text, and
+        /// `&lt;color=#8FD694&gt;` pasted into Discord is worse than useless. It answers the three
+        /// things a playtest can measure - how long a match runs, which class took it, and whether
+        /// anyone left before the end. The fourth question, whether five seconds is the right turn
+        /// length, is not a number and no summary is going to produce it.
+        ///
+        /// Length is given in turns first because that is exact and identical on every client. The
+        /// time beside it is nominal - turns times the turn length - not a wall clock, so a match
+        /// that stalled on a frozen host still reports the length it was played at.
+        /// </summary>
+        public string MatchSummary()
+        {
+            var sb = new StringBuilder();
+
+            int seconds = Mathf.RoundToInt(TurnNumber * (planningSeconds + resolveSeconds));
+            sb.Append("TilesSkirmish ").Append(Application.version)
+              .Append(" - ").Append(Units.Count).Append(Units.Count == 1 ? " player, " : " players, ")
+              .Append(TurnNumber).Append(TurnNumber == 1 ? " turn" : " turns")
+              .Append(" (~").Append(seconds / 60).Append("m").Append(seconds % 60).Append("s)");
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                UnitState unit = Units[i];
+                sb.Append('\n').Append("  ").Append(unit.Nick)
+                  .Append(" (").Append(ClassLibrary.Get(unit.Class).Name).Append(") ");
+
+                int turn;
+                if (unit.ActorNumber == WinnerActor) sb.Append("held the field");
+                else if (leftOnTurn.TryGetValue(unit.ActorNumber, out turn)) sb.Append("left on turn ").Append(turn);
+                else if (fellOnTurn.TryGetValue(unit.ActorNumber, out turn)) sb.Append("fell on turn ").Append(turn);
+                else if (unit.Alive) sb.Append("still standing");
+                else sb.Append("fell");
+            }
+
+            return sb.ToString();
         }
 
         bool AudibleAt(int index)
@@ -1007,6 +1063,8 @@ namespace TilesSkirmish
             submittedOrders.Clear();
             HitCells.Clear();
             HighlightCells.Clear();
+            fellOnTurn.Clear();
+            leftOnTurn.Clear();
             OrderLocked = false;
             PendingType = OrderType.Wait;
             WinnerActor = -1;
@@ -1701,6 +1759,12 @@ namespace TilesSkirmish
                 Units[i].Hp = hps[i];
                 Units[i].Alive = alive[i] != 0;
                 ReadCooldowns(Units[i], cooldowns, i);
+
+                // The turn someone fell, for the summary. Taken from the alive-to-dead edge in the
+                // payload, so every client records the same turn without another field on the wire.
+                bool wasAlive = i < prevAlive.Length && prevAlive[i];
+                if (wasAlive && !Units[i].Alive && !fellOnTurn.ContainsKey(Units[i].ActorNumber))
+                    fellOnTurn[Units[i].ActorNumber] = TurnNumber;
             }
 
             UnpackBirds((int[])d[13], (int[])d[14]);
@@ -1877,6 +1941,11 @@ namespace TilesSkirmish
 
         public override void OnPlayerLeftRoom(Player otherPlayer)
         {
+            // Recorded here rather than in DropDepartedPlayers because that runs on the host only,
+            // and every client should be able to produce the same summary.
+            if (!leftOnTurn.ContainsKey(otherPlayer.ActorNumber))
+                leftOnTurn[otherPlayer.ActorNumber] = TurnNumber;
+
             hud.Refresh();
         }
 

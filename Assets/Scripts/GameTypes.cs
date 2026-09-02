@@ -304,9 +304,18 @@ namespace TilesSkirmish
             return t == TerrainType.Forest || t == TerrainType.Rock;
         }
 
-        /// <summary>Percentage of incoming damage removed while standing here.</summary>
+        /// <summary>
+        /// Percentage of incoming damage this tile removes - both while standing in it and while a
+        /// shot crosses it. <see cref="BattleMap.CoverBetween"/> adds these up along the line and
+        /// 100 stops the shot outright.
+        ///
+        /// A crag is total. Cover is what stops a shot now rather than line of sight, so rock has
+        /// to carry the stopping itself or arrows would pass straight through it - and expressing
+        /// it as cover means terrain blocks shots by one rule instead of two.
+        /// </summary>
         public static int CoverPercent(TerrainType t)
         {
+            if (t == TerrainType.Rock) return 100;
             if (t == TerrainType.Forest) return 30;
             if (t == TerrainType.Ruins) return 50;
             return 0;

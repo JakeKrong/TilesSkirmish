@@ -146,6 +146,11 @@ the shadows whether or not the blow was aimed at something the caster could see.
 the whole board in a much fainter highlight than an ordinary range — at that size the usual wash is
 a sheet of colour rather than a range, and the point being made is "anywhere".
 
+Note that *"seen or not"* stopped being what makes it special once cover replaced line of sight as
+what stops a shot — every attack can now be aimed at ground its owner cannot see. What is left is
+unlimited range, ignoring cover entirely, and the reveal, which is still a real ability but a
+narrower one than it was. Worth watching in a playtest rather than pre-emptively rebalancing.
+
 ### Scouting birds
 
 The Archer sends a bird up to 3 tiles away — **seen or not**, because being able to look behind the
@@ -193,15 +198,43 @@ place something takes damage.
 | --- | --- |
 | Open ground | nothing |
 | Woods | passable, **blocks line of sight**, 30% cover |
-| Crag | impassable, blocks line of sight |
-| Water | impassable, see over it |
+| Crag | impassable, blocks line of sight, **100% cover** |
+| Water | impassable, see over it, no cover |
 | Ruins | passable, **50% cover** |
 
-Cover reduces incoming damage. A skill can punch through it — `SkillDef.IgnoresCover`, a tick on the
-skill itself rather than a rule about the class carrying it, so giving a second skill the same bite
-is an asset edit and not another branch in the resolver. Fireball is the one that has it today.
-Woods and crags block both sight and shots, so they double as ambush points — the fog means an
-Archer's range is worthless without vision.
+### Sight and cover answer different questions
+
+**Line of sight decides what you can see. Cover decides what you can hit.** They used to be the same
+test, which meant a tree between you and a tile made that tile unshootable as well as invisible —
+one rule quietly doing two jobs, and doing the second one as a hard yes or no.
+
+Cover is now the only thing that stops a shot. `BattleMap.CoverBetween` walks the same Bresenham line
+`HasLineOfSight` does and **adds up** the cover of every tile it crosses, plus the target's own,
+capped at 100. Reaching 100 stops the shot outright; anything short of it takes that percentage off
+the damage. So one wood is a 30% tax, three in a row stop the arrow, and a crag stops it alone.
+
+That last part is why a crag is 100% rather than the 0% it used to carry: it stopped shots only as a
+side effect of blocking vision, and with that gone it had to hold the stopping itself. The result is
+the same board behaviour expressed as one rule instead of two.
+
+The shooter's own tile is never counted — standing in woods does nothing for the thing you are
+aiming at. Cover is measured **from the attacker** inside `ApplyCover` rather than read off the
+victim's tile, so a cleave flank and every cell of a blast each work out their own figure without
+any of them asking separately.
+
+What this changes in play: you can now fire into ground you cannot see, and you simply will not know
+what is on it. Measured over 40 seeds, expected damage delivered to a random reachable tile moves
++0.0pp at range 1, +2.7pp at range 2, +5.1pp at range 4 and +5.8pp at range 5 — melee is untouched,
+and the Archer is modestly better off. Range 1 being exactly unchanged is not a coincidence: at one
+tile the only thing on the line is the target's own square, so the new sum reduces to the old rule.
+
+A skill can punch through all of it — `SkillDef.IgnoresCover`, a tick on the skill itself rather than
+a rule about the class carrying it, so giving a second skill the same bite is an asset edit and not
+another branch in the resolver. Fireball is the one that has it today, and note that it now means
+**through solid crag** as well as through woods, since cover is what stopping consists of.
+
+Woods and crags are still the ambush terrain, but for a sharper reason: they hide you outright while
+only taxing what shoots back.
 
 ## Fog of war and the zone
 
@@ -472,7 +505,19 @@ whatever the cursor is on, so inspecting works without a mouse. It reports:
 - terrain name and its icon, with the full trait list (cover, line of sight, passability)
 - whether the tile is safe ground or inside the mists
 - how many tiles away it is from your unit
+- **what cover would take off a shot at it**, but only while an offensive order is being aimed
 - the occupant, if one is **currently visible**: name, class, HP and what it hits for
+
+The cover line reads *"Clear shot"*, *"-30% damage from cover"* or *"No shot - fully covered"*, and
+for a cover-piercing skill simply *"Ignores cover"*. It exists because cover is now a property of a
+**line** rather than of a tile, so unlike every other row it cannot be read off the tile you are
+pointing at — and a rule that quietly eats a third of your damage for reasons spread across four
+squares is one players learn to resent rather than to use. It appears only while an attack or a
+damaging skill is actually being aimed; a reduction figure sitting there while you choose where to
+walk would be answering a question nobody asked.
+
+The trait list also gives a **crag** a cover line despite it being ground nobody can stand on, which
+would have been noise before and is now the most important thing about it.
 
 Fog is respected in both directions. A tile you have never scouted reads *"Unscouted"* and nothing
 more. A tile you have explored but cannot presently see reads *"Out of sight - anything could be

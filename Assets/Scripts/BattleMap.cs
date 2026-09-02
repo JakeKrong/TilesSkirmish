@@ -213,8 +213,52 @@ namespace TilesSkirmish
             }
         }
 
-        /// <summary>Cells within range that the origin can actually see - used for attack and skill targeting.</summary>
-        public void CellsInSight(int origin, int range, List<int> result)
+        /// <summary>
+        /// Total cover a shot from <paramref name="from"/> to <paramref name="to"/> has to get
+        /// through: every tile the line crosses, plus the target's own, capped at 100.
+        ///
+        /// The same Bresenham walk as <see cref="HasLineOfSight"/>, but adding up rather than
+        /// stopping - the two have to agree about which tiles are on the line or a shot would be
+        /// blocked by terrain the sight test never looked at. The shooter's own tile is not
+        /// counted: standing in woods does nothing for the thing you are aiming at.
+        ///
+        /// The target's tile *is* counted, which is what makes cover still work the way it always
+        /// did for someone hiding in ruins - it is now just the last term in a sum rather than the
+        /// only one.
+        /// </summary>
+        public int CoverBetween(int from, int to)
+        {
+            if (from == to) return TerrainLibrary.CoverPercent(cells[to]);
+
+            int x0 = X(from), y0 = Y(from);
+            int x1 = X(to), y1 = Y(to);
+            int dx = Mathf.Abs(x1 - x0), dy = Mathf.Abs(y1 - y0);
+            int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+            int err = dx - dy;
+            int total = 0;
+
+            while (true)
+            {
+                int e2 = 2 * err;
+                if (e2 > -dy) { err -= dy; x0 += sx; }
+                if (e2 < dx) { err += dx; y0 += sy; }
+
+                total += TerrainLibrary.CoverPercent(cells[Index(x0, y0)]);
+                if (total >= 100) return 100;
+                if (x0 == x1 && y0 == y1) return total;
+            }
+        }
+
+        /// <summary>
+        /// Cells within range a shot can actually reach - used for attack and skill targeting.
+        ///
+        /// This was a line-of-sight test, which meant terrain that hid a tile also made it
+        /// unshootable, and the two are not the same question. Cover answers the second one now: a
+        /// crag is 100% and stops a shot outright, while woods and ruins only make it worse until
+        /// enough of them add up. Seeing what is there is still line of sight's job, and still the
+        /// fog's - you can now fire into ground you cannot see, you just will not know what is on it.
+        /// </summary>
+        public void CellsInReach(int origin, int range, List<int> result)
         {
             result.Clear();
             int ox = X(origin), oy = Y(origin);
@@ -226,7 +270,7 @@ namespace TilesSkirmish
                     if (!InBounds(x, y)) continue;
                     int cell = Index(x, y);
                     if (cell == origin) continue;
-                    if (HasLineOfSight(origin, cell)) result.Add(cell);
+                    if (CoverBetween(origin, cell) < 100) result.Add(cell);
                 }
             }
         }

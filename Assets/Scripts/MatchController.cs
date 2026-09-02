@@ -33,6 +33,16 @@ namespace TilesSkirmish
         public int zoneBaseDamage = 5;
         public int waitHeal = 2;
 
+        [Header("Host watchdog")]
+        [Tooltip("How far past its own deadline the host may fall before the room takes over from " +
+                 "it. Well under Photon's peer timeout, so the room recovers before the server " +
+                 "gives up on the host and throws them out of the match.")]
+        public int hostStallMs = 2500;
+
+        [Tooltip("Added per place in the takeover queue, so the lowest-numbered client still " +
+                 "running frames usually claims the room uncontested.")]
+        public int takeoverStaggerMs = 300;
+
         public MatchPhase Phase { get; private set; }
         public BattleMap Map { get; private set; }
         public List<UnitState> Units { get; private set; }
@@ -95,6 +105,24 @@ namespace TilesSkirmish
 
         /// <summary>Absolute Photon ServerTimestamp (ms) at which the next turn resolves.</summary>
         int nextDeadline;
+
+        /// <summary>Set once per stall so the room asks to take over once, not once a frame.</summary>
+        bool takeoverAsked;
+
+        /// <summary>Set on whoever won a takeover, and spent by the next resolve's log line.</summary>
+        bool announceTakeover;
+
+        /// <summary>
+        /// Turn each unit fell on, and turn each one walked out on, by actor number. Both feed the
+        /// end-of-match summary and nothing else. Kept apart because "died on turn 11" and "quit on
+        /// turn 11" are the same row to the simulation and completely different answers to the only
+        /// question a playtest is really asking.
+        ///
+        /// Both are filled from state every client already has - deaths from the turn payload,
+        /// departures from OnPlayerLeftRoom - so the summary needs nothing added to the wire.
+        /// </summary>
+        readonly Dictionary<int, int> fellOnTurn = new Dictionary<int, int>();
+        readonly Dictionary<int, int> leftOnTurn = new Dictionary<int, int>();
 
         const float SwingAt = 0.15f;
         const float ImpactAt = 0.42f;
@@ -204,6 +232,81 @@ namespace TilesSkirmish
             Redraw();
 
             if (PhotonNetwork.IsMasterClient && msLeft <= 0) ResolveTurn();
+
+            WatchTheHost();
+        }
+
+        /// <summary>
+        /// How far the host has overrun the deadline it set itself, in milliseconds. Zero on the
+        /// host, outside a room, and in any phase where nobody is waiting on a resolve.
+        /// </summary>
+        public int HostOverdueMs
+        {
+            get
+            {
+                if (!PhotonNetwork.InRoom || PhotonNetwork.IsMasterClient) return 0;
+                if (Phase != MatchPhase.Planning) return 0;
+
+                int overdue = -MsUntilDeadline();
+                return overdue > 0 ? overdue : 0;
+            }
+        }
+
+        /// <summary>The host has stopped resolving and the board is waiting on nothing.</summary>
+        public bool HostStalled { get { return HostOverdueMs >= hostStallMs; } }
+
+        /// <summary>
+        /// Takes the room off a host that has stopped resolving turns.
+        ///
+        /// On WebGL a hidden tab stops the player loop, and PUN's WebGL keepalive is an
+        /// InvokeRepeating driven by that same loop rather than the background thread it uses
+        /// everywhere else - so a backgrounded host stops answering the server as well as stops
+        /// resolving. Photon notices eventually and elects someone new, but that is around ten
+        /// seconds of a board that does not move and no word about why, and it ends with the host
+        /// dropped from the match rather than merely skipped. Claiming the room earlier keeps the
+        /// turn moving and keeps them in it.
+        ///
+        /// It also covers the case Photon never times out at all: a host throttled rather than
+        /// hidden goes on answering pings perfectly well while resolving far too slowly to play
+        /// against.
+        ///
+        /// Every candidate proposes *itself* and never a neighbour. The whole point is that the
+        /// new host is demonstrably still running frames, and a client that has frozen cannot
+        /// nominate itself. `Room.SetMasterClient` is a compare-and-set on the room's
+        /// MasterClientId, so several asking at once is safe - the server takes the first and
+        /// refuses the rest - and the stagger only stops a higher-numbered client from beating the
+        /// lowest one to it for no reason.
+        /// </summary>
+        void WatchTheHost()
+        {
+            if (!HostStalled)
+            {
+                takeoverAsked = false;
+                return;
+            }
+
+            if (takeoverAsked) return;
+            if (HostOverdueMs < hostStallMs + TakeoverRank() * takeoverStaggerMs) return;
+
+            takeoverAsked = true;
+            PhotonNetwork.SetMasterClient(PhotonNetwork.LocalPlayer);
+        }
+
+        /// <summary>
+        /// This client's place in the queue to take over: how many players that are not the
+        /// current host sort ahead of it by actor number. Every client computes the same queue.
+        /// </summary>
+        int TakeoverRank()
+        {
+            int mine = PhotonNetwork.LocalPlayer.ActorNumber;
+            int host = PhotonNetwork.MasterClient != null ? PhotonNetwork.MasterClient.ActorNumber : -1;
+
+            int rank = 0;
+            Player[] players = PhotonNetwork.PlayerList;
+            for (int i = 0; i < players.Length; i++)
+                if (players[i].ActorNumber != host && players[i].ActorNumber < mine) rank++;
+
+            return rank;
         }
 
         /// <summary>Closes the playback beat and opens the next planning window (or the result screen).</summary>
@@ -235,6 +338,50 @@ namespace TilesSkirmish
             bool won = PhotonNetwork.InRoom && WinnerActor == PhotonNetwork.LocalPlayer.ActorNumber;
             if (won) AudioBank.PlayVictory();
             else AudioBank.PlayDefeat();
+
+            // Also to the log, so it survives on whichever client can be bothered to look: the
+            // player log on a desktop build, the browser console on WebGL.
+            Debug.Log(MatchSummary());
+        }
+
+        /// <summary>
+        /// A plain-text account of the match, for pasting wherever the playtest is being discussed.
+        ///
+        /// Deliberately carries no Ink markup: everything else the HUD prints is rich text, and
+        /// `&lt;color=#8FD694&gt;` pasted into Discord is worse than useless. It answers the three
+        /// things a playtest can measure - how long a match runs, which class took it, and whether
+        /// anyone left before the end. The fourth question, whether five seconds is the right turn
+        /// length, is not a number and no summary is going to produce it.
+        ///
+        /// Length is given in turns first because that is exact and identical on every client. The
+        /// time beside it is nominal - turns times the turn length - not a wall clock, so a match
+        /// that stalled on a frozen host still reports the length it was played at.
+        /// </summary>
+        public string MatchSummary()
+        {
+            var sb = new StringBuilder();
+
+            int seconds = Mathf.RoundToInt(TurnNumber * (planningSeconds + resolveSeconds));
+            sb.Append("TilesSkirmish ").Append(Application.version)
+              .Append(" - ").Append(Units.Count).Append(Units.Count == 1 ? " player, " : " players, ")
+              .Append(TurnNumber).Append(TurnNumber == 1 ? " turn" : " turns")
+              .Append(" (~").Append(seconds / 60).Append("m").Append(seconds % 60).Append("s)");
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                UnitState unit = Units[i];
+                sb.Append('\n').Append("  ").Append(unit.Nick)
+                  .Append(" (").Append(ClassLibrary.Get(unit.Class).Name).Append(") ");
+
+                int turn;
+                if (unit.ActorNumber == WinnerActor) sb.Append("held the field");
+                else if (leftOnTurn.TryGetValue(unit.ActorNumber, out turn)) sb.Append("left on turn ").Append(turn);
+                else if (fellOnTurn.TryGetValue(unit.ActorNumber, out turn)) sb.Append("fell on turn ").Append(turn);
+                else if (unit.Alive) sb.Append("still standing");
+                else sb.Append("fell");
+            }
+
+            return sb.ToString();
         }
 
         bool AudibleAt(int index)
@@ -916,6 +1063,8 @@ namespace TilesSkirmish
             submittedOrders.Clear();
             HitCells.Clear();
             HighlightCells.Clear();
+            fellOnTurn.Clear();
+            leftOnTurn.Clear();
             OrderLocked = false;
             PendingType = OrderType.Wait;
             WinnerActor = -1;
@@ -1039,6 +1188,17 @@ namespace TilesSkirmish
             }
 
             var log = new StringBuilder();
+
+            // First line of the turn, because it is the reason for everything odd about the rest
+            // of it: the orders that went to the old host are gone and most of the field holds.
+            if (announceTakeover)
+            {
+                announceTakeover = false;
+                log.AppendLine(Ink.Loud(Ink.Zone, "The banners change hands.")
+                               + Ink.Tint(Ink.Mute, " Orders sent to the old host went with it - this turn, "
+                                                    + "only the new host's own stands."));
+            }
+
             var damage = new int[count];
             var hits = new List<int>();
             var acting = new Order[count];
@@ -1599,6 +1759,12 @@ namespace TilesSkirmish
                 Units[i].Hp = hps[i];
                 Units[i].Alive = alive[i] != 0;
                 ReadCooldowns(Units[i], cooldowns, i);
+
+                // The turn someone fell, for the summary. Taken from the alive-to-dead edge in the
+                // payload, so every client records the same turn without another field on the wire.
+                bool wasAlive = i < prevAlive.Length && prevAlive[i];
+                if (wasAlive && !Units[i].Alive && !fellOnTurn.ContainsKey(Units[i].ActorNumber))
+                    fellOnTurn[Units[i].ActorNumber] = TurnNumber;
             }
 
             UnpackBirds((int[])d[13], (int[])d[14]);
@@ -1775,6 +1941,28 @@ namespace TilesSkirmish
 
         public override void OnPlayerLeftRoom(Player otherPlayer)
         {
+            // Recorded here rather than in DropDepartedPlayers because that runs on the host only,
+            // and every client should be able to produce the same summary.
+            if (!leftOnTurn.ContainsKey(otherPlayer.ActorNumber))
+                leftOnTurn[otherPlayer.ActorNumber] = TurnNumber;
+
+            hud.Refresh();
+        }
+
+        /// <summary>
+        /// Fires on whoever the room lands on, whether the watchdog moved it or Photon did after
+        /// the old host timed out.
+        /// </summary>
+        public override void OnMasterClientSwitched(Player newMasterClient)
+        {
+            takeoverAsked = false;
+
+            // Orders are raised to ReceiverGroup.MasterClient, not to the room, so everything
+            // submitted this turn went to the old host and died with it. The new host holds only
+            // its own, and everyone else stands still for one turn. That is a fair price for the
+            // room surviving, but unexplained it reads as the game silently dropping inputs.
+            if (PhotonNetwork.IsMasterClient) announceTakeover = true;
+
             hud.Refresh();
         }
 

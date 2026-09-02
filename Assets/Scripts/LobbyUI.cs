@@ -15,9 +15,22 @@ namespace TilesSkirmish
         public const string RoomName = "GREAT_HALL";
 
         [Header("Matchmaking")]
-        [Tooltip("Every client must agree on this or Photon puts them in separate matchmaking " +
-                 "pools even with the same room name.")]
-        public string gameVersion = "1";
+
+        /// <summary>
+        /// The string Photon partitions matchmaking by, taken from Player Settings' version rather
+        /// than typed here.
+        ///
+        /// It used to be an inspector field defaulting to "1", and in a year it was never once
+        /// changed - which is exactly the failure it was meant to prevent. Class stats live in
+        /// Class_*.asset and every client reads its own copy, so a player whose browser tab was open
+        /// before a redeploy (or whose cache served the old build) authenticated under the same "1",
+        /// landed in the same room as the new build, and resolved the turn against different
+        /// numbers. That reads as a netcode desync and is not one.
+        ///
+        /// Deriving it means there is one number to bump, it is the number you already bump to make
+        /// a build, and it is visible in Player Settings rather than buried on a scene object.
+        /// </summary>
+        public static string GameVersion { get { return Application.version; } }
 
         [Tooltip("Region every client is pinned to (eu, us, usw, asia, jp, au, sa, in, ru, cae). " +
                  "Leave blank to pick the lowest-ping region, which puts players in different " +
@@ -457,7 +470,7 @@ namespace TilesSkirmish
 
             // ConnectUsingSettings assigns GameVersion from the asset (which is blank), so ours has
             // to be applied afterwards. It is only sent at the Authenticate step, so this still lands.
-            PhotonNetwork.GameVersion = gameVersion;
+            PhotonNetwork.GameVersion = GameVersion;
         }
 
         void EnterRoom()

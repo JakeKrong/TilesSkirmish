@@ -79,10 +79,24 @@ built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`. O
 `ExtraAbilities` is authored prose, and nothing reads it during a turn. Don't add a parallel
 description table.
 
+**Anything reachable by the mouse must be reachable by the keyboard cursor.** `CursorCell` /
+`CursorShown` / `InspectCell` is not a convenience for keyboard players — it is the touch contract.
+A finger has no hover state, so the cursor path (first input inspects, second commits) is the only
+model that ports to a phone, and mobile is a real target. Hover already carries two whole surfaces —
+the tile inspector via `UpdateHover`, the skill inspector via `HoveredSkill` — and each new
+hover-only affordance is a HUD rewrite deferred rather than avoided.
+
 **Anything the fog hides, hiding hides too.** A vanished unit must be invisible on the board *and*
 indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one predicate, and
 both surfaces ask it. A readout that treats "hidden" and "empty" differently leaks the position as
 surely as drawing the unit would.
+
+**A client taking the room over proposes itself, never a neighbour.** `WatchTheHost` exists because
+a host that stopped running frames cannot resolve turns — so the replacement has to be a client that
+demonstrably *is* running, and the only client that can prove that is the one doing the asking.
+Electing "the lowest actor number" reads as tidier and hands the room to another corpse.
+`Room.SetMasterClient` is a compare-and-set, so simultaneous askers are already safe; the stagger is
+politeness, not correctness.
 
 **Damage goes through `Strike`, and `Strike` asks `MatchController.IsFriendly` first.** That one
 call is also what kills scouting birds, so anything new that deals damage inherits both the

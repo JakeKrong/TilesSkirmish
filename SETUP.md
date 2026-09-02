@@ -23,7 +23,7 @@ is rewritten in place so its `.meta` — and therefore its GUID — is preserved
 every existing scene reference pointing at the right sprite.
 
 Only run it after changing a painting routine in `Assets/Editor/TilesSkirmishSetup.cs`. The skill art
-in `Assets/Art/Skills` is hand-drawn and never painted over; that pass only enforces import settings.
+in `Assets/Art/Skills` is external and never painted over; that pass only enforces import settings.
 
 ## The loop
 
@@ -290,9 +290,11 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
   Server-filtered per-player state is the fix.
 - **Late joiners spectate** until the next match, rather than dropping in.
 - **There is no server.** Photon Cloud with PUN is a relay and runs no game code, so the "master
-  client" is an elected player, not a server. If the master stops getting frames - a hidden browser
-  tab on WebGL, where `Application.runInBackground` does not apply - the turn stops advancing for
-  everyone. A headless referee client that holds mastership is the smallest real fix.
+  client" is an elected player, not a server. If the host stops getting frames - a hidden browser
+  tab on WebGL, where `Application.runInBackground` does not apply - it stops resolving turns.
+  The room now takes the host's job away from it rather than waiting; see
+  [When the host stops answering](#when-the-host-stops-answering). A headless referee client that
+  always holds mastership is still the only fix that removes the problem rather than surviving it.
 - **Art is procedural placeholder** — shapes and colours generated in the editor script, not
   drawn assets. Swap the sprites in `Assets/Art` and the look changes with no code edits.
 
@@ -422,7 +424,45 @@ Subtraction against `ServerTimestamp` is deliberately plain `int` arithmetic: th
 and two's-complement wrap-around cancels in the difference.
 
 This makes the clock *consistent*, not *authoritative* - the master still needs frames to run the
-resolve step. See the note in Known limits.
+resolve step. Which is why the room watches whether it is getting them.
+
+### When the host stops answering
+
+The host is an elected player, so a host that stops running frames stops resolving turns and the
+board sits still for everyone. On WebGL that is one alt-tab away: a hidden tab stops the player
+loop, and PUN's WebGL keepalive is an `InvokeRepeating` driven by that same loop rather than the
+background thread it uses on every other platform, so the host stops answering the server too.
+
+Photon does eventually notice and elect someone new. But it takes around ten seconds of a board that
+does not move and no word about why - which reads as a crash - and it ends with the host **dropped
+from the match** rather than merely skipped. It also does nothing at all for the case it cannot see:
+a host throttled rather than hidden answers pings perfectly well while resolving far too slowly to
+play against.
+
+So the room claims the job earlier, in `MatchController.WatchTheHost`:
+
+| Piece | Rule |
+| --- | --- |
+| `HostOverdueMs` | how far the host has overrun the deadline it set itself; zero on the host, and in any phase where nobody is waiting on a resolve |
+| `hostStallMs` | how much overrun is a stall rather than a slow round-trip. Default 2.5s - comfortably past normal latency, comfortably inside Photon's own peer timeout |
+| `takeoverStaggerMs` | added per place in the queue, so the lowest-numbered client still running frames usually claims it uncontested |
+
+Two things about it are load-bearing. **A candidate proposes itself, never a neighbour**: the whole
+point is that the new host is demonstrably still running frames, and a client that has frozen cannot
+nominate itself - electing "the lowest actor number" would happily hand the room to another corpse.
+And **`Room.SetMasterClient` is a compare-and-set** on the room's `MasterClientId`, so several
+clients asking at once is safe: the server takes the first and refuses the rest. The stagger is
+politeness, not correctness.
+
+The handover costs exactly one turn. Orders are raised to `ReceiverGroup.MasterClient` rather than to
+the room, so everything submitted that turn went to the old host and went down with it; the new host
+holds only its own order, which it stored locally before raising. The log says so in as many words,
+because a turn where everyone stands still is otherwise indistinguishable from the game dropping
+inputs.
+
+While the room is being claimed the top bar reads *"waiting for the host..."* instead of a clock
+frozen at 0.0s. That is the part that matters most: the stall was always survivable, but it was
+never legible.
 
 ## Tile inspector
 
@@ -478,8 +518,57 @@ beyond the room name**, and mismatching either puts players in separate rooms th
 
 **App version.** `PhotonNetwork.ConnectUsingSettings` assigns `GameVersion` from the settings asset
 (where it is blank), so setting `PhotonNetwork.GameVersion` *before* connecting is silently
-discarded - PUN's own docs say to set it right after. `LobbyUI.Connect` now applies `gameVersion`
-immediately after the connect call, so every client authenticates under the same string.
+discarded - PUN's own docs say to set it right after. `LobbyUI.Connect` applies it immediately after
+the connect call, so every client authenticates under the same string.
+
+That string is `LobbyUI.GameVersion`, which reads **Player Settings' version** rather than a field
+typed on the Lobby object. It was an inspector field defaulting to `"1"` and was never once changed,
+which is precisely the failure it existed to prevent: class stats live in `Class_*.asset` and every
+client reads its own copy, so a player still running the previous build authenticated under the same
+`"1"`, joined the same room, and resolved turns against different numbers. That looks like a desync
+bug and is not one.
+
+**So bumping the version in Player Settings is what separates one build's players from the next's**,
+and it is the one number to change. Treat it as part of making a build, alongside tagging the commit
+you built from - a balance change is a version bump, and now there is a single place to make it.
+
+Change it **in the Inspector, not in `ProjectSettings.asset`**. The editor keeps Player Settings in
+memory and does not reliably re-read that file when something else edits it, so hand-editing the
+YAML while the editor is open gives you a repository that says `0.1.0` and a running editor that
+still says `1.0` - and a build made from that session ships the stale one. Which is the same
+mismatched-version bug this whole arrangement exists to prevent, arriving through a different door.
+
+## Match summary
+
+The result screen ends with a plain-text account of the match, and `MatchController` logs the same
+string - the player log on a desktop build, the browser console on WebGL:
+
+```
+TilesSkirmish 0.1.0 - 4 players, 23 turns (~2m21s)
+  Jake (Rogue) held the field
+  Sam (Knight) fell on turn 18
+  Ali (Archer) fell on turn 11
+  Kim (Mage) left on turn 7
+```
+
+It exists because a playtest that is only remembered is a playtest that produces adjectives. This
+answers the three things that are actually countable - how long a match ran, which class took it,
+and whether anyone left before the end. The fourth question, whether five seconds is the right turn
+length, is not a number and no summary is going to produce it.
+
+Length is given in **turns** first because that is exact and identical on every client; the time
+beside it is nominal, turns times the turn length, rather than a wall clock - so a match that stalled
+on a frozen host still reports the length it was played at rather than the length it took.
+
+Two details. It carries **no `Ink` markup**, unlike everything else the HUD prints, because
+`<color=#8FD694>` pasted into Discord is worse than useless. And "fell on turn 11" and "left on turn
+11" are tracked separately (`fellOnTurn`, `leftOnTurn`) even though they are the same row to the
+simulation, because *did anyone quit* is one of the questions being asked. Both are filled from
+state every client already has - deaths from the alive-to-dead edge in the turn payload, departures
+from `OnPlayerLeftRoom` - so the summary added nothing to the wire.
+
+A WebGL build cannot put it on the clipboard without a user gesture and the sandbox will not let the
+page hand over a file, so being legible enough to screenshot is the whole of the design.
 
 **Region.** With `FixedRegion` blank each client pings and picks its own lowest-latency region, and
 rooms do not span regions - two players in different parts of the world both "join GREAT_HALL" and
@@ -669,7 +758,7 @@ top row slipping under the timer rail.
 
 ## Skill art
 
-The hand-authored skill illustrations live in `Assets/Art/Skills` and are imported by the setup
+The external skill illustrations live in `Assets/Art/Skills` and are imported by the setup
 script at max size 256 (they display around 50px; the full resolution is wasted download). The
 folder is **scanned**, not listed, so dropping a new drawing in and pointing a `SkillDef` at it
 needs no code change.
@@ -681,8 +770,14 @@ scenes: the character sheet's ability rows, the unit panel's skill block, and ea
 the order bar all show whichever skill they are actually about. On cooldown the art dims rather
 than disappearing.
 
-One skill is still on placeholder art: the Scouting Bird uses the bird sprite itself, which is
-honest stand-in work rather than a decision.
+**All eight are placeholder**, and they do not agree with each other: five are 512x512, while
+`Scouting_Bird` is 64x64 and `Swift_Step` and `Sword_Cleave` are 48x48 - below the 256 the importer
+caps at, so those three are soft at the ~50px they display and cannot be shown larger. They also
+read as three different styles beside each other and a fourth beside the flat generated board art.
+
+This is accepted, not overlooked: every art asset in the project is placeholder, and replacement is
+gated on a decision to publish that has not been made. See [CREDITS.md](CREDITS.md) for where each
+file came from - recorded now because provenance is free to write down today and guesswork later.
 
 They are illustrations, not tintable glyphs, so they sit alongside the generated `icon_*` set rather
 than replacing it - the flat glyphs still carry move/attack/hold and the stat rows.

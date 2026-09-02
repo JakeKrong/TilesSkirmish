@@ -23,7 +23,7 @@ is rewritten in place so its `.meta` — and therefore its GUID — is preserved
 every existing scene reference pointing at the right sprite.
 
 Only run it after changing a painting routine in `Assets/Editor/TilesSkirmishSetup.cs`. The skill art
-in `Assets/Art/Skills` is hand-drawn and never painted over; that pass only enforces import settings.
+in `Assets/Art/Skills` is external and never painted over; that pass only enforces import settings.
 
 ## The loop
 
@@ -680,7 +680,7 @@ top row slipping under the timer rail.
 
 ## Skill art
 
-The hand-authored skill illustrations live in `Assets/Art/Skills` and are imported by the setup
+The external skill illustrations live in `Assets/Art/Skills` and are imported by the setup
 script at max size 256 (they display around 50px; the full resolution is wasted download). The
 folder is **scanned**, not listed, so dropping a new drawing in and pointing a `SkillDef` at it
 needs no code change.
@@ -692,8 +692,14 @@ scenes: the character sheet's ability rows, the unit panel's skill block, and ea
 the order bar all show whichever skill they are actually about. On cooldown the art dims rather
 than disappearing.
 
-One skill is still on placeholder art: the Scouting Bird uses the bird sprite itself, which is
-honest stand-in work rather than a decision.
+**All eight are placeholder**, and they do not agree with each other: five are 512x512, while
+`Scouting_Bird` is 64x64 and `Swift_Step` and `Sword_Cleave` are 48x48 - below the 256 the importer
+caps at, so those three are soft at the ~50px they display and cannot be shown larger. They also
+read as three different styles beside each other and a fourth beside the flat generated board art.
+
+This is accepted, not overlooked: every art asset in the project is placeholder, and replacement is
+gated on a decision to publish that has not been made. See [CREDITS.md](CREDITS.md) for where each
+file came from - recorded now because provenance is free to write down today and guesswork later.
 
 They are illustrations, not tintable glyphs, so they sit alongside the generated `icon_*` set rather
 than replacing it - the flat glyphs still carry move/attack/hold and the stat rows.

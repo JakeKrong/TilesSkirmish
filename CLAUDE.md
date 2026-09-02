@@ -79,6 +79,13 @@ built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`. O
 `ExtraAbilities` is authored prose, and nothing reads it during a turn. Don't add a parallel
 description table.
 
+**Anything reachable by the mouse must be reachable by the keyboard cursor.** `CursorCell` /
+`CursorShown` / `InspectCell` is not a convenience for keyboard players — it is the touch contract.
+A finger has no hover state, so the cursor path (first input inspects, second commits) is the only
+model that ports to a phone, and mobile is a real target. Hover already carries two whole surfaces —
+the tile inspector via `UpdateHover`, the skill inspector via `HoveredSkill` — and each new
+hover-only affordance is a HUD rewrite deferred rather than avoided.
+
 **Anything the fog hides, hiding hides too.** A vanished unit must be invisible on the board *and*
 indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one predicate, and
 both surfaces ask it. A readout that treats "hidden" and "empty" differently leaks the position as

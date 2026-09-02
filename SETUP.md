@@ -425,8 +425,31 @@ Mouse works throughout; the keyboard covers everything too.
 | Planning | `1` Move, `2` Attack, `3` Hold, `Q` / `W` skills |
 | Aiming | `←` `↑` `→` `↓` move the cursor, `Enter` commits, `Esc` backs out |
 | Result | `Enter` fight again, `Esc` leave |
+| Rules overlay | `Esc` closes it, and closes *only* it |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
-| Lobby | a **Quit** button sits in the bottom-left corner |
+| Lobby | a **Quit** button sits in the bottom-left corner, and **How to Play** under the status line |
+
+### How to Play
+
+A **How to Play** button under the lobby's status line raises a full-screen overlay: two columns
+covering the goal, the five-second turn, the order bar, cover, the fog, the mists, and the tile
+inspector. `Esc` closes it, and while it is up `Esc` closes *only* it — quitting the whole game
+because someone finished reading the rules is the sort of thing you do to a player once. The scrim
+behind it is a raycast target, so nothing underneath can be clicked by accident either.
+
+Built by `TilesSkirmish/Rebuild How To Play`, but the **copy is not in the builder**. `LobbyUI`
+writes both columns at runtime so the cover figures come from `TerrainLibrary` rather than from
+memory — a rules page that disagrees with the rules is worse than no rules page. Only numbers a
+balance pass would move are generated; the prose around them is authored, because nothing reads
+prose during a turn.
+
+The one figure still typed by hand is the five-second turn, which lives on the **Match** object in
+the Game scene and is not reachable from the lobby. It is the game's identity rather than a balance
+knob, so the drift risk is low - but it is the line to change if `planningSeconds` ever does.
+
+There are no screenshots in it. Everything it explains is either a rule or a keystroke, and the two
+surfaces a picture would help with most - the board and the tile inspector - are exactly the ones a
+new player is looking at while they read. Worth revisiting if a playtest says otherwise.
 
 Aiming starts on the nearest visible enemy for Attack and Skill, and on the nearest tile for Move.
 The cursor prefers a straight line in the direction pressed and falls back to the closest

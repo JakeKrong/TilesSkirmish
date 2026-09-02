@@ -239,6 +239,125 @@ public static class UiBuilder
     /// everyone. The single skill picture and its stack of "ready in 2" lines become one tile per
     /// skill, with the turns left painted over the art instead of spelled out beside it.
     /// </summary>
+    /// <summary>
+    /// The rules overlay, and the button in the lobby that raises it.
+    ///
+    /// Built here rather than dragged because it is two columns of text inside a framed panel on
+    /// top of a full-screen scrim, and every one of those numbers wants to be readable next to the
+    /// numbers around it. The copy itself is not here - LobbyUI writes it at runtime so the cover
+    /// figures can come from TerrainLibrary rather than from a designer's memory.
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild How To Play")]
+    public static void RebuildHowToPlay()
+    {
+        Scene scene = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        var lobby = FindBehaviour<TilesSkirmish.LobbyUI>(scene);
+        if (canvas == null || lobby == null) { Debug.LogError("Lobby scene is not as expected."); return; }
+
+        var display = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(DisplayFontPath);
+        var body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+
+        // ---- the button, under the status line where the left column already reads downward
+        Transform quit = canvas.Find("QuitButton");
+        if (quit == null) { Debug.LogError("No QuitButton to clone the help button from."); return; }
+
+        if (canvas.Find("HelpButton") == null) CloneButton(quit.gameObject, canvas, "HelpButton");
+        Place(canvas, "HelpButton", -318f, -222f, 400f, 44f);
+        SeedButtonCaption(canvas, "HelpButton", "How to Play");
+
+        // ---- the overlay: scrim first so everything else sits on top of it
+        RectTransform panel = Place(canvas, "HelpPanel", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+
+        RectTransform scrim = Place(panel.transform, "Scrim", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+        var scrimImage = Ensure<Image>(scrim.gameObject);
+        scrimImage.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        scrimImage.color = new Color(0.02f, 0.02f, 0.04f, 0.86f);
+        scrimImage.raycastTarget = true;   // swallows clicks meant for the picker behind it
+        scrim.SetSiblingIndex(0);
+
+        RectTransform frame = Place(panel.transform, "Frame", 0f, 0f, 1140f, 616f);
+        Panel(frame, canvas);
+
+        Transform frameT = frame.transform;
+        var topLeft = new Vector2(0f, 1f);
+        var topStretch = new Vector2(1f, 1f);
+
+        RectTransform header = Place(frameT, "Header", 0f, -3f, -6f, 34f, topLeft, topStretch);
+        HeaderStrip(header, frameT);
+        RectTransform headerTitle = Place(header.transform, "Title", 16f, 0f, 400f, 22f,
+            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
+        Label(headerTitle, display, 14, "HOW TO PLAY", TextAlignmentOptions.Left,
+            new Color(0.74f, 0.71f, 0.66f));
+
+        // Two columns of 520 on a 1140 frame: 26 outside margins, 48 down the middle. The gutter is
+        // wider than the margins on purpose - it is the only thing telling the eye these are two
+        // columns rather than one very wide ragged one.
+        RectTransform left = Place(frameT, "LeftColumn", 26f, -50f, 520f, 548f, topLeft, topLeft);
+        Label(left, body, 16, "", TextAlignmentOptions.TopLeft, new Color(0.82f, 0.80f, 0.76f));
+
+        RectTransform right = Place(frameT, "RightColumn", 594f, -50f, 520f, 548f, topLeft, topLeft);
+        Label(right, body, 16, "", TextAlignmentOptions.TopLeft, new Color(0.82f, 0.80f, 0.76f));
+
+        if (frameT.Find("CloseButton") == null) CloneButton(quit.gameObject, frameT, "CloseButton");
+        Place(frameT, "CloseButton", 0f, 22f, 220f, 44f, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
+        SeedButtonCaption(frameT, "CloseButton", "Back  [Esc]");
+
+        WireHelp(lobby, canvas);
+
+        // Left on in the scene it would cover the lobby in the editor and confuse the next person
+        // to open it. LobbyUI.Start switches it off at runtime regardless.
+        panel.gameObject.SetActive(false);
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("How to Play rebuilt.");
+    }
+
+    /// <summary>
+    /// Copies an existing button so a new one inherits the scene's styling instead of guessing at
+    /// it. Persistent click handlers are stripped for the reason the order bar strips them: the
+    /// clone would fire the original's action as well as its own.
+    /// </summary>
+    static GameObject CloneButton(GameObject template, Transform parent, string name)
+    {
+        var clone = Object.Instantiate(template, parent);
+        clone.name = name;
+        clone.SetActive(true);
+
+        var button = clone.GetComponent<Button>();
+        if (button != null)
+            for (int i = button.onClick.GetPersistentEventCount() - 1; i >= 0; i--)
+                UnityEditor.Events.UnityEventTools.RemovePersistentListener(button.onClick, i);
+
+        return clone;
+    }
+
+    static void WireHelp(TilesSkirmish.LobbyUI lobby, Transform canvas)
+    {
+        var so = new SerializedObject(lobby);
+
+        so.FindProperty("helpButton").objectReferenceValue = Find<Button>(canvas, "HelpButton");
+        so.FindProperty("helpPanel").objectReferenceValue = FindObject(canvas, "HelpPanel");
+        so.FindProperty("helpCloseButton").objectReferenceValue = Find<Button>(canvas, "HelpPanel/Frame/CloseButton");
+        so.FindProperty("helpLeftText").objectReferenceValue = Label(canvas, "HelpPanel/Frame/LeftColumn");
+        so.FindProperty("helpRightText").objectReferenceValue = Label(canvas, "HelpPanel/Frame/RightColumn");
+
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static T Find<T>(Transform root, string path) where T : Component
+    {
+        Transform found = root.Find(path);
+        return found != null ? found.GetComponent<T>() : null;
+    }
+
+    static GameObject FindObject(Transform root, string path)
+    {
+        Transform found = root.Find(path);
+        return found != null ? found.gameObject : null;
+    }
+
     [MenuItem("TilesSkirmish/Rebuild Unit Panel")]
     public static void RebuildUnitPanel()
     {

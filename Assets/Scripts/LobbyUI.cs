@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text;
 using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
@@ -57,6 +58,17 @@ namespace TilesSkirmish
 
         /// <summary>Closes the game. Hidden on WebGL, where a page cannot shut its own tab.</summary>
         public Button quitButton;
+
+        [Header("How to play")]
+        public Button helpButton;
+        public Button helpCloseButton;
+
+        /// <summary>The whole overlay, scrim included. Switched off until asked for.</summary>
+        public GameObject helpPanel;
+
+        /// <summary>The two text columns. Filled at runtime - see <see cref="FillHelp"/>.</summary>
+        public TMP_Text helpLeftText;
+        public TMP_Text helpRightText;
 
         /// <summary>Character description. Belongs to the class, not to its skill, so it sits outside the skill card.</summary>
         public TMP_Text blurbText;
@@ -137,6 +149,11 @@ namespace TilesSkirmish
                 quitButton.onClick.AddListener(Quit);
             }
 
+            if (helpButton != null) helpButton.onClick.AddListener(delegate { ShowHelp(true); });
+            if (helpCloseButton != null) helpCloseButton.onClick.AddListener(delegate { ShowHelp(false); });
+            FillHelp();
+            ShowHelp(false);
+
             Refresh();
             ShowIdleHint();
         }
@@ -158,12 +175,140 @@ namespace TilesSkirmish
                     if (abilityRows[i] == null || abilityRows[i].root == null)
                         missing.Add("abilityRows[" + i + "]");
             if (nameInput == null) missing.Add("nameInput");
+            if (helpPanel == null) missing.Add("helpPanel");
+            if (helpButton == null) missing.Add("helpButton");
+            if (helpCloseButton == null) missing.Add("helpCloseButton");
+            if (helpLeftText == null) missing.Add("helpLeftText");
+            if (helpRightText == null) missing.Add("helpRightText");
             if (missing.Count == 0) return;
 
             Debug.LogError("LobbyUI is missing scene references: " + string.Join(", ", missing.ToArray())
                            + ".  Select the LobbyUI object in Lobby.unity and reconnect them in the "
                            + "Inspector, or 'git checkout Assets/Scenes/Lobby.unity' to restore the "
                            + "last committed wiring.");
+        }
+
+        void ShowHelp(bool show)
+        {
+            if (helpPanel != null) helpPanel.SetActive(show);
+
+            // The overlay covers the picker, and a name field still holding focus behind it would
+            // keep eating the keys the overlay wants.
+            if (show && nameInput != null && nameInput.isFocused)
+            {
+                nameInput.DeactivateInputField();
+                if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            }
+        }
+
+        /// <summary>
+        /// Fills the rules overlay.
+        ///
+        /// The cover figures are read out of <see cref="TerrainLibrary"/> rather than typed in,
+        /// for the same reason the character sheet derives its ability rows from the class asset:
+        /// a rules page that disagrees with the rules is worse than no rules page at all. Only the
+        /// numbers a balance pass would actually move are generated - the prose around them is
+        /// authored, because nothing reads prose during a turn.
+        /// </summary>
+        void FillHelp()
+        {
+            if (helpLeftText != null) helpLeftText.text = HelpLeft();
+            if (helpRightText != null) helpRightText.text = HelpRight();
+        }
+
+        static string Heading(string text)
+        {
+            return Ink.Loud(Ink.Warn, text) + "\n";
+        }
+
+        static string Key(string key)
+        {
+            return Ink.Loud(Ink.Keys, "[" + key + "]");
+        }
+
+        /// <summary>The cover table, built from the terrain rules the simulation actually reads.</summary>
+        static string CoverLine()
+        {
+            TerrainType[] shown = { TerrainType.Forest, TerrainType.Ruins, TerrainType.Rock };
+            var parts = new List<string>();
+
+            for (int i = 0; i < shown.Length; i++)
+            {
+                int cover = TerrainLibrary.CoverPercent(shown[i]);
+                parts.Add(Ink.Bold(TerrainLibrary.Name(shown[i])) + " "
+                          + Ink.Tint(Ink.Warn, cover >= 100 ? "stops anything" : cover + "%"));
+            }
+            return string.Join(Ink.Tint(Ink.Mute, "   -   "), parts.ToArray());
+        }
+
+        static string HelpLeft()
+        {
+            var sb = new StringBuilder();
+
+            sb.Append(Heading("THE GOAL"));
+            sb.AppendLine("Everyone musters on one grid. The mists close in, and the last fighter "
+                          + "standing takes the field.");
+            sb.AppendLine();
+
+            sb.Append(Heading("A TURN IS FIVE SECONDS"));
+            sb.AppendLine("Choose one order, then choose the tile to aim it at. When the clock runs "
+                          + "out, every player's order resolves at the " + Ink.Bold("same instant")
+                          + " - nobody goes first.");
+            sb.AppendLine();
+            sb.AppendLine("Orders are given blind, so plan around what the rules promise rather than "
+                          + "what you hope. Two fighters stepping into one tile settle it by "
+                          + Ink.Bold("Strength") + ": the stronger takes it, the other stays put, and "
+                          + "equal Strength means neither moves.");
+            sb.AppendLine();
+
+            sb.Append(Heading("YOUR ORDERS"));
+            sb.AppendLine(Key("1") + " " + Ink.Bold("Move") + Ink.Tint(Ink.Mute, " - one tile, any of the eight directions."));
+            sb.AppendLine(Key("2") + " " + Ink.Bold("Attack") + Ink.Tint(Ink.Mute, " - strike a tile within your reach."));
+            sb.AppendLine(Key("3") + " " + Ink.Bold("Hold") + Ink.Tint(Ink.Mute, " - stand fast and recover health."));
+            sb.AppendLine(Key("Q") + " " + Key("W") + " " + Ink.Bold("Skills")
+                          + Ink.Tint(Ink.Mute, " - what your class can do that nobody else can, each on its own cooldown."));
+            sb.AppendLine();
+            sb.Append("Pick the order, then the tile. Arrow keys move a cursor and " + Key("Enter")
+                      + " commits it, so a mouse is never required.");
+
+            return sb.ToString();
+        }
+
+        static string HelpRight()
+        {
+            var sb = new StringBuilder();
+
+            sb.Append(Heading("TERRAIN STOPS ARROWS"));
+            sb.AppendLine("Cover is what stops a shot - not what you can see. Every tile the shot "
+                          + "crosses adds its cover, and so does the tile you are aiming at. Reach "
+                          + Ink.Loud(Ink.Bad, "100%") + " and the shot cannot be taken at all.");
+            sb.AppendLine();
+            sb.AppendLine(CoverLine());
+            sb.AppendLine();
+            sb.AppendLine("The square you fire " + Ink.Bold("from") + " never counts. Cover is something "
+                          + "you put between yourself and an archer, not something you stand in and "
+                          + "wear - and at arm's length there is nothing in between, so a sword hardly "
+                          + "notices it.");
+            sb.AppendLine();
+
+            sb.Append(Heading("YOU SEE WHAT YOUR FIGHTER SEES"));
+            sb.AppendLine("Woods and crags block line of sight, and an enemy is drawn only while "
+                          + "genuinely visible. You can still shoot at ground you cannot see - you "
+                          + "simply will not know what is standing on it.");
+            sb.AppendLine();
+
+            sb.Append(Heading("THE MISTS"));
+            sb.AppendLine("Safe ground shrinks every few turns, and standing outside it costs health "
+                          + "every single turn. The board marks the wall you must not step past, and "
+                          + "warns you the turn before it moves.");
+            sb.AppendLine();
+
+            sb.Append(Heading("READ THE TILE FIRST"));
+            sb.Append("Point at any tile - or move the cursor with the arrow keys - and the panel "
+                      + "below your fighter says what terrain is there, how far off it is, and exactly "
+                      + "what cover would take off your shot.");
+
+            return sb.ToString();
         }
 
         /// <summary>Remembered as it is typed, so a name survives a crash or an alt-F4.</summary>
@@ -175,6 +320,15 @@ namespace TilesSkirmish
         void Update()
         {
             UpdateStatTip();
+
+            // The rules overlay owns the keyboard while it is up. Escape backs out of it rather
+            // than out of the game - quitting the whole game because someone finished reading is
+            // the sort of thing you only do to a player once.
+            if (helpPanel != null && helpPanel.activeSelf)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) ShowHelp(false);
+                return;
+            }
 
             // While the name field has focus the letter keys belong to it. Without this, typing
             // "Dave" would step the class picker on the D and A, and Escape would quit the game

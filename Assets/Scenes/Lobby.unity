@@ -5020,7 +5020,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0bbfc6ff948863e4096004579a1496ed, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.LobbyUI
-  gameVersion: 1
   fixedRegion: asia
   classButtons:
   - {fileID: 1112274294}

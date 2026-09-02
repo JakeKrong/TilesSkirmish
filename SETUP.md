@@ -478,8 +478,19 @@ beyond the room name**, and mismatching either puts players in separate rooms th
 
 **App version.** `PhotonNetwork.ConnectUsingSettings` assigns `GameVersion` from the settings asset
 (where it is blank), so setting `PhotonNetwork.GameVersion` *before* connecting is silently
-discarded - PUN's own docs say to set it right after. `LobbyUI.Connect` now applies `gameVersion`
-immediately after the connect call, so every client authenticates under the same string.
+discarded - PUN's own docs say to set it right after. `LobbyUI.Connect` applies it immediately after
+the connect call, so every client authenticates under the same string.
+
+That string is `LobbyUI.GameVersion`, which reads **Player Settings' version** rather than a field
+typed on the Lobby object. It was an inspector field defaulting to `"1"` and was never once changed,
+which is precisely the failure it existed to prevent: class stats live in `Class_*.asset` and every
+client reads its own copy, so a player still running the previous build authenticated under the same
+`"1"`, joined the same room, and resolved turns against different numbers. That looks like a desync
+bug and is not one.
+
+**So bumping the version in Player Settings is what separates one build's players from the next's**,
+and it is the one number to change. Treat it as part of making a build, alongside tagging the commit
+you built from - a balance change is a version bump, and now there is a single place to make it.
 
 **Region.** With `FixedRegion` blank each client pings and picks its own lowest-latency region, and
 rooms do not span regions - two players in different parts of the world both "join GREAT_HALL" and

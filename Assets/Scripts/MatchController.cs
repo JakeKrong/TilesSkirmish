@@ -1308,7 +1308,7 @@ namespace TilesSkirmish
 
                     Reveal(i, log);
                     log.AppendLine(Units[i].Nick + " calls down " + skill.Name + ".");
-                    Strike(i, acting[i].TargetCell, skill.Damage, false, hits, damage, log, "strikes");
+                    Strike(i, acting[i].TargetCell, skill.Damage, skill.IgnoresCover, hits, damage, log, "strikes");
                     continue;
                 }
 
@@ -1323,7 +1323,6 @@ namespace TilesSkirmish
                 Reveal(i, log);
                 log.AppendLine(Units[i].Nick + " looses " + skill.Name + ".");
 
-                bool ignoresCover = Units[i].Class == UnitClass.Mage;
                 for (int dy = -skill.Radius; dy <= skill.Radius; dy++)
                 {
                     for (int dx = -skill.Radius; dx <= skill.Radius; dx++)
@@ -1331,7 +1330,7 @@ namespace TilesSkirmish
                         int x = Map.X(center) + dx, y = Map.Y(center) + dy;
                         if (!Map.InBounds(x, y)) continue;
 
-                        Strike(i, Map.Index(x, y), skill.Damage, ignoresCover, hits, damage, log, "scorches");
+                        Strike(i, Map.Index(x, y), skill.Damage, skill.IgnoresCover, hits, damage, log, "scorches");
                     }
                 }
             }

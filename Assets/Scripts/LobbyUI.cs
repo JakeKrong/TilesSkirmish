@@ -307,7 +307,7 @@ namespace TilesSkirmish
             for (int slot = 0; slot < def.SkillCount; slot++)
             {
                 SkillDef skill = def.SkillAt(slot);
-                row = Write(row, skill.Icon, skill.Name, AbilityRole.Active, skill.Cooldown, skill.Text);
+                row = Write(row, skill.Icon, skill.Name, AbilityRole.Active, skill.Cooldown, SkillText(skill));
             }
 
             if (def.Passive != PassiveKind.None)
@@ -331,6 +331,16 @@ namespace TilesSkirmish
             for (int i = row; i < abilityRows.Length; i++)
                 if (abilityRows[i] != null && abilityRows[i].root != null)
                     abilityRows[i].root.SetActive(false);
+        }
+
+        /// <summary>
+        /// A skill's row: the authored line, plus the one clause the simulation can contradict.
+        /// Cover-piercing is a field the resolver reads, so it is appended rather than left to the
+        /// prose - the same reason the attack row is generated instead of written.
+        /// </summary>
+        static string SkillText(SkillDef skill)
+        {
+            return skill.IgnoresCover ? skill.Text + " " + skill.CoverClause() : skill.Text;
         }
 
         static string AttackText(ClassDef def)

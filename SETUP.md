@@ -197,8 +197,11 @@ place something takes damage.
 | Water | impassable, see over it |
 | Ruins | passable, **50% cover** |
 
-Cover reduces incoming damage; Fireball ignores it. Woods and crags block both sight and shots,
-so they double as ambush points — the fog means an Archer's range is worthless without vision.
+Cover reduces incoming damage. A skill can punch through it — `SkillDef.IgnoresCover`, a tick on the
+skill itself rather than a rule about the class carrying it, so giving a second skill the same bite
+is an asset edit and not another branch in the resolver. Fireball is the one that has it today.
+Woods and crags block both sight and shots, so they double as ambush points — the fog means an
+Archer's range is worthless without vision.
 
 ## Fog of war and the zone
 

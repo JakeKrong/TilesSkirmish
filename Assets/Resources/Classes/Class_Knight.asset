@@ -28,6 +28,7 @@ MonoBehaviour:
     Range: 0
     Radius: 0
     Damage: 0
+    IgnoresCover: 0
     Cooldown: 3
     Icon: {fileID: 21300000, guid: a9b782d9849f58149a31b3fa25266b84, type: 3}
   Passive: 1

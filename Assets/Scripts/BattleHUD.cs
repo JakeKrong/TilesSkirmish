@@ -406,6 +406,7 @@ namespace TilesSkirmish
 
             builder.Length = 0;
             builder.Append(Ink.Tint(Ink.Mute, skill.Text));
+            if (skill.IgnoresCover) builder.Append(" " + skill.CoverClause());
             if (skill.Cooldown > 0)
                 builder.Append("\n" + Ink.Tint(Ink.Mute, "Recharges over ")
                                + Ink.Loud(Ink.Warn, skill.Cooldown.ToString())

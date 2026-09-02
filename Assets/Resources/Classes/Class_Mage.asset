@@ -24,10 +24,11 @@ MonoBehaviour:
   Skills:
   - Name: Fireball
     Kind: 1
-    Text: 3x3 blast at range 4. Ignores cover.
+    Text: 3x3 blast at range 4.
     Range: 4
     Radius: 1
     Damage: 11
+    IgnoresCover: 1
     Cooldown: 4
     Icon: {fileID: 21300000, guid: d283aa41dff39c94dbc77b7974bc4fcc, type: 3}
   - Name: Wayward Bolt
@@ -36,6 +37,7 @@ MonoBehaviour:
     Range: 0
     Radius: 0
     Damage: 5
+    IgnoresCover: 0
     Cooldown: 4
     Icon: {fileID: 21300000, guid: 9fd2138735bc2d3469fbf73a24aea24d, type: 3}
   Passive: 0

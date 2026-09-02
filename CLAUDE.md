@@ -92,7 +92,9 @@ write `== attacker` — sides are a named rule so teams would be one edit.
 **A class's skills live in `ClassDef.Skills`, capped at `ClassLibrary.MaxSkills`.** Read a slot
 through `SkillAt`, never by indexing — it returns null for an empty or half-authored slot instead of
 throwing mid-resolution. Each `SkillKind` is handled in exactly one resolve step, named in the
-comment beside the enum member. Raising `MaxSkills` widens the order bar and the per-unit cooldown
+comment beside the enum member. What a skill does is a field on the skill, never a test on the class
+holding it — cover-piercing used to be `Class == Mage` inside the blast branch, which meant a second
+cover-piercing skill needed resolver surgery instead of a tick in the Inspector. Raising `MaxSkills` widens the order bar and the per-unit cooldown
 array in every turn payload, so it is not a free knob.
 
 ## Architecture notes

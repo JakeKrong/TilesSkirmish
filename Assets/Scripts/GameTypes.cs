@@ -62,11 +62,26 @@ namespace TilesSkirmish
 
         public int Damage;
 
+        [Tooltip("Punches through the cover the target is standing in. This belongs to the skill, " +
+                 "not to the class that happens to carry it - a second cover-piercing skill should " +
+                 "be a tick here, not another branch in the resolver.")]
+        public bool IgnoresCover;
+
         [Tooltip("Turns before it can be used again. The turn it is cast does not count down.")]
         public int Cooldown;
 
         [Tooltip("Art for the order-bar button and the lobby's ability row.")]
         public Sprite Icon;
+
+        /// <summary>
+        /// The cover clause both description surfaces say, worded once and derived from the flag
+        /// rather than authored, so a skill that stops piercing cover stops claiming to. Empty
+        /// for a skill that cover works against.
+        /// </summary>
+        public string CoverClause()
+        {
+            return IgnoresCover ? Ink.Loud(Ink.Warn, "Ignores cover.") : string.Empty;
+        }
     }
 
     /// <summary>What kind of entry an ability row is. Display only - it picks the label and colour.</summary>

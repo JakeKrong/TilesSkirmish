@@ -28,6 +28,7 @@ MonoBehaviour:
     Range: 5
     Radius: 1
     Damage: 6
+    IgnoresCover: 0
     Cooldown: 3
     Icon: {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
   - Name: Scouting Bird
@@ -37,6 +38,7 @@ MonoBehaviour:
     Range: 3
     Radius: 2
     Damage: 0
+    IgnoresCover: 0
     Cooldown: 3
     Icon: {fileID: 21300000, guid: 37ef43a9ba6ff1b499e0e55625f15b0b, type: 3}
   Passive: 0

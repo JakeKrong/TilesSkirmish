@@ -784,7 +784,7 @@ namespace TilesSkirmish
             }
             if (type == OrderType.Attack)
             {
-                Map.CellsInSight(me.Cell, def.AttackRange, into);
+                Map.CellsInReach(me.Cell, def.AttackRange, into);
                 return;
             }
 
@@ -798,7 +798,7 @@ namespace TilesSkirmish
                     break;
 
                 case SkillKind.Teleport:
-                    Map.CellsInSight(me.Cell, skill.Range, scratch);
+                    Map.CellsInReach(me.Cell, skill.Range, scratch);
                     for (int i = 0; i < scratch.Count; i++)
                         if (Map.IsPassable(scratch[i])) into.Add(scratch[i]);
                     break;
@@ -826,7 +826,7 @@ namespace TilesSkirmish
                     break;
 
                 default:
-                    Map.CellsInSight(me.Cell, skill.Range, into);
+                    Map.CellsInReach(me.Cell, skill.Range, into);
                     break;
             }
         }
@@ -1444,7 +1444,10 @@ namespace TilesSkirmish
                 {
                     int target = acting[i].TargetCell;
                     if (Map.Distance(Units[i].Cell, target) > def.AttackRange) continue;
-                    if (!Map.HasLineOfSight(Units[i].Cell, target)) continue;
+
+                    // Cover, not sight, is what stops a shot. Anything short of total only takes a
+                    // bite out of the damage, and ApplyCover does that where the blow lands.
+                    if (Map.CoverBetween(Units[i].Cell, target) >= 100) continue;
 
                     Reveal(i, log);
                     Strike(i, target, def.AttackDamage, false, hits, damage, log, "hits");
@@ -1476,7 +1479,11 @@ namespace TilesSkirmish
 
                 int center = acting[i].TargetCell;
                 if (Map.Distance(Units[i].Cell, center) > skill.Range) continue;
-                if (!Map.HasLineOfSight(Units[i].Cell, center)) continue;
+
+                // Where the blast can be *placed*. Each cell it then covers works out its own cover
+                // from the caster inside Strike, so a unit sheltering at the edge of the blast is
+                // spared even though the centre was reachable.
+                if (!skill.IgnoresCover && Map.CoverBetween(Units[i].Cell, center) >= 100) continue;
 
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
@@ -1524,7 +1531,16 @@ namespace TilesSkirmish
             int victim = UnitAt(cell);
             if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return;
 
-            int dealt = ApplyCover(baseDamage, Units[victim], ignoresCover);
+            int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], ignoresCover);
+
+            // Fully covered: the blow never reached them. Said out loud, because a blast that
+            // visibly washed over someone and did nothing otherwise reads as a bug.
+            if (dealt <= 0)
+            {
+                log.AppendLine(Units[victim].Nick + " is shielded from " + Units[attacker].Nick + ".");
+                return;
+            }
+
             damage[victim] += dealt;
             log.AppendLine(Units[attacker].Nick + " " + verb + " " + Units[victim].Nick + " for " + dealt + ".");
         }
@@ -1843,12 +1859,22 @@ namespace TilesSkirmish
             }
         }
 
-        int ApplyCover(int baseDamage, UnitState victim, bool ignoresCover)
+        /// <summary>
+        /// What a blow actually lands for, after everything between the two of them and whatever
+        /// the victim is standing in.
+        ///
+        /// Cover is measured from the attacker rather than read off the victim's tile, so the same
+        /// call answers for a cleave flank and for each cell of a blast without any of them working
+        /// it out separately. Total cover returns zero rather than the one-point floor: the floor
+        /// exists so a heavily shielded hit still stings, and a shot that never arrived should not.
+        /// </summary>
+        int ApplyCover(int baseDamage, int fromCell, UnitState victim, bool ignoresCover)
         {
             float dealt = baseDamage;
             if (!ignoresCover)
             {
-                int cover = TerrainLibrary.CoverPercent(Map.At(victim.Cell));
+                int cover = Map.CoverBetween(fromCell, victim.Cell);
+                if (cover >= 100) return 0;
                 dealt *= (100 - cover) / 100f;
             }
             if (victim.Guarding) dealt *= 0.5f;

@@ -51,6 +51,13 @@ namespace TilesSkirmish
         /// <summary>Three values sitting beside the health / damage / sight icons, in that order.</summary>
         public TMP_Text[] statValues;
 
+        [Tooltip("Areas that raise the stat explanation, one per stat, in the same order.")]
+        public RectTransform[] statHitboxes;
+
+        [Tooltip("The explanation popup itself, switched off until a stat is hovered.")]
+        public GameObject statTip;
+        public TMP_Text statTipText;
+
         /// <summary>Name of the class, at the head of the character sheet.</summary>
         public TMP_Text sheetTitleText;
 
@@ -154,6 +161,8 @@ namespace TilesSkirmish
 
         void Update()
         {
+            UpdateStatTip();
+
             // While the name field has focus the letter keys belong to it. Without this, typing
             // "Dave" would step the class picker on the D and A, and Escape would quit the game
             // mid-word.
@@ -195,6 +204,49 @@ namespace TilesSkirmish
                 if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
         }
 
+        /// <summary>
+        /// A one-line explanation of whichever stat the pointer is resting on.
+        ///
+        /// Health and Sight almost explain themselves; Strength does not, and a bare number beside
+        /// a word the player has never seen in a game before is worth nothing. Rather than write
+        /// three labels long enough to explain themselves and wreck the row, the row stays terse
+        /// and the explanation appears when asked for.
+        /// </summary>
+        void UpdateStatTip()
+        {
+            if (statTip == null || statTipText == null) return;
+
+            int over = -1;
+            for (int i = 0; i < statHitboxes.Length && i < StatTips.Length; i++)
+            {
+                if (statHitboxes[i] == null) continue;
+                if (!RectTransformUtility.RectangleContainsScreenPoint(
+                        statHitboxes[i], Input.mousePosition, null)) continue;
+
+                over = i;
+                break;
+            }
+
+            statTip.SetActive(over >= 0);
+            if (over < 0) return;
+
+            statTipText.text = Ink.Bold(StatNames[over]) + Ink.Tint(Ink.Mute, "\n" + StatTips[over]);
+
+            // Follows the stat it is describing rather than the pointer: a box that moves with the
+            // mouse is harder to read than one that stays put while you look at it.
+            var tip = (RectTransform)statTip.transform;
+            tip.position = statHitboxes[over].position;
+        }
+
+        static readonly string[] StatNames = { "Health", "Strength", "Sight" };
+
+        static readonly string[] StatTips =
+        {
+            "Damage you can take before you fall. Holding your ground recovers 2 a turn.",
+            "Who wins a tile two fighters step into. Higher takes it; equal and neither moves.",
+            "How far you see. Woods and crags block line of sight, so reach without vision is wasted.",
+        };
+
         void Select(int index)
         {
             if (index == selected) return;
@@ -223,8 +275,10 @@ namespace TilesSkirmish
 
             if (statValues != null && statValues.Length >= 3)
             {
+                // Damage is not here on purpose: it belongs to the basic attack, which says so in
+                // its own row, and repeating it made the panel look like the attack was a stat.
                 statValues[0].text = Ink.Loud(Ink.Good, def.MaxHp.ToString());
-                statValues[1].text = Ink.Loud(Ink.Bad, def.AttackDamage.ToString());
+                statValues[1].text = Ink.Loud(Ink.Warn, def.Strength.ToString());
                 statValues[2].text = Ink.Loud(Ink.Cool, def.Vision.ToString());
             }
 
@@ -234,12 +288,13 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Lays the class's abilities into the sheet: the basic attack, the active skill, then
-        /// whatever <see cref="ClassDef.ExtraAbilities"/> adds, up to the number of rows the sheet has.
+        /// Lays the class's abilities into the sheet: the basic attack, then a row per skill slot,
+        /// then whatever <see cref="ClassDef.ExtraAbilities"/> adds, up to the rows the sheet has.
         ///
-        /// The first two are built from the numbers the simulation actually reads rather than from
-        /// authored text, so they cannot promise something the game does not do - the same rule the
-        /// tile inspector's trait list follows.
+        /// Everything except the ExtraAbilities rows is built from what the simulation actually
+        /// reads - the combat numbers, the skill assets, the passive enum - rather than from
+        /// authored text, so those rows cannot promise something the game does not do. It is the
+        /// same rule the tile inspector's trait list follows.
         /// </summary>
         void FillAbilities(ClassDef def)
         {
@@ -247,13 +302,17 @@ namespace TilesSkirmish
 
             int row = 0;
 
-            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0,
-                Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
-                + Ink.Loud(Ink.Cool, def.AttackRange.ToString())
-                + ", moves " + Ink.Loud(Ink.Cool, def.MoveRange.ToString()) + " a tick");
+            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, AttackText(def));
 
-            row = Write(row, def.SkillIcon, def.SkillName, AbilityRole.Active, def.SkillCooldown,
-                def.SkillText);
+            for (int slot = 0; slot < def.SkillCount; slot++)
+            {
+                SkillDef skill = def.SkillAt(slot);
+                row = Write(row, skill.Icon, skill.Name, AbilityRole.Active, skill.Cooldown, skill.Text);
+            }
+
+            if (def.Passive != PassiveKind.None)
+                row = Write(row, def.PassiveIcon != null ? def.PassiveIcon : passiveIcon,
+                    PassiveName(def.Passive), AbilityRole.Passive, 0, PassiveText(def));
 
             if (def.ExtraAbilities != null)
             {
@@ -272,6 +331,37 @@ namespace TilesSkirmish
             for (int i = row; i < abilityRows.Length; i++)
                 if (abilityRows[i] != null && abilityRows[i].root != null)
                     abilityRows[i].root.SetActive(false);
+        }
+
+        static string AttackText(ClassDef def)
+        {
+            return Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
+                   + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
+        }
+
+        static string PassiveName(PassiveKind passive)
+        {
+            switch (passive)
+            {
+                case PassiveKind.Cleave: return "Sword Cleave";
+                default: return passive.ToString();
+            }
+        }
+
+        /// <summary>
+        /// Written from the enum and the class's own numbers, not authored on the asset. A passive
+        /// is a real rule, so its description has to come from the thing that implements it.
+        /// </summary>
+        static string PassiveText(ClassDef def)
+        {
+            switch (def.Passive)
+            {
+                case PassiveKind.Cleave:
+                    return "Every attack sweeps the three tiles facing the target, striking each for "
+                           + Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + ".";
+                default:
+                    return string.Empty;
+            }
         }
 
         /// <summary>Fills one row and returns the next free index, or the same index if the sheet is full.</summary>

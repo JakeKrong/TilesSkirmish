@@ -19,6 +19,22 @@ namespace TilesSkirmish
         public Sprite puffSprite;
         public Sprite wardSprite;
 
+        [Tooltip("Wide blade arc for a cleaving attack. Swept through the tiles the blow lands on.")]
+        public Sprite cleaveSprite;
+
+        [Tooltip("Scouting bird, one frame per wingbeat position. Cycled 0-1-2-1.")]
+        public Sprite[] birdSprites;
+
+        [Tooltip("Wingbeats per second. One beat is the whole 0-1-2-1 cycle, not one frame of it.")]
+        public float birdFlapRate = 2.2f;
+
+        [Tooltip("How far above its tile the bird is drawn, as a fraction of a tile.")]
+        [Range(0f, 0.8f)] public float birdAltitude = 0.34f;
+
+        /// <summary>Playback beat over which a newly cast bird crosses to its tile.</summary>
+        const float BirdLaunchAt = 0.08f;
+        const float BirdLandsAt = 0.68f;
+
         [Header("Fog and zone")]
         public Color fogUnseen = new Color(0.05f, 0.06f, 0.09f);
         public Color exploredTint = new Color(0.42f, 0.44f, 0.50f);
@@ -43,6 +59,9 @@ namespace TilesSkirmish
         public Color skillHighlight = new Color(0.78f, 0.52f, 0.95f, 0.50f);
         public Color confirmedHighlight = new Color(1f, 0.88f, 0.40f, 0.85f);
         public Color cursorColor = new Color(1f, 1f, 1f, 0.95f);
+
+        [Tooltip("Reach of a skill being hovered over in the unit panel. Dimmer than a live aim.")]
+        public Color previewHighlight = new Color(0.78f, 0.52f, 0.95f, 0.22f);
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
         [Header("Playback")]
@@ -54,6 +73,10 @@ namespace TilesSkirmish
                  "blocks line of sight, but nothing on the board said so until you opened the " +
                  "inspector. 1 turns the effect off.")]
         [Range(0.2f, 1f)] public float concealedAlpha = 0.55f;
+
+        [Tooltip("Opacity of your own unit while it is hidden. Only you ever see it - to everyone " +
+                 "else it is not drawn at all - so this is the cue that you are unseen.")]
+        [Range(0.1f, 1f)] public float vanishedAlpha = 0.42f;
 
         int width, height;
         SpriteRenderer[] tiles;
@@ -213,16 +236,31 @@ namespace TilesSkirmish
             RenderZone(match, fog, ref used);
 
             Color tint = HighlightColorFor(match.PendingType);
+
+            // A global skill lights the whole board, and the ordinary wash at that size is a solid
+            // sheet of colour rather than a range. Faded right down it still says "anywhere".
+            SkillDef aiming = match.PendingSkill;
+            if (aiming != null && aiming.Kind == SkillKind.Bolt) tint.a *= 0.22f;
+
             for (int i = 0; i < match.HighlightCells.Count; i++)
                 Paint(overlayRoot, highlightSprite, ref used, match.HighlightCells[i], tint, 2, 1f);
+
+            // The reach of a skill being hovered in the unit panel. Dimmer than a live aim, because
+            // this is showing you what an ability could do, not what you are about to do.
+            for (int i = 0; i < match.PreviewCells.Count; i++)
+                Paint(overlayRoot, highlightSprite, ref used, match.PreviewCells[i],
+                    previewHighlight, 2, 1f);
+
+            RenderCleavePreview(match, ref used);
 
             // A faint outline under the mouse, so hovering to inspect gives feedback even when
             // no order is being aimed.
             if (match.HoverCell >= 0 && match.HoverCell != match.CursorCell)
                 Paint(overlayRoot, highlightSprite, ref used, match.HoverCell, hoverColor, 1, 1f);
 
-            // The keyboard aiming cursor, pulsing so it reads apart from the range highlight.
-            if (match.CursorCell >= 0 && match.Phase == MatchPhase.Planning)
+            // The keyboard aiming cursor, pulsing so it reads apart from the range highlight. Only
+            // once the keyboard has actually been used to aim - see MatchController.CursorShown.
+            if (match.CursorShown && match.CursorCell >= 0 && match.Phase == MatchPhase.Planning)
             {
                 float pulse = 1.02f + 0.07f * Mathf.Sin(Time.time * 6f);
                 Paint(overlayRoot, highlightSprite, ref used, match.CursorCell, cursorColor, 4, pulse);
@@ -246,6 +284,7 @@ namespace TilesSkirmish
                 }
             }
 
+            RenderBirds(match, fog, ref used);
             RenderEffects(match, fog, ref used);
 
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
@@ -297,26 +336,107 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// The two tiles either side of the one a cleaving attack is aimed at, so the area is
+        /// visible while you are choosing rather than only once the blow has landed.
+        ///
+        /// Drawn in a paler wash than the target itself: they are struck, but they are not what you
+        /// picked, and colouring them identically made the three read as three separate choices.
+        /// </summary>
+        void RenderCleavePreview(MatchController match, ref int used)
+        {
+            if (match.PendingType != OrderType.Attack || match.Map == null) return;
+
+            UnitState me = match.LocalUnit();
+            if (me == null || !me.Alive) return;
+            if (ClassLibrary.Get(me.Class).Passive != PassiveKind.Cleave) return;
+
+            // While aiming, whatever the cursor is on; once committed, the tile actually chosen.
+            int at = match.OrderLocked ? match.PendingTarget : match.InspectCell;
+            if (at < 0) return;
+            if (!match.OrderLocked && !match.HighlightCells.Contains(at)) return;
+
+            int direction = match.Map.RingDirection(me.Cell, at);
+            if (direction < 0) return;
+
+            Color pale = attackHighlight;
+            pale.a *= 0.55f;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int cell = match.Map.RingStep(me.Cell, direction + side);
+                if (cell >= 0) Paint(overlayRoot, highlightSprite, ref used, cell, pale, 3, 1f);
+            }
+        }
+
+        /// <summary>
+        /// Scouting birds, drawn under the units and over the ring markers.
+        ///
+        /// A bird obeys the same fog as everything else, which is what makes it killable: an enemy
+        /// has to be able to see the thing that is watching them. Your own is always visible,
+        /// because it lights its own tile.
+        /// </summary>
+        void RenderBirds(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (birdSprites == null || birdSprites.Length == 0 || match.Birds.Count == 0) return;
+
+            int localActor = match.LocalActorNumber;
+
+            float beats = Time.time * birdFlapRate;
+            Sprite frame = birdSprites[FlapFrame(beats)];
+
+            // One rise and fall per wingbeat, so the bob is the wings doing something rather than a
+            // second animation running at its own speed.
+            float ride = Mathf.Sin(beats * Mathf.PI * 2f) * 0.05f;
+
+            for (int i = 0; i < match.Birds.Count; i++)
+            {
+                BirdState bird = match.Birds[i];
+                if (!fog.IsVisible(bird.Cell)) continue;
+
+                // A bird cast this turn exists in the state the moment the turn resolves. Drawing
+                // it here straight away put a copy on the tile while DrawBirdLaunch was still
+                // carrying another one across the board.
+                if (StillInFlight(match, bird)) continue;
+
+                Vector3 ground = CellToWorld(bird.Cell);
+
+                // The marker is the bird's shadow and its owner's colour at once. Without something
+                // on the ground a bird drawn this far up its tile looks like it belongs to the tile
+                // above - the ring is what pins it down.
+                Color ring = bird.OwnerActor == localActor
+                    ? new Color(1f, 0.85f, 0.30f, 0.75f)
+                    : PlayerColor(bird.OwnerActor) * new Color(1f, 1f, 1f, 0.75f);
+
+                PaintAt(overlayRoot, markerSprite, ref used, ground + new Vector3(0f, -tileSize * 0.10f, 0f),
+                    ring, 8, new Vector2(tileSize * 0.40f, tileSize * 0.17f), 0f);
+
+                PaintAt(overlayRoot, frame, ref used,
+                    ground + new Vector3(0f, tileSize * (birdAltitude + ride), 0f),
+                    Color.white, 9, new Vector2(tileSize * 0.60f, tileSize * 0.60f), 0f);
+            }
+        }
+
+        /// <summary>
         /// Single-frame effect sprites keyed off the playback clock: a projectile crosses before
         /// the blow lands, a slash sweeps on impact, a blast ring expands after it.
         /// </summary>
         void RenderEffects(MatchController match, FogOfWar fog, ref int used)
         {
             if (match.Phase != MatchPhase.Resolving) return;
-            if (match.TickActions == null || match.PrevCells == null || match.TickTargets == null) return;
+            if (match.TurnActions == null || match.PrevCells == null || match.TurnTargets == null) return;
 
             float t = match.ResolveT;
 
             for (int i = 0; i < match.Units.Count; i++)
             {
-                if (i >= match.TickActions.Length || i >= match.PrevCells.Length
-                    || i >= match.TickTargets.Length) continue;
+                if (i >= match.TurnActions.Length || i >= match.PrevCells.Length
+                    || i >= match.TurnTargets.Length) continue;
 
-                var action = (OrderType)match.TickActions[i];
+                var action = (OrderType)match.TurnActions[i];
                 if (action == OrderType.Wait || action == OrderType.Move) continue;
 
                 int from = match.PrevCells[i];
-                int target = match.TickTargets[i];
+                int target = match.TurnTargets[i];
                 if (!fog.IsVisible(from) && !fog.IsVisible(target)) continue;
 
                 ClassDef def = ClassLibrary.Get(match.Units[i].Class);
@@ -325,16 +445,23 @@ namespace TilesSkirmish
 
                 if (action == OrderType.Attack)
                 {
-                    if (def.AttackRange <= 1) DrawSlash(ref used, origin, destination, t);
-                    else DrawProjectile(ref used, origin, destination, t, arrowSprite, Color.white);
+                    if (def.Passive == PassiveKind.Cleave)
+                        DrawCleave(ref used, origin, destination, t);
+                    else if (def.AttackRange <= 1)
+                        DrawSlash(ref used, origin, destination, t);
+                    else
+                        DrawProjectile(ref used, origin, destination, t, arrowSprite, Color.white);
                     continue;
                 }
 
-                if (def.Skill == SkillKind.SelfGuard)
+                SkillDef skill = def.SkillAt(ClassLibrary.SkillSlot(action));
+                if (skill == null) continue;
+
+                if (skill.Kind == SkillKind.SelfGuard)
                 {
                     DrawWard(ref used, CellToWorld(match.Units[i].Cell), t);
                 }
-                else if (def.Skill == SkillKind.AreaBlast)
+                else if (skill.Kind == SkillKind.AreaBlast)
                 {
                     // A fireball travels as a glowing mote; a volley travels as an arrow.
                     bool fiery = match.Units[i].Class == UnitClass.Mage;
@@ -342,11 +469,24 @@ namespace TilesSkirmish
 
                     DrawProjectile(ref used, origin, destination, t,
                         fiery ? puffSprite : arrowSprite, ember);
-                    DrawBurst(ref used, destination, def.SkillRadius, t, ember);
+                    DrawBurst(ref used, destination, skill.Radius, t, ember);
                 }
-                else
+                else if (skill.Kind == SkillKind.Teleport)
                 {
                     DrawBlink(ref used, origin, CellToWorld(match.Units[i].Cell), t);
+                }
+                else if (skill.Kind == SkillKind.Scout)
+                {
+                    // The bird itself is drawn every frame it is alive; this is just the throw.
+                    DrawBirdLaunch(ref used, origin, destination, t);
+                }
+                else if (skill.Kind == SkillKind.Vanish)
+                {
+                    DrawVanish(ref used, origin, CellToWorld(match.Units[i].Cell), t);
+                }
+                else if (skill.Kind == SkillKind.Bolt)
+                {
+                    DrawBolt(ref used, destination, t);
                 }
             }
         }
@@ -363,6 +503,35 @@ namespace TilesSkirmish
                 new Color(1f, 1f, 1f, 1f - k), 7, tileSize * (0.75f + k * 0.45f), angle - 32f + k * 64f);
         }
 
+        /// <summary>
+        /// A sword sweeping through the three tiles a cleave strikes.
+        ///
+        /// The blade arc is drawn one tile out from the attacker and rotated from 45 degrees behind
+        /// the target to 45 degrees past it, so the ground it wipes is exactly the arc the rules
+        /// damage. That is the point of the effect: the AoE is invisible in the numbers, and a
+        /// player who only ever sees the tile they clicked will not learn the shape of it.
+        /// </summary>
+        void DrawCleave(ref int used, Vector3 from, Vector3 to, float t)
+        {
+            if (cleaveSprite == null) { DrawSlash(ref used, from, to, t); return; }
+            if (t < 0.18f || t > 0.78f) return;
+
+            float k = Mathf.InverseLerp(0.18f, 0.78f, t);
+            Vector3 direction = to - from;
+            if (direction.sqrMagnitude < 0.0001f) return;
+
+            float facing = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+
+            // Eased so the blade is quickest through the middle of the swing.
+            float swing = Mathf.SmoothStep(-45f, 45f, k);
+
+            // In fast, out slow: the fade is the trail.
+            float alpha = k < 0.25f ? Mathf.InverseLerp(0f, 0.25f, k) : 1f - Mathf.InverseLerp(0.25f, 1f, k);
+
+            PaintAt(overlayRoot, cleaveSprite, ref used, from,
+                new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * 3f, facing + swing);
+        }
+
         void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite, Color color)
         {
             if (t < 0.10f || t > 0.46f) return;
@@ -373,6 +542,66 @@ namespace TilesSkirmish
 
             float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
             PaintAt(overlayRoot, sprite, ref used, Vector3.Lerp(from, to, k), color, 7, tileSize * 0.62f, angle);
+        }
+
+        /// <summary>
+        /// The bird crossing to the tile it will watch: straight from the archer to the target,
+        /// then it settles. It is not rotated to face its flight the way an arrow is - a bird sent
+        /// west would fly upside down.
+        ///
+        /// The flight ends at exactly the height and position RenderBirds draws it at, so the
+        /// hand-off at <see cref="BirdLandsAt"/> is invisible.
+        /// </summary>
+        void DrawBirdLaunch(ref int used, Vector3 from, Vector3 to, float t)
+        {
+            if (birdSprites == null || birdSprites.Length == 0) return;
+            if (t < BirdLaunchAt || t > BirdLandsAt) return;
+
+            float k = Mathf.InverseLerp(BirdLaunchAt, BirdLandsAt, t);
+
+            Vector3 at = Vector3.Lerp(from, to, k);
+
+            // Climbs to cruising height over the first third and holds it, so the straight line
+            // still reads as flight rather than as a token sliding across the ground.
+            at.y += tileSize * birdAltitude * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(k * 3f));
+
+            // Wall-clock, like the hovering bird - a bird crossing the board should not visibly
+            // change gear the instant it arrives.
+            PaintAt(overlayRoot, birdSprites[FlapFrame(Time.time * birdFlapRate)], ref used,
+                at, Color.white, 9, tileSize * 0.60f, 0f);
+        }
+
+        /// <summary>
+        /// Whether a bird is still on its way to its tile, and so should not also be sitting on it.
+        /// </summary>
+        bool StillInFlight(MatchController match, BirdState bird)
+        {
+            if (match.Phase != MatchPhase.Resolving || match.ResolveT >= BirdLandsAt) return false;
+            if (match.TurnActions == null || match.TurnTargets == null) return false;
+
+            for (int i = 0; i < match.Units.Count; i++)
+            {
+                if (i >= match.TurnActions.Length || i >= match.TurnTargets.Length) continue;
+                if (match.Units[i].ActorNumber != bird.OwnerActor) continue;
+                if (match.TurnTargets[i] != bird.Cell) continue;
+
+                SkillDef cast = ClassLibrary.Get(match.Units[i].Class)
+                    .SkillAt(ClassLibrary.SkillSlot((OrderType)match.TurnActions[i]));
+
+                if (cast != null && cast.Kind == SkillKind.Scout) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Which frame a given number of elapsed wingbeats lands on. The cycle is 0-1-2-1, so the
+        /// loop never jumps from the bottom of the stroke straight back to the top.
+        /// </summary>
+        int FlapFrame(float beats)
+        {
+            int[] cycle = { 0, 1, 2, 1 };
+            int step = Mathf.Abs(Mathf.FloorToInt(beats * cycle.Length)) % cycle.Length;
+            return Mathf.Min(cycle[step], birdSprites.Length - 1);
         }
 
         void DrawBurst(ref int used, Vector3 at, int radius, float t, Color color)
@@ -390,6 +619,57 @@ namespace TilesSkirmish
             float pulse = 1f + 0.10f * Mathf.Sin(t * Mathf.PI * 4f);
             PaintAt(overlayRoot, wardSprite, ref used, at,
                 new Color(0.55f, 0.85f, 0.95f, 0.85f * (1f - t * 0.4f)), 7, tileSize * 1.3f * pulse, 0f);
+        }
+
+        /// <summary>
+        /// Vanishing, then stepping. The order matters and is the whole read of the ability: the
+        /// shadow closes over the caster first, and only then do they move - so what an onlooker
+        /// sees is someone disappearing, not someone appearing somewhere else.
+        ///
+        /// The step may be to the tile they are already on, in which case only the shroud plays.
+        /// </summary>
+        void DrawVanish(ref int used, Vector3 from, Vector3 to, float t)
+        {
+            const float shroudUntil = 0.45f;
+            var shade = new Color(0.42f, 0.34f, 0.58f);
+
+            if (t < shroudUntil)
+            {
+                // Drawing in on the caster rather than bursting out, so it reads as being covered.
+                float k = Mathf.InverseLerp(0f, shroudUntil, t);
+                PaintAt(overlayRoot, puffSprite, ref used, from,
+                    new Color(shade.r, shade.g, shade.b, 0.30f + k * 0.55f), 7,
+                    tileSize * (1.35f - k * 0.65f), 0f);
+                return;
+            }
+
+            if ((to - from).sqrMagnitude < 0.0001f) return;
+
+            float j = Mathf.InverseLerp(shroudUntil, 1f, t);
+            PaintAt(overlayRoot, puffSprite, ref used, to,
+                new Color(shade.r, shade.g, shade.b, 0.55f * (1f - j)), 7,
+                tileSize * (0.55f + j * 0.55f), 0f);
+        }
+
+        /// <summary>
+        /// A bolt out of nothing. There is no travel to draw - the caster may be on the far side of
+        /// the map and is very often not visible at all - so this is only the strike, a hard flash
+        /// that collapses onto the tile.
+        /// </summary>
+        void DrawBolt(ref int used, Vector3 at, float t)
+        {
+            if (t < 0.20f || t > 0.80f) return;
+
+            float k = Mathf.InverseLerp(0.20f, 0.80f, t);
+            var spark = new Color(0.72f, 0.86f, 1f);
+
+            // Collapsing inwards, not expanding: the strike arrives rather than radiates.
+            PaintAt(overlayRoot, burstSprite, ref used, at,
+                new Color(spark.r, spark.g, spark.b, 1f - k), 7,
+                tileSize * (2.2f - k * 1.4f), k * 90f);
+
+            PaintAt(overlayRoot, puffSprite, ref used, at,
+                new Color(1f, 1f, 1f, (1f - k) * 0.85f), 7, tileSize * (0.35f + k * 0.5f), 0f);
         }
 
         void DrawBlink(ref int used, Vector3 from, Vector3 to, float t)
@@ -422,6 +702,14 @@ namespace TilesSkirmish
         void PaintAt(Transform root, Sprite sprite, ref int used, Vector3 position, Color color,
             int sortingOrder, float size, float rotation)
         {
+            PaintAt(root, sprite, ref used, position, color, sortingOrder,
+                new Vector2(size, size), rotation);
+        }
+
+        /// <summary>Non-square overload - a bird's ground marker is an ellipse, not a circle.</summary>
+        void PaintAt(Transform root, Sprite sprite, ref int used, Vector3 position, Color color,
+            int sortingOrder, Vector2 size, float rotation)
+        {
             if (sprite == null) return;
 
             while (overlays.Count <= used)
@@ -437,7 +725,7 @@ namespace TilesSkirmish
             sr.color = color;
             sr.sortingOrder = sortingOrder;
             sr.transform.position = position;
-            sr.transform.localScale = Vector3.one * size;
+            sr.transform.localScale = new Vector3(size.x, size.y, 1f);
             sr.transform.localRotation = Quaternion.Euler(0f, 0f, rotation);
         }
 
@@ -475,12 +763,17 @@ namespace TilesSkirmish
                 UnitState unit = match.Units[i];
                 bool isLocal = i == localIndex;
 
-                // A unit that dies this tick stays on screen until the playback finishes.
+                // A unit that dies this turn stays on screen until the playback finishes.
                 bool existed = playing && match.PrevCells != null && i < match.PrevCells.Length;
                 bool alive = unit.Alive || (playing && existed);
                 bool anchoredAt = fog.IsVisible(unit.Cell)
                                   || (existed && fog.IsVisible(match.PrevCells[i]));
-                bool show = alive && (isLocal || anchoredAt);
+
+                // Hiding beats line of sight: a vanished enemy is not drawn even standing in the
+                // open next to you. Your own is always drawn - you need to see the piece you are
+                // giving orders to - just faded, so you can tell you are hidden.
+                bool hiddenFromMe = match.IsHiddenFrom(unit, match.LocalActorNumber);
+                bool show = alive && !hiddenFromMe && (isLocal || anchoredAt);
 
                 units[i].enabled = show;
                 rings[i].enabled = show;
@@ -498,7 +791,9 @@ namespace TilesSkirmish
                 float floor = isLocal ? Mathf.Lerp(1f, concealedAlpha, 0.5f) : concealedAlpha;
                 float hidden = Mathf.Lerp(1f, floor, cover);
 
-                units[i].color = new Color(1f, 1f, 1f, unit.Alive ? hidden : hidden * 0.35f);
+                float vanished = unit.Hidden ? vanishedAlpha : 1f;
+                units[i].color = new Color(1f, 1f, 1f,
+                    (unit.Alive ? hidden : hidden * 0.35f) * vanished);
 
                 Vector3 position = PositionFor(match, i, action, t, playing);
                 units[i].transform.position = position;
@@ -509,7 +804,7 @@ namespace TilesSkirmish
                 // The ring fades with the figure. Leaving it solid would keep pointing at exactly the
                 // unit the woods are meant to be hiding.
                 Color ring = isLocal ? new Color(1f, 0.85f, 0.30f, 0.95f) : PlayerColor(unit.ActorNumber);
-                ring.a *= hidden;
+                ring.a *= hidden * vanished;
                 rings[i].color = ring;
             }
         }
@@ -538,8 +833,8 @@ namespace TilesSkirmish
 
         static OrderType ActionFor(MatchController match, int index)
         {
-            if (match.TickActions == null || index >= match.TickActions.Length) return OrderType.Wait;
-            return (OrderType)match.TickActions[index];
+            if (match.TurnActions == null || index >= match.TurnActions.Length) return OrderType.Wait;
+            return (OrderType)match.TurnActions[index];
         }
 
         Vector3 PositionFor(MatchController match, int index, OrderType action, float t, bool playing)
@@ -549,15 +844,17 @@ namespace TilesSkirmish
 
             Vector3 from = CellToWorld(match.PrevCells[index]);
 
-            if (action == OrderType.Move || action == OrderType.Skill)
+            // Everything except an attack that stays put walks to where it ended: an ordinary move,
+            // a dash, a blink. A skill that does not move at all lerps from a cell to itself.
+            if (action == OrderType.Move || ClassLibrary.SkillSlot(action) >= 0)
             {
                 float eased = t * t * (3f - 2f * t);
                 return Vector3.Lerp(from, target, eased);
             }
 
-            if (action == OrderType.Attack && match.TickTargets != null && index < match.TickTargets.Length)
+            if (action == OrderType.Attack && match.TurnTargets != null && index < match.TurnTargets.Length)
             {
-                Vector3 toward = CellToWorld(match.TickTargets[index]) - from;
+                Vector3 toward = CellToWorld(match.TurnTargets[index]) - from;
                 if (toward.sqrMagnitude > 0.0001f)
                 {
                     // Out on the first half of the beat, back on the second.

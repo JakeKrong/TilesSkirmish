@@ -1,7 +1,7 @@
 # TilesSkirmish — a medieval battle royale on a grid
 
 Grid-based multiplayer battle royale. Everyone meets in one hall, picks a class, and any player
-can call the muster once two are present. The match then runs on a **5-second tick**: you plan one
+can call the muster once two are present. The match then runs on a **5-second turn**: you plan one
 action, the clock runs out, and every player's action resolves *simultaneously*.
 
 ## Running it
@@ -27,29 +27,48 @@ in `Assets/Art/Skills` is hand-drawn and never painted over; that pass only enfo
 
 ## The loop
 
-Each tick you choose exactly one order, then click a highlighted tile to commit it:
+Each turn you choose exactly one order, then click a highlighted tile to commit it. The three orders
+every class always has hold the number row — `1` Move, `2` Attack, `3` Hold — and skills sit on the
+letters beside them, `Q` then `W`. Split that way, nothing you have learned moves when you change
+class, and the order bar reads left to right in the same order as the keyboard.
 
 | Order | Effect |
 | --- | --- |
-| **Move** | Walk up to your class's move range. Terrain-aware pathing, 8-directional. |
+| **Move** | Walk one tile. Terrain-aware pathing, 8-directional. |
 | **Attack** | Strike a tile in range that you have line of sight to. |
-| **Skill** | Your class ability, on cooldown. |
+| **Skill Q** | Your class's signature ability, on cooldown. |
+| **Skill W** | A second ability, if the class has one. The button is hidden if it does not. |
 | **Hold** | Recover 2 HP. |
 
-Resolution order is fixed: guards → movement → attacks and blasts → zone damage → deaths.
-Damage is pooled and applied at the end, so a unit that dies this tick still lands its blow.
+Resolution order is fixed: guards → movement → attacks and blasts → zone damage → deaths →
+scouts. Damage is pooled and applied at the end, so a unit that dies this turn still lands its
+blow. Birds are placed last so a scout cast into a tile someone happens to shell that same turn is
+not thrown away before it has seen anything.
 
-Movement is genuinely simultaneous — two players who want the same tile **both stay put**, and you
-cannot walk into a tile whose occupant is holding position.
+Movement is genuinely simultaneous. Two fighters stepping into the same tile settle it by
+**Strength**: the stronger one takes it and the other stays put. Equal strength and **neither**
+moves. You also cannot walk into a tile whose occupant is holding position — strength does not
+push anyone off ground they already hold.
+
+The tie is a deadlock rather than a coin toss on purpose. Orders are given blind and resolve at
+once, so the only thing worth planning around is what the rules guarantee: *I am stronger, so that
+tile is mine* is a plan, and *I probably get it* is not. Ties are usually two of the same class
+anyway, where a standoff reads as fair. `ResolveMovement` is the one place to change if you would
+rather roll for it.
+
+Nothing else reads Strength. It is not damage and not a carry limit.
 
 ## Classes
 
-| Class | HP | Move | Range | Dmg | Sight | Skill |
+Everyone steps one tile a turn. Distance is something a class buys with an ability, not something
+it starts with.
+
+| Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
-| Knight | 34 | 1 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this tick (cd 3) |
-| Archer | 22 | 1 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3) |
-| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4) |
-| Rogue | 24 | 2 | 1 | 13 | 5 | **Shadowstep** — blink 4 tiles through anything (cd 3) |
+| Knight | 34 | 4 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
+| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
+| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, and lights it (cd 4) |
+| Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 5)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -57,6 +76,116 @@ while the game is running — rather than editing C#. The table above is a snaps
 
 Every client reads these from its own build, so two players only agree on the numbers if they are
 running the same build. Treat a balance change as a version bump.
+
+A class fills up to `ClassLibrary.MaxSkills` skill slots (currently two) and one `PassiveKind`.
+Slot 0 is the signature skill: it is the one the unit panel shows the art for, and the one a class
+with a single ability fills. Raising the slot count widens the order bar and the per-unit cooldown
+array inside every turn payload, so it is a deliberate cost rather than a free knob.
+
+### Sword Cleave
+
+The Knight's basic attack carries into the two cells flanking the one aimed at — the three
+neighbours spanning a quarter of the compass. Swinging east catches north-east and south-east with
+it; swinging north-east catches north and east:
+
+```
+hitting right       hitting up-right
+    x x .               x . .
+    x o .               x o .
+    x x .               x x x
+```
+
+It applies only to an adjacent target, which for a range-1 class is every target. A class with
+reach and a cleave would be striking three tiles from across the field, which is not what a sword
+does. `BattleMap` carries a compass-ordered ring for this: the neighbour order the BFS already had
+is arbitrary, and cannot answer what is *beside* a direction.
+
+A cleaving attack plays a **blade arc** instead of the ordinary slash: `fx_cleave` drawn a tile out
+from the Knight and rotated from 45° behind the target to 45° past it, so the ground the sweep
+wipes is exactly the arc the rules damage. The shape of the area is invisible in the numbers, and a
+player who only ever sees the tile they clicked would never learn it.
+
+Aiming shows it too. While a cleaving class is choosing an attack, the two flanking tiles are
+washed in a **paler** version of the attack highlight — struck, but not the tile you picked.
+Colouring all three identically made them read as three separate choices.
+
+### Hiding
+
+**Shadowstep** takes the Rogue out of sight and moves them one tile — or none, since aiming your
+own tile is allowed and standing still unseen is a real choice when every way out is watched. The
+shroud closes over them *before* the step, so what an onlooker sees is someone disappearing rather
+than someone appearing elsewhere.
+
+It lasts **the turn it is cast and the two after it**, and ends the instant they strike or are struck.
+That is what keeps it a way to move rather than a way to fight: you cannot open from hiding without
+leaving it, and a lucky blow into the right tile drags them out. Five turns to recharge.
+
+A hidden unit is not drawn to anyone else — not faded, not drawn. Your own is drawn at
+`vanishedAlpha` so you can tell you are hidden while still seeing the piece you are commanding.
+
+Two things enforce it and both matter:
+
+| Where | Rule |
+| --- | --- |
+| `BattleView.RenderUnits` | hiding beats line of sight — a vanished enemy is not drawn standing in the open beside you |
+| `BattleHUD.DescribeOccupant` | a hidden tile reads exactly like an empty one |
+
+The inspector is the easy one to forget. A panel that says *"No one here"* for an empty tile and
+anything else for a hidden one has given the position away as surely as drawing the unit would
+have. Like the fog, this is presentation-side: the master broadcasts everything and each client
+declines to draw it, so a modified client could see through it. Same caveat, same reason.
+
+### Wayward Bolt
+
+The Mage's second skill has **no range at all** — it strikes any tile on the map for 5, seen or
+not, and lights that tile for a moment afterwards (`UnitState.RevealCell` / `RevealTurns`, revealed
+at radius 0, so the one cell and nothing around it).
+
+It is mostly a way to buy information, and it is the answer to hiding: damage drops a unit out of
+the shadows whether or not the blow was aimed at something the caster could see. Aiming it washes
+the whole board in a much fainter highlight than an ordinary range — at that size the usual wash is
+a sheet of colour rather than a range, and the point being made is "anywhere".
+
+### Scouting birds
+
+The Archer sends a bird up to 3 tiles away — **seen or not**, because being able to look behind the
+crag is the whole ability. It watches the 5×5 around it and **ignores line of sight**: a scout
+bound by the same rule as a pair of eyes on the ground would be worth nothing.
+
+Both numbers are the Scout `SkillDef`'s own `Range` and `Radius`, read straight off the class
+asset — how far it is thrown and how much it sees are balance knobs, so neither belongs in C#.
+`Radius` is Chebyshev, so 2 is the 5×5.
+
+One bird per player. Casting again replaces the one already up. A bird has no health worth the
+name — anything **hostile** that touches its tile takes it down, and the mist takes one left in
+dead ground, so a scout cannot be parked forever over the part of the map its owner can never
+reach. Its owner's own blows pass straight through it: bird deaths go through the same
+`IsFriendly` check as damage to a fighter (see [Sides](#sides)).
+
+Every blow lands through one `Strike`, and `Strike` is what kills birds, so a new way of dealing
+damage cannot quietly forget they exist.
+
+A bird obeys the fog like everything else, so an enemy can only shoot the one they can see. Your
+own is always visible, because it lights its own tile.
+
+It is drawn flying rather than perched: three frames of a wingbeat cycled 0-1-2-1, a third of a
+tile above the ground, with its owner's ring on the tile below. The ring is the bird's shadow and
+its ownership mark at once — without something on the ground, a sprite that far up its own tile
+reads as belonging to the tile above it.
+
+On the turn it is cast the bird **flies there**: straight from the archer to the target over
+`t 0.08 - 0.68` of the playback beat, climbing to cruising height as it leaves. It is deliberately
+not drawn sitting on the tile during that flight — a bird cast this turn exists in the state the
+instant the turn resolves, so without `BattleView.StillInFlight` you got one copy already perched
+and a second still crossing the board.
+
+### Sides
+
+`MatchController.IsFriendly` is the single answer to "are these two on the same side". Today every
+player is their own side, so it is an equality test on actor number — but it is a named rule rather
+than an `==` scattered through the resolve steps, because everything a player owns has to agree
+about it. Adding teams, summons or allied NPCs is one edit there rather than an audit of every
+place something takes damage.
 
 ## Terrain
 
@@ -73,12 +202,13 @@ so they double as ambush points — the fog means an Archer's range is worthless
 
 ## Fog of war and the zone
 
-Visibility is recomputed every tick from your unit's sight radius with Bresenham line of sight.
+Visibility is recomputed every turn from your unit's sight radius with Bresenham line of sight.
 Terrain stays drawn once explored; **enemies are only drawn while actually in sight**. Dead players
-and spectators see everything.
+and spectators see everything. Your own scouting birds add their 5×5 on top, with no line-of-sight
+test — see [Scouting birds](#scouting-birds).
 
-The safe radius starts just inside the map corners and shrinks by 1 every 3 ticks down to 2.
-Outside it you take `5 + tick/6` damage per tick.
+The safe radius starts just inside the map corners and shrinks by 1 every 3 turns down to 2.
+Outside it you take `5 + turn/6` damage per turn.
 
 ### Reading the ring
 
@@ -87,7 +217,7 @@ rather than merely suggestive. Three cues, all in `BattleView`:
 
 | Cue | What it marks | Where |
 |---|---|---|
-| Burnt, slowly pulsing ground | Already dead — you lose HP here every tick | `RenderTiles` |
+| Burnt, slowly pulsing ground | Already dead — you lose HP here every turn | `RenderTiles` |
 | Salmon tile outline | The innermost safe ring: the wall you must not step past | `RenderZone` → `IsZoneWall` |
 | Amber pulsing outline | Safe *now*, gone at the end of this turn | `RenderZone`, only when `ZoneShrinksNextResolve` |
 
@@ -106,12 +236,12 @@ sprite asset, and neither annotates unexplored ground — fog wins over the mist
 `ZoneShrinksNextResolve` is the single predicate behind both the warning band and the actual
 shrink in `ResolveZone`, so the board cannot promise a shrink that does not happen. Read during
 planning it means "at the end of this turn"; read from inside `ResolveZone` it means "right now".
-Every client can evaluate it unaided, because `TickNumber` and `ZoneRadius` are broadcast and
-`zoneShrinkEveryTicks` is baked into the scene.
+Every client can evaluate it unaided, because `TurnNumber` and `ZoneRadius` are broadcast and
+`zoneShrinkEveryTurns` is baked into the scene.
 
 ### Coloured log lines
 
-The battle log is a plain string built on the master and shipped inside the tick payload, so
+The battle log is a plain string built on the master and shipped inside the turn payload, so
 rich-text markup is applied at the source in `Ink` (`GameTypes.cs`) and every client renders
 the identical line. TextMeshPro parses the same `<color>` and `<b>` tags the legacy labels did.
 
@@ -125,12 +255,12 @@ grey is the wording around the figure that matters.
 | `#E8C46A` | "The mists stir. Safe ground shrinks at the end of this turn." |
 | `#FF6B5A` | "*name* is withering in the mist (*n*)." |
 
-The warning line is appended after `TickNumber++` in `ResolveTick`, so it describes the turn
+The warning line is appended after `TurnNumber++` in `ResolveTurn`, so it describes the turn
 players are about to plan rather than the one just resolved.
 
 ## Architecture
 
-The **master client is the sole authority**. Clients send orders to it; it resolves the whole tick
+The **master client is the sole authority**. Clients send orders to it; it resolves the whole turn
 and broadcasts the result. Everything goes over `PhotonNetwork.RaiseEvent` rather than RPCs, so no
 scene `PhotonView` or ViewID assignment is involved — which matters because parts of the scenes are
 rebuilt from script (see [Layout as code](#layout-as-code)).
@@ -139,7 +269,7 @@ rebuilt from script (see [Layout as code](#layout-as-code)).
 | --- | --- |
 | [GameTypes.cs](Assets/Scripts/GameTypes.cs) | Enums, class table, terrain rules, event codes |
 | [BattleMap.cs](Assets/Scripts/BattleMap.cs) | Terrain generation, line of sight, BFS reachability |
-| [MatchController.cs](Assets/Scripts/MatchController.cs) | Networking, tick loop, order resolution, zone |
+| [MatchController.cs](Assets/Scripts/MatchController.cs) | Networking, turn loop, order resolution, zone |
 | [FogOfWar.cs](Assets/Scripts/FogOfWar.cs) | Per-client visibility and explored memory |
 | [BattleView.cs](Assets/Scripts/BattleView.cs) | Board, fog, zone, units, targeting overlays |
 | [BattleHUD.cs](Assets/Scripts/BattleHUD.cs) | Waiting room, order bar, result screen |
@@ -158,35 +288,48 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - **Late joiners spectate** until the next match, rather than dropping in.
 - **There is no server.** Photon Cloud with PUN is a relay and runs no game code, so the "master
   client" is an elected player, not a server. If the master stops getting frames - a hidden browser
-  tab on WebGL, where `Application.runInBackground` does not apply - the tick stops advancing for
+  tab on WebGL, where `Application.runInBackground` does not apply - the turn stops advancing for
   everyone. A headless referee client that holds mastership is the smallest real fix.
 - **Art is procedural placeholder** — shapes and colours generated in the editor script, not
   drawn assets. Swap the sprites in `Assets/Art` and the look changes with no code edits.
 
 ## Knobs
 
-- Tick length, map size, zone pacing → the **Match** object in the Game scene.
-- Class stats and skills → the `ClassLibrary.All` table in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
+- Turn length, map size, zone pacing → the **Match** object in the Game scene.
+- Class stats, skills and passives → `Assets/Resources/Classes/Class_*.asset`, in the Inspector.
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneWallColor`, `zoneDoomedColor`).
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
 
-## Tick playback
+## Turn playback
 
-A resolved tick is not applied instantly. `MatchPhase.Resolving` holds for `resolveSeconds`
+A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `resolveSeconds`
 (default 1.15s) while the view plays it out:
 
 - movers walk from their old tile to the new one on a smoothstep curve
 - attackers lunge toward their target and settle back
 - units switch to their **attack** or **guard** artwork for the beat
 - hit bursts flash at 42% through, so the blow lands after the swing
-- a unit killed this tick stays on screen, faded, until playback ends
+- a unit killed this turn stays on screen, faded, until playback ends
 - a win is held back until the killing blow has finished playing
 
-Only then does the next planning window open. The master gates the next tick on the same clock,
+Only then does the next planning window open. The master gates the next turn on the same clock,
 so every client stays in step.
+
+### The board redraws every frame, planning included
+
+Playback obviously has to redraw continuously, but so does planning. The mist breathes, the closing
+ring pulses, the aiming cursor throbs and a scouting bird beats its wings — all of it off
+`Time.time`. The board used to be redrawn only when something happened, so it froze the moment you
+committed an order and stopped moving the mouse, and a bird sat mid-flap until you touched
+something.
+
+`MatchController.Redraw` runs every frame during planning and deliberately does **not** recompute
+the fog. Nothing moves while orders are being given, so visibility cannot change, and a full
+line-of-sight sweep per frame would be paid for nothing. `RenderNow` is still the call for "the
+world changed" — it recomputes vision and then draws.
 
 ## Character art
 
@@ -198,6 +341,18 @@ ellipse at its feet, derived from the actor number, with the local player's in g
 Note that only the Knight has a self-guard skill, so the archer / mage / rogue guard poses are
 generated but currently unused - they are there for whenever those classes get a defensive ability.
 
+Three more, `unit_bird_0..2`, are the Archer's scout - one wingbeat, cycled 0-1-2-1 so no frame of
+the loop shows it holding still. The wings carry the whole read at the size it is drawn, so they
+are painted large and the body small; a bird in true proportion just looks like a dart.
+
+It keeps its own russet colours instead of being tinted per player. Ownership is marked the way a
+unit's is, with a coloured ring on the ground - a coloured bird multiplied by a player colour goes
+to mud, and the ring doubles as the shadow that pins it to its tile.
+
+The near wing is drawn twice, once oversized in the contour colour. The outline pass only traces
+the silhouette, so on the downstroke - where that wing lies across the body and the tail - it is
+the only thing stopping the wing from dissolving into the bird.
+
 ## Controls
 
 Mouse works throughout; the keyboard covers everything too.
@@ -206,7 +361,7 @@ Mouse works throughout; the keyboard covers everything too.
 | --- | --- |
 | Lobby | `1`-`4` or `←` `→` pick a class, `Enter` enters the hall, `Esc` quits the game |
 | Great Hall | `Enter` calls the muster (needs two players), `Esc` leaves the room |
-| Planning | `1`/`Q` Move, `2`/`W` Attack, `3`/`E` Skill, `4`/`R` Hold |
+| Planning | `1` Move, `2` Attack, `3` Hold, `Q` / `W` skills |
 | Aiming | `←` `↑` `→` `↓` move the cursor, `Enter` commits, `Esc` backs out |
 | Result | `Enter` fight again, `Esc` leave |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
@@ -225,13 +380,17 @@ Effect sprites are single frames placed and scaled against the playback clock, n
 | --- | --- |
 | Arrow / mote | crosses from shooter to target over t 0.10 - 0.46 |
 | Slash | sweeps through 64 degrees at the target over t 0.32 - 0.72 |
+| Cleave arc | a tapered blade swept 90 degrees across the three struck tiles, t 0.18 - 0.78 |
+| Bird launch | flies straight to the scouted tile over t 0.08 - 0.68, unrotated - a banking bird flying west would be upside down |
 | Blast ring | expands and fades from t 0.38 |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |
+| Vanish shroud | closes *in* on the caster to t 0.45, then a fainter puff at the tile stepped to |
+| Bolt strike | a ring collapsing onto the struck tile over t 0.20 - 0.80, with no travel to draw |
 
 Fifteen sound effects are synthesised by the setup script into `Assets/Audio` - additive tones plus
 filtered noise written straight to WAV, no external assets. `AudioBank` plays them through a
-five-voice pool. Battle sounds are **deduplicated per tick**, so eight players swinging produce one
+five-voice pool. Battle sounds are **deduplicated per turn**, so eight players swinging produce one
 sword sound rather than eight, and sounds only play for action visible through the fog.
 
 ## The clock
@@ -246,7 +405,7 @@ ResolveT     = 1 - playbackLeft / resolveMs     // playback beat
 TimeLeft     = msLeft / 1000                    // planning window
 ```
 
-The master stamps `nextDeadline` when it resolves and ships it inside the tick result, so:
+The master stamps `nextDeadline` when it resolves and ships it inside the turn result, so:
 
 - every client shows the **same countdown**, with no drift between machines
 - network latency is absorbed - a client receiving the result late starts playback slightly in,
@@ -275,14 +434,36 @@ whatever the cursor is on, so inspecting works without a mouse. It reports:
 Fog is respected in both directions. A tile you have never scouted reads *"Unscouted"* and nothing
 more. A tile you have explored but cannot presently see reads *"Out of sight - anything could be
 here"*, rather than quietly revealing that it is empty - the inspector must not leak what the fog
-is hiding.
+is hiding. A tile holding a **hidden** unit reads exactly like an empty one, for the same reason:
+see [Hiding](#hiding).
 
-It rebuilds only when the inspected tile changes, so hovering costs nothing per frame.
+It rebuilds only when what it is describing changes, so hovering costs nothing per frame.
+
+### It doubles as the skill inspector
+
+Resting the pointer on a skill tile in the unit panel hands this panel over to that skill: what it
+does, how many turns it takes to recharge, and how far it reaches. The reach is drawn **on the
+board** at the same time, dimmer than a live aim — a range given as a number of tiles is far harder
+to judge than the same range drawn on the tiles you would be aiming at.
+
+One panel rather than two, because they are never both wanted: the pointer is only ever in one
+place, and a second box would have to go somewhere the board currently is.
+
+The wording is per skill kind (`BattleHUD.RangeLine`), not one template with the number swapped in.
+A dash measures in steps walked, a blast in tiles to the centre plus the size of the blast, and a
+bolt does not measure at all — *"Reaches 0 tiles"* would be worse than saying nothing.
+
+### The aiming cursor is not shown until it is used
+
+Choosing an order pre-aims the keyboard cursor so `Enter` can commit straight away, but it is not
+drawn until an arrow key is actually pressed. Painting it immediately put a pulsing white tile on
+the board that a mouse player never asked for and could not account for. `InspectCell` follows the
+same rule, or the panel would describe a tile nothing on screen is pointing at.
 
 ## Icons
 
-Ten placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
-them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone. They appear on the
+Eleven placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
+them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength. They appear on the
 order buttons, the stat rows in your unit panel, the top bar, and the class strip in the lobby.
 Terrain and class icons are not separate assets - the inspector reuses the tile and character
 sprites directly. Replace the `icon_*.png` files to restyle without touching code.
@@ -418,6 +599,8 @@ that matter back under version control as intent rather than coordinates, behind
 | Menu item | Does |
 | --- | --- |
 | `Rebuild Lobby Layout` | The two-column lobby and the character sheet |
+| `Rebuild Order Bar` | The five order buttons, cloning the second skill button from the first |
+| `Rebuild Unit Panel` | The in-battle unit panel and its row of skill tiles |
 | `Build Backdrops` | Backdrop + scrim behind the Great Hall |
 | `Convert UI to TextMeshPro` | One-shot migration; a no-op once there is no legacy `Text` left |
 | `Rewire UI References` | Reconnects `LobbyUI` / `BattleHUD` fields by path |
@@ -433,16 +616,45 @@ left pivots at centre and a 480px row anchored 58px inside the panel hung 182px 
 
 ### The character sheet
 
-The lobby's right-hand column shows the class name, blurb, three stats (health, damage, sight) and
-up to four ability rows. The first two rows are **generated** from the live `ClassDef` numbers - the
-basic attack from `AttackDamage` / `AttackRange` / `MoveRange`, the skill from `SkillName` and
-friends - so neither can drift from what the simulation actually does. It is the same rule the tile
-inspector's trait list follows.
+The lobby's right-hand column shows the class name, blurb, three stats (health, strength, sight)
+and up to four ability rows, in this order:
 
-Rows beyond that come from `ClassDef.ExtraAbilities`, an authored `AbilityDef[]`. That list is
-presentation only: nothing in it is read while a tick resolves. It exists so class design can be
-tried out in the Inspector without a code change. Rows a class does not fill are switched off, so
-two abilities read as two rather than as two and a pair of blanks.
+1. the basic attack, from `AttackDamage` and `AttackRange`
+2. one row per filled skill slot, from that `SkillDef`
+3. the passive, if the class has one
+4. anything in `ClassDef.ExtraAbilities`
+
+Everything except the last is **generated** from what the simulation actually reads, so it cannot
+drift from what the game does. That includes the passive: its name and description come from the
+`PassiveKind` enum and the class's own numbers, not from text typed onto the asset. A passive is a
+real rule, and one that says something other than what it does is worse than no passive at all. It
+is the same rule the tile inspector's trait list follows.
+
+`ExtraAbilities` is the one authored list, and it is presentation only - nothing in it is read
+while a turn resolves. It exists so a class idea can be written down and looked at before anything
+implements it. Rows a class does not fill are switched off, so two abilities read as two rather
+than as two and a pair of blanks.
+
+Two things are deliberately absent from the panel. The attack row does **not** report move range:
+every class steps one tile, so the line said the same thing four times, and move range is not part
+of an attack in any case. And **damage is not a stat row** — it belongs to the basic attack, which
+reports it in its own row; listing it beside health and sight made the attack read as an attribute.
+
+Hovering a stat explains it. Health and Sight nearly explain themselves, but Strength is a word
+nobody has met in a game before and a bare number beside it is worth nothing. The alternative was
+three labels long enough to explain themselves, which wrecks the row. The popup follows the stat
+rather than the pointer — a box that moves while you are trying to read it is worse than one that
+sits still.
+
+### The unit panel in battle
+
+Not the same panel, and deliberately shorter: class, name, **health, damage, sight**, then a row of
+skill art with the turns left painted over anything still recharging.
+
+Attack range and move range are not here either, for the same reasons as above. The skill row used
+to be one picture beside a stack of *"Shadowstep — ready in 2"* lines, which spent the panel's whole
+width restating what a number on the icon says. Hovering a tile is what gets you the words, in the
+[tile inspector](#it-doubles-as-the-skill-inspector) below.
 
 ### Layout budget
 
@@ -454,28 +666,32 @@ top row slipping under the timer rail.
 
 ## Skill art
 
-The four hand-authored 512x512 skill illustrations in `Assets/Art/Skills` are imported by the setup
-script at max size 256 (they display around 50px; the full resolution is wasted download). They are
-per class, so `BattleHUD` and `LobbyUI` assign them at runtime rather than baking them into scenes:
-the character sheet's ability rows, the unit panel's skill block, and the Skill order button all show the art of
-whichever class you picked. On cooldown the art dims rather than disappearing.
+The hand-authored skill illustrations live in `Assets/Art/Skills` and are imported by the setup
+script at max size 256 (they display around 50px; the full resolution is wasted download). The
+folder is **scanned**, not listed, so dropping a new drawing in and pointing a `SkillDef` at it
+needs no code change.
+
+Art belongs to the **skill**, not the class - it is a field on `SkillDef`, so a class with two of
+them has two pictures. A passive can carry one too, on `ClassDef.PassiveIcon`, falling back to a
+generic glyph. `BattleHUD` and `LobbyUI` assign them at runtime rather than baking them into
+scenes: the character sheet's ability rows, the unit panel's skill block, and each skill button on
+the order bar all show whichever skill they are actually about. On cooldown the art dims rather
+than disappearing.
+
+One skill is still on placeholder art: the Scouting Bird uses the bird sprite itself, which is
+honest stand-in work rather than a decision.
 
 They are illustrations, not tintable glyphs, so they sit alongside the generated `icon_*` set rather
 than replacing it - the flat glyphs still carry move/attack/hold and the stat rows.
 
-The lobby keeps the two apart deliberately: the **character description** ("Heavy plate. Holds
-ground.") is a property of the class, so it sits on its own line above both cards. The **Signature
-Skill** card holds only the skill art, its name and cooldown, and what the skill does.
-than replacing it - the flat glyphs still carry move/attack/hold and the stat rows.
+## Why the start-of-turn snapshot is broadcast
 
-## Why the start-of-tick snapshot is broadcast
-
-Playback needs to know where each unit *started* the tick. A remote client can infer that from its
-own state, because its `Units` are untouched until the tick result arrives - but the **master cannot**.
-`ResolveTick` mutates `Units` in place (`ResolveMovement` assigns `Units[i].Cell` directly), so by the
+Playback needs to know where each unit *started* the turn. A remote client can infer that from its
+own state, because its `Units` are untouched until the turn result arrives - but the **master cannot**.
+`ResolveTurn` mutates `Units` in place (`ResolveMovement` assigns `Units[i].Cell` directly), so by the
 time the master handles its own broadcast the "previous" position is already the new one.
 
 Inferring it locally therefore worked on every client except the host, where `from == to` and units
-teleported with no walk, no blink puff at the origin, and no death sound. The start-of-tick cells and
-alive flags now travel in the tick payload, so every client - master included - plays back from the
+teleported with no walk, no blink puff at the origin, and no death sound. The start-of-turn cells and
+alive flags now travel in the turn payload, so every client - master included - plays back from the
 same authoritative snapshot instead of guessing from local state.

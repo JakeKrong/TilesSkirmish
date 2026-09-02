@@ -23,6 +23,9 @@ public static class UiBuilder
     const string LobbyScene = "Assets/Scenes/Lobby.unity";
     const string GameScene = "Assets/Scenes/Game.unity";
 
+    /// <summary>Frames in the scouting bird's wingbeat, as painted by the setup script.</summary>
+    const int BirdFrames = 3;
+
     const string DisplayFontPath = "Assets/Fonts/Cinzel SDF.asset";
     const string BodyFontPath = "Assets/Fonts/Alegreya SDF.asset";
 
@@ -153,8 +156,8 @@ public static class UiBuilder
 
         Rule(sheetT, canvas, "StatRule", -144f);
 
-        string[] statNames = { "Health", "Damage", "Sight" };
-        string[] statIcons = { "icon_hp", "icon_attack", "icon_sight" };
+        string[] statNames = { "Health", "Strength", "Sight" };
+        string[] statIcons = { "icon_hp", "icon_strength", "icon_sight" };
         for (int i = 0; i < 3; i++)
         {
             float x = 26f + i * 186f;
@@ -164,9 +167,19 @@ public static class UiBuilder
             RectTransform label = Place(sheetT, "StatName" + i, x + 34f, -158f, 130f, 20f, topLeft, topLeft);
             Label(label, body, 15, statNames[i], TextAlignmentOptions.TopLeft, new Color(0.58f, 0.57f, 0.54f));
 
+            // Label only seeds an empty caption, so it will not repaint one that already reads
+            // "Damage". These three are the builder's to own, so they are set outright.
+            label.GetComponent<TMP_Text>().text = statNames[i];
+
             RectTransform value = Place(sheetT, "StatValue" + i, x + 34f, -180f, 130f, 32f, topLeft, topLeft);
             Label(value, body, 25, "", TextAlignmentOptions.TopLeft, Color.white);
+
+            // One rectangle covering the icon, the name and the number, so pointing anywhere near
+            // a stat explains it. Nothing is drawn - it exists only to be hit-tested.
+            Place(sheetT, "StatHover" + i, x - 4f, -152f, 176f, 62f, topLeft, topLeft);
         }
+
+        StatTip(sheetT, canvas, body);
 
         Rule(sheetT, canvas, "AbilityRule", -222f);
 
@@ -195,6 +208,172 @@ public static class UiBuilder
         Debug.Log("Rebuilt the lobby layout.");
     }
 
+    /// <summary>
+    /// The stat explanation popup. Built once, parked at the sheet's top-left and moved onto
+    /// whichever stat is being hovered at runtime; it starts switched off.
+    /// </summary>
+    static void StatTip(Transform sheet, Transform canvas, TMP_FontAsset body)
+    {
+        RectTransform tip = Place(sheet, "StatTip", 26f, -196f, 300f, 96f,
+            new Vector2(0f, 1f), new Vector2(0f, 1f));
+
+        // Pivoted at its own bottom-left so it sits above and to the right of the stat it is
+        // moved onto, rather than covering it.
+        tip.pivot = new Vector2(0f, 0f);
+        Panel(tip, canvas);
+
+        RectTransform text = Place(tip, "TipText", 14f, -12f, 272f, 72f,
+            new Vector2(0f, 1f), new Vector2(0f, 1f));
+        Label(text, body, 15, "", TextAlignmentOptions.TopLeft, new Color(0.86f, 0.85f, 0.82f));
+
+        tip.gameObject.SetActive(false);
+    }
+
+    // ================================================================ unit panel
+
+    /// <summary>
+    /// The in-battle unit panel: identity, three stats, then a row of skill art.
+    ///
+    /// Two rows leave in this pass. Attack range belongs to the attack and is on the attack's own
+    /// row in the lobby; move range is one tile for every class, so the line said the same thing to
+    /// everyone. The single skill picture and its stack of "ready in 2" lines become one tile per
+    /// skill, with the turns left painted over the art instead of spelled out beside it.
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Unit Panel")]
+    public static void RebuildUnitPanel()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        if (canvas == null) { Debug.LogError("No Canvas in " + GameScene); return; }
+
+        Transform panel = canvas.Find("BattlePanel/SelfPanel");
+        if (panel == null) { Debug.LogError("No BattlePanel/SelfPanel in " + GameScene); return; }
+
+        TMP_FontAsset body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+        var topLeft = new Vector2(0f, 1f);
+
+        Remove(panel, "RangeIcon");
+        Remove(panel, "RangeValue");
+        Remove(panel, "SkillArt");
+        Remove(panel, "Skill");
+
+        // Sight closes the gap the range row left behind.
+        Place(panel, "SightIcon", 18f, -165f, 22f, 22f, topLeft, topLeft);
+        Place(panel, "SightValue", 48f, -166f, 234f, 24f, topLeft, topLeft);
+
+        Rule(panel, canvas, "SkillRule", -195f);
+
+        for (int slot = 0; slot < TilesSkirmish.ClassLibrary.MaxSkills; slot++)
+        {
+            RectTransform tile = Place(panel, "SkillTile" + slot,
+                16f + slot * 56f, -207f, 48f, 48f, topLeft, topLeft);
+
+            var art = Ensure<Image>(tile.gameObject);
+            art.preserveAspect = true;
+            art.raycastTarget = false;
+
+            // Anchored to the tile's own bottom-right corner rather than stretched across it. On a
+            // stretched axis sizeDelta is an inset from the parent's edges, not a width - a "48"
+            // there made the box 96 wide and threw the number three quarters of a tile clear of the
+            // art it was meant to be sitting on.
+            var corner = new Vector2(1f, 0f);
+            RectTransform badge = Place(tile, "CooldownBadge", -3f, 3f, 26f, 22f, corner, corner);
+
+            // A chip behind it. The skill art is photographic, and a bare glyph over a lightning
+            // bolt is not a number anyone can read at 26 pixels.
+            var chip = Ensure<Image>(badge.gameObject);
+            chip.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+            chip.type = Image.Type.Sliced;
+            chip.color = new Color(0.08f, 0.08f, 0.11f, 0.88f);
+            chip.raycastTarget = false;
+
+            RectTransform count = Place(badge, "Cooldown", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+            Label(count, body, 17, "", TextAlignmentOptions.Center, Color.white);
+
+            badge.gameObject.SetActive(false);
+        }
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Rebuilt the unit panel.");
+    }
+
+    // ================================================================ order bar
+
+    /// <summary>
+    /// Five order buttons instead of four. A class can now fill two skill slots, and the bar was
+    /// built for one - the second button is cloned from the first so it inherits the frame, the
+    /// tint states and the icon slot without any of that being described twice.
+    ///
+    /// Hold stays on [5] whether or not the class in play has a second skill. The alternative is a
+    /// key that moves depending on who you picked, which is worse than one gap in the row.
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Order Bar")]
+    public static void RebuildOrderBar()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        if (canvas == null) { Debug.LogError("No Canvas in " + GameScene); return; }
+
+        Transform bar = canvas.Find("BattlePanel/OrderBar");
+        if (bar == null) { Debug.LogError("No BattlePanel/OrderBar in " + GameScene); return; }
+
+        Transform template = bar.Find("SkillButton");
+        if (template == null) { Debug.LogError("No SkillButton to clone in the order bar."); return; }
+
+        if (bar.Find("SkillTwoButton") == null)
+        {
+            var clone = Object.Instantiate(template.gameObject, bar);
+            clone.name = "SkillTwoButton";
+
+            // The scene wires no persistent click handlers - BattleHUD.Start adds them - but a
+            // clone would carry any that were there, and two orders on one button is a bad bug.
+            var button = clone.GetComponent<Button>();
+            if (button != null)
+                for (int i = button.onClick.GetPersistentEventCount() - 1; i >= 0; i--)
+                    UnityEditor.Events.UnityEventTools.RemovePersistentListener(button.onClick, i);
+        }
+
+        // Hold sits third, beside Move and Attack, because those three are the orders every class
+        // always has and they hold the number row: 1, 2, 3. The skills follow on Q and W. Reading
+        // the bar left to right now matches reading the keyboard left to right.
+        //
+        // 160-wide buttons on a 172 pitch: the same 12px gap the four-button bar had, recentred.
+        string[] order = { "MoveButton", "AttackButton", "WaitButton", "SkillButton", "SkillTwoButton" };
+        const float pitch = 172f;
+        float first = -pitch * (order.Length - 1) * 0.5f;
+
+        for (int i = 0; i < order.Length; i++)
+        {
+            Transform found = bar.Find(order[i]);
+            if (found == null) { Debug.LogError("Order bar is missing " + order[i] + "."); continue; }
+
+            var rt = (RectTransform)found;
+            rt.anchoredPosition = new Vector2(first + pitch * i, rt.anchoredPosition.y);
+            found.SetSiblingIndex(i + 1);   // after TopRule, before OrderHint
+        }
+
+        SeedButtonCaption(bar, "MoveButton", "Move  [1]");
+        SeedButtonCaption(bar, "AttackButton", "Attack  [2]");
+        SeedButtonCaption(bar, "WaitButton", "Hold  [3]");
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        FitButtonLabels(scene);
+        Debug.Log("Rebuilt the order bar with " + order.Length + " buttons.");
+    }
+
+    /// <summary>
+    /// Captions for the orders that never change. The two skill buttons are deliberately not here:
+    /// BattleHUD writes those every refresh from the class's own skill names.
+    /// </summary>
+    static void SeedButtonCaption(Transform bar, string button, string caption)
+    {
+        Transform found = bar.Find(button + "/Label");
+        var label = found != null ? found.GetComponent<TMP_Text>() : null;
+        if (label != null) label.text = caption;
+    }
+
     static void WireSheet(TilesSkirmish.LobbyUI lobby, Transform canvas)
     {
         var so = new SerializedObject(lobby);
@@ -207,6 +386,16 @@ public static class UiBuilder
         for (int i = 0; i < 3; i++)
             stats.GetArrayElementAtIndex(i).objectReferenceValue =
                 Label(canvas, "SheetPanel/StatValue" + i);
+
+        SerializedProperty boxes = so.FindProperty("statHitboxes");
+        boxes.arraySize = 3;
+        for (int i = 0; i < 3; i++)
+            boxes.GetArrayElementAtIndex(i).objectReferenceValue =
+                canvas.Find("SheetPanel/StatHover" + i);
+
+        Transform tip = canvas.Find("SheetPanel/StatTip");
+        so.FindProperty("statTip").objectReferenceValue = tip != null ? tip.gameObject : null;
+        so.FindProperty("statTipText").objectReferenceValue = Label(canvas, "SheetPanel/StatTip/TipText");
 
         SerializedProperty rows = so.FindProperty("abilityRows");
         rows.arraySize = AbilityRows;
@@ -453,22 +642,19 @@ public static class UiBuilder
 
         SetText(so, canvas, "statusText", "Status");
         SetText(so, canvas, "namePlaceholder", "NameField/Placeholder");
-        SetText(so, canvas, "blurbText", "Blurb");
-        SetText(so, canvas, "skillNameText", "SkillPanel/SkillName");
-        SetText(so, canvas, "skillDetailText", "SkillPanel/SkillDetail");
-
         SetArray(so, canvas, "classLabels", new[] { "ClassLabel0", "ClassLabel1", "ClassLabel2", "ClassLabel3" });
-        SetArray(so, canvas, "statValues", new[]
-        {
-            "StatPanel/StatValue0", "StatPanel/StatValue1",
-            "StatPanel/StatValue2", "StatPanel/StatValue3",
-        });
 
         Transform field = canvas.Find("NameField");
         so.FindProperty("nameInput").objectReferenceValue =
             field != null ? field.GetComponent<TMP_InputField>() : null;
 
         so.ApplyModifiedProperties();
+
+        // The character sheet is described in exactly one place. This routine used to name those
+        // fields itself, against the single-skill layout that came before SheetPanel - so running
+        // it after the sheet was rebuilt silently nulled blurbText and resized statValues back to
+        // four empty slots. Delegating means the two can no longer disagree.
+        WireSheet(lobby, canvas);
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Debug.Log("Rewired LobbyUI.");
@@ -487,16 +673,31 @@ public static class UiBuilder
         SetText(so, canvas, "rosterText", "WaitingPanel/RosterPanel/Roster");
         SetText(so, canvas, "startHintText", "WaitingPanel/StartHint");
 
-        SetText(so, canvas, "tickText", "BattlePanel/TopBar/Tick");
+        SetText(so, canvas, "turnText", "BattlePanel/TopBar/Turn");
         SetText(so, canvas, "aliveText", "BattlePanel/TopBar/Alive");
         SetText(so, canvas, "zoneText", "BattlePanel/TopBar/Zone");
 
         SetText(so, canvas, "selfNameText", "BattlePanel/SelfPanel/Name");
         SetText(so, canvas, "selfHpText", "BattlePanel/SelfPanel/HpValue");
         SetText(so, canvas, "selfDamageText", "BattlePanel/SelfPanel/DamageValue");
-        SetText(so, canvas, "selfRangeText", "BattlePanel/SelfPanel/RangeValue");
         SetText(so, canvas, "selfSightText", "BattlePanel/SelfPanel/SightValue");
-        SetText(so, canvas, "selfSkillText", "BattlePanel/SelfPanel/Skill");
+
+        SerializedProperty tiles = so.FindProperty("skillTiles");
+        tiles.arraySize = TilesSkirmish.ClassLibrary.MaxSkills;
+        for (int slot = 0; slot < TilesSkirmish.ClassLibrary.MaxSkills; slot++)
+        {
+            Transform tile = canvas.Find("BattlePanel/SelfPanel/SkillTile" + slot);
+            if (tile == null) { Debug.LogError("No SkillTile" + slot + " - run Rebuild Unit Panel."); continue; }
+
+            SerializedProperty element = tiles.GetArrayElementAtIndex(slot);
+            Transform badge = tile.Find("CooldownBadge");
+
+            element.FindPropertyRelative("root").objectReferenceValue = tile.gameObject;
+            element.FindPropertyRelative("icon").objectReferenceValue = tile.GetComponent<Image>();
+            element.FindPropertyRelative("badge").objectReferenceValue = badge.gameObject;
+            element.FindPropertyRelative("cooldown").objectReferenceValue =
+                badge.Find("Cooldown").GetComponent<TMP_Text>();
+        }
 
         SetText(so, canvas, "inspectTitleText", "BattlePanel/InspectPanel/Coords");
         SetText(so, canvas, "inspectTerrainText", "BattlePanel/InspectPanel/Terrain");
@@ -507,10 +708,42 @@ public static class UiBuilder
         SetText(so, canvas, "orderHintText", "BattlePanel/OrderBar/OrderHint");
         SetText(so, canvas, "resultText", "ResultPanel/ResultCard/ResultText");
 
+        SetText(so, canvas, "skillButtonLabel", "BattlePanel/OrderBar/SkillButton/Label");
+        SetText(so, canvas, "skillTwoButtonLabel", "BattlePanel/OrderBar/SkillTwoButton/Label");
+
+        SetComponent<Button>(so, canvas, "skillTwoButton", "BattlePanel/OrderBar/SkillTwoButton");
+        SetComponent<Image>(so, canvas, "skillButtonIcon", "BattlePanel/OrderBar/SkillButton/SkillArt");
+        SetComponent<Image>(so, canvas, "skillTwoButtonIcon", "BattlePanel/OrderBar/SkillTwoButton/SkillArt");
+
         so.ApplyModifiedProperties();
+
+        // The board's sprites are scene references to generated art. The older ones were wired by
+        // hand before there was a builder; these arrived after, so they are wired here.
+        var view = FindBehaviour<TilesSkirmish.BattleView>(scene);
+        if (view != null)
+        {
+            var viewSo = new SerializedObject(view);
+
+            SerializedProperty birds = viewSo.FindProperty("birdSprites");
+            birds.arraySize = BirdFrames;
+            for (int i = 0; i < BirdFrames; i++)
+                birds.GetArrayElementAtIndex(i).objectReferenceValue =
+                    AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/unit_bird_" + i + ".png");
+
+            viewSo.FindProperty("cleaveSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_cleave.png");
+
+            // birdFlapRate changed meaning from frames-per-second to wingbeats-per-second, so the
+            // value already serialized into the scene needed restating. Eased off again since:
+            // a hovering bird beating three times a second reads as panic.
+            viewSo.FindProperty("birdFlapRate").floatValue = 2.2f;
+
+            viewSo.ApplyModifiedProperties();
+        }
+
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-        Debug.Log("Rewired BattleHUD.");
+        Debug.Log("Rewired BattleHUD and BattleView.");
     }
 
     /// <summary>
@@ -545,6 +778,21 @@ public static class UiBuilder
         TMP_Text label = Label(canvas, path);
         if (label == null) Debug.LogError("Nothing at '" + path + "' for field '" + field + "'.");
         property.objectReferenceValue = label;
+    }
+
+    /// <summary>SetText's sibling for anything that is not a label - a Button, an Image.</summary>
+    static void SetComponent<T>(SerializedObject so, Transform canvas, string field, string path)
+        where T : Component
+    {
+        SerializedProperty property = so.FindProperty(field);
+        if (property == null) { Debug.LogError("No field '" + field + "' on " + so.targetObject); return; }
+
+        Transform found = canvas.Find(path);
+        var component = found != null ? found.GetComponent<T>() : null;
+        if (component == null)
+            Debug.LogError("No " + typeof(T).Name + " at '" + path + "' for field '" + field + "'.");
+
+        property.objectReferenceValue = component;
     }
 
     static void SetArray(SerializedObject so, Transform canvas, string field, string[] paths)

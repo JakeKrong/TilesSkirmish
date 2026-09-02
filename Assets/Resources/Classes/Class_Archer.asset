@@ -20,15 +20,29 @@ MonoBehaviour:
   AttackRange: 4
   AttackDamage: 8
   Vision: 7
-  Skill: 1
-  SkillName: Volley
-  SkillText: Arrow storm over a 3x3 area at range 5.
-  SkillRange: 5
-  SkillRadius: 1
-  SkillDamage: 6
-  SkillCooldown: 3
+  Strength: 2
+  Skills:
+  - Name: Volley
+    Kind: 1
+    Text: Arrow storm over a 3x3 area at range 5.
+    Range: 5
+    Radius: 1
+    Damage: 6
+    Cooldown: 3
+    Icon: {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
+  - Name: Scouting Bird
+    Kind: 4
+    Text: Sends a bird up to 3 tiles away, seen or not. It watches the 5x5 around
+      it through woods and crag alike, until something strikes it down.
+    Range: 3
+    Radius: 2
+    Damage: 0
+    Cooldown: 3
+    Icon: {fileID: 21300000, guid: 37ef43a9ba6ff1b499e0e55625f15b0b, type: 3}
+  Passive: 0
+  ExtraAbilities: []
   Icon: {fileID: 21300000, guid: 2f9250124a19b74479dc27a7fb61dd0a, type: 3}
-  SkillIcon: {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
+  PassiveIcon: {fileID: 0}
   IdlePose: {fileID: 21300000, guid: 2f9250124a19b74479dc27a7fb61dd0a, type: 3}
   AttackPose: {fileID: 21300000, guid: 5bf2a5f6835802747899016c2011fc2d, type: 3}
   GuardPose: {fileID: 21300000, guid: 8844d0387582afd40bc31c455d683a35, type: 3}

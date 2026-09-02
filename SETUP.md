@@ -35,7 +35,7 @@ class, and the order bar reads left to right in the same order as the keyboard.
 | Order | Effect |
 | --- | --- |
 | **Move** | Walk one tile. Terrain-aware pathing, 8-directional. |
-| **Attack** | Strike a tile in range that you have line of sight to. |
+| **Attack** | Strike a tile in range that cover does not wholly block. Seeing it is not required. |
 | **Skill Q** | Your class's signature ability, on cooldown. |
 | **Skill W** | A second ability, if the class has one. The button is hidden if it does not. |
 | **Hold** | Recover 2 HP. |
@@ -197,13 +197,14 @@ place something takes damage.
 | Tile | Behaviour |
 | --- | --- |
 | Open ground | nothing |
-| Woods | passable, **blocks line of sight**, 30% cover to shots crossing it |
-| Crag | impassable, blocks line of sight, **stops any shot crossing it** |
+| Woods | passable, **blocks line of sight**, 30% cover |
+| Crag | impassable, blocks line of sight, **100% cover** |
 | Water | impassable, see over it, no cover |
-| Ruins | passable, **50% cover to shots crossing it** |
+| Ruins | passable, **50% cover** |
 
-Cover is charged to shots that *cross* a tile, never to whoever is standing on it — see
-[Cover is not a coat](#cover-is-not-a-coat).
+Cover counts for a shot that crosses a tile as well as one that ends on it. The only tile that never
+counts is the shooter's own — see
+[The shooter's own tile never counts](#the-shooters-own-tile-never-counts).
 
 ### Sight and cover answer different questions
 
@@ -212,29 +213,24 @@ test, which meant a tree between you and a tile made that tile unshootable as we
 one rule quietly doing two jobs, and doing the second one as a hard yes or no.
 
 Cover is now the only thing that stops a shot. `BattleMap.CoverBetween` walks the same Bresenham line
-`HasLineOfSight` does and **adds up** the cover of every tile strictly between the two, capped at
-100. Reaching 100 stops the shot outright; anything short of it takes that percentage off the
-damage. So one wood is a 30% tax, three in a row stop the arrow, and a crag stops it alone.
+`HasLineOfSight` does and **adds up** the cover of every tile it crosses, plus the target's own,
+capped at 100. Reaching 100 stops the shot outright; anything short of it takes that percentage off
+the damage. So one wood is a 30% tax, three in a row stop the arrow, and a crag stops it alone.
 
 That last part is why a crag is 100% rather than the 0% it used to carry: it stopped shots only as a
 side effect of blocking vision, and with that gone it had to hold the stopping itself. The result is
 the same board behaviour expressed as one rule instead of two.
 
-### Cover is not a coat
+### The shooter's own tile never counts
 
-**Both endpoints are exempt.** Standing in ruins does nothing for you, and shooting out of ruins does
-nothing to you — only the ground in between counts. Cover is terrain you put *between* yourself and
-an archer, not armour you wear by standing on the right square.
+That is the single exemption, and it is the one asymmetry in the rule. **Cover is what you put
+between yourself and an archer, and the square you are firing from is not between anything** — so an
+archer standing in woods is neither helped nor hindered by them when loosing. Counting it would mean
+taking cover made your own shots worse, which is nobody's idea of cover.
 
-This is the rule that decides how the terrain plays. Ruins are not a place to turtle; they are a
-thing to keep at your back. A unit that wants the 50% has to be **behind** the ruins from the
-shooter's angle, which is a position rather than a tile, and which changes every time either of them
-moves. The version where the target's own square counted made "stand in the ruins and stop moving"
-the strongest play available, which is the opposite of what a five-second turn is for.
-
-It also means **a melee blow is never reduced at all** — there is nothing between adjacent tiles.
-Confirmed rather than assumed: the highest cover any range-1 shot can accumulate anywhere on a board
-is 0.
+Everything from the first step onward does count, the target's own tile included. That is what keeps
+standing in ruins worth doing: it is simply the last term in a sum now rather than the only one, and
+a shot that also crosses a wood on the way finds 80% waiting rather than 50%.
 
 Cover is measured **from the attacker** inside `ApplyCover` rather than read off the victim's tile,
 so a cleave flank and every cell of a blast each work out their own figure without any of them
@@ -245,13 +241,15 @@ what is on it. Measured over 40 seeds, expected damage delivered to a random rea
 
 | Range | Old rule (line of sight) | Now | |
 | --- | --- | --- | --- |
-| 1 — Knight, Rogue | 96.1% | **100.0%** | melee is never taxed |
-| 2 — Mage | 89.6% | 96.1% | |
-| 4 — Archer | 79.7% | 88.3% | |
-| 5 — Volley | 75.5% | 84.8% | |
+| 1 — Knight, Rogue | 96.1% | 96.1% | unchanged, and necessarily so |
+| 2 — Mage | 89.6% | 92.3% | |
+| 4 — Archer | 79.7% | 84.7% | |
+| 5 — Volley | 75.5% | 81.3% | |
 
-Everything hits harder than it used to, melee most of all, so expect matches to run shorter than the
-turn counts recorded before this change. That is the number to watch in the first playtest.
+Range 1 being *exactly* unchanged is not a coincidence and is worth keeping as a check on any future
+edit here: at one tile the only thing on the line is the target's own square, so the sum has to
+reduce to what the old rule already did. If that row ever moves, the walk is counting the wrong
+tiles.
 
 A skill can punch through all of it — `SkillDef.IgnoresCover`, a tick on the skill itself rather than
 a rule about the class carrying it, so giving a second skill the same bite is an asset edit and not

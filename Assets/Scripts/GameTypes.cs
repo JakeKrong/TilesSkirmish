@@ -305,12 +305,12 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Percentage a shot loses to **crossing** this tile. <see cref="BattleMap.CoverBetween"/>
-        /// adds these up along the line and 100 stops the shot outright.
+        /// Percentage a shot loses to this tile - whether it crosses it or ends on it.
+        /// <see cref="BattleMap.CoverBetween"/> adds these up along the line and 100 stops the shot
+        /// outright.
         ///
-        /// Standing in it does nothing. Cover is terrain you put between yourself and an archer,
-        /// not armour you wear - so it is the tiles in between that count and never the two on
-        /// either end.
+        /// The one tile that never counts is the shooter's own: cover is what you put between
+        /// yourself and an archer, and the square you fire from is not between anything.
         ///
         /// A crag is total. Cover is what stops a shot now rather than line of sight, so rock has
         /// to carry the stopping itself or arrows would pass straight through it - and expressing

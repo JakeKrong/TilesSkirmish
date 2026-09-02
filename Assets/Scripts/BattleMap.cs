@@ -215,19 +215,21 @@ namespace TilesSkirmish
 
         /// <summary>
         /// Total cover a shot from <paramref name="from"/> to <paramref name="to"/> has to get
-        /// through: every tile strictly between them, capped at 100.
+        /// through: every tile the line crosses, plus the target's own, capped at 100.
         ///
-        /// The same Bresenham walk as <see cref="HasLineOfSight"/>, and **both endpoints are exempt
-        /// for the same reason it exempts them**. Cover is what the shot crosses, not where either
-        /// party is standing: hiding in ruins does nothing for you, and shooting from ruins does
-        /// nothing to you. Terrain is a thing you put between yourself and an archer, not a coat.
+        /// The same Bresenham walk as <see cref="HasLineOfSight"/>, but adding up rather than
+        /// stopping - the two have to agree about which tiles are on the line, or a shot would be
+        /// blocked by terrain the sight test never looked at.
         ///
-        /// A consequence worth knowing: adjacent tiles have nothing between them, so a melee blow
-        /// is never reduced by cover at all.
+        /// **The shooter's own tile is the one exemption.** Cover is a thing you put between
+        /// yourself and an archer, and the square you are firing from is not between anything -
+        /// counting it would mean an archer in the woods shot worse for being there. The target's
+        /// tile does count, which is what keeps hiding in ruins worth doing; it is simply the last
+        /// term in a sum now rather than the only one.
         /// </summary>
         public int CoverBetween(int from, int to)
         {
-            if (from == to) return 0;
+            if (from == to) return TerrainLibrary.CoverPercent(cells[to]);
 
             int x0 = X(from), y0 = Y(from);
             int x1 = X(to), y1 = Y(to);
@@ -241,10 +243,10 @@ namespace TilesSkirmish
                 int e2 = 2 * err;
                 if (e2 > -dy) { err -= dy; x0 += sx; }
                 if (e2 < dx) { err += dx; y0 += sy; }
-                if (x0 == x1 && y0 == y1) return total;
 
                 total += TerrainLibrary.CoverPercent(cells[Index(x0, y0)]);
                 if (total >= 100) return 100;
+                if (x0 == x1 && y0 == y1) return total;
             }
         }
 

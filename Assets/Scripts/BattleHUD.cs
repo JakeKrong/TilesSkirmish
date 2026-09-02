@@ -606,9 +606,9 @@ namespace TilesSkirmish
                 // the whole reason to inspect it.
                 builder.AppendLine(Ink.Tint(Ink.Mute, "You can see over it"));
 
-            // Cover is about shots crossing this tile, never about standing in it - so a crag gets
-            // a cover line despite being ground nobody can stand on, and it is the most important
-            // thing about that tile rather than noise.
+            // Cover counts for a shot that crosses this tile as well as one that ends on it, which
+            // is why a crag gets a cover line despite being ground nobody can stand on: it is the
+            // most important thing about that tile rather than noise.
             //
             // Amber rather than the green/red the rest of the list uses, because cover is not for
             // or against you until you know which side of it you are on: the same 30% helps when
@@ -616,9 +616,9 @@ namespace TilesSkirmish
             // "worth noticing before it costs you", which is exactly the reading wanted here.
             int cover = TerrainLibrary.CoverPercent(terrain);
             if (cover >= 100)
-                builder.AppendLine(Ink.Loud(Ink.Warn, "Stops shots crossing it"));
+                builder.AppendLine(Ink.Loud(Ink.Warn, "Stops shots outright"));
             else if (cover > 0)
-                builder.AppendLine(Ink.Loud(Ink.Warn, cover + "% cover to shots crossing it"));
+                builder.AppendLine(Ink.Loud(Ink.Warn, cover + "% cover, crossed or stood in"));
             else if (passable)
                 builder.AppendLine(Ink.Tint(Ink.Mute, "No cover"));
 
@@ -654,9 +654,9 @@ namespace TilesSkirmish
             }
 
             int cover = match.Map.CoverBetween(me.Cell, cell);
-            if (cover >= 100) builder.Append(Ink.Loud(Ink.Bad, "No shot - cover in the way"));
+            if (cover >= 100) builder.Append(Ink.Loud(Ink.Bad, "No shot - fully covered"));
             else if (cover > 0) builder.Append(Ink.Loud(Ink.Warn, "-" + cover + "% damage")
-                                               + Ink.Tint(Ink.Mute, " through cover"));
+                                               + Ink.Tint(Ink.Mute, " from cover"));
             else builder.Append(Ink.Loud(Ink.Good, "Clear shot"));
         }
 

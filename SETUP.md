@@ -290,9 +290,11 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
   Server-filtered per-player state is the fix.
 - **Late joiners spectate** until the next match, rather than dropping in.
 - **There is no server.** Photon Cloud with PUN is a relay and runs no game code, so the "master
-  client" is an elected player, not a server. If the master stops getting frames - a hidden browser
-  tab on WebGL, where `Application.runInBackground` does not apply - the turn stops advancing for
-  everyone. A headless referee client that holds mastership is the smallest real fix.
+  client" is an elected player, not a server. If the host stops getting frames - a hidden browser
+  tab on WebGL, where `Application.runInBackground` does not apply - it stops resolving turns.
+  The room now takes the host's job away from it rather than waiting; see
+  [When the host stops answering](#when-the-host-stops-answering). A headless referee client that
+  always holds mastership is still the only fix that removes the problem rather than surviving it.
 - **Art is procedural placeholder** — shapes and colours generated in the editor script, not
   drawn assets. Swap the sprites in `Assets/Art` and the look changes with no code edits.
 
@@ -422,7 +424,45 @@ Subtraction against `ServerTimestamp` is deliberately plain `int` arithmetic: th
 and two's-complement wrap-around cancels in the difference.
 
 This makes the clock *consistent*, not *authoritative* - the master still needs frames to run the
-resolve step. See the note in Known limits.
+resolve step. Which is why the room watches whether it is getting them.
+
+### When the host stops answering
+
+The host is an elected player, so a host that stops running frames stops resolving turns and the
+board sits still for everyone. On WebGL that is one alt-tab away: a hidden tab stops the player
+loop, and PUN's WebGL keepalive is an `InvokeRepeating` driven by that same loop rather than the
+background thread it uses on every other platform, so the host stops answering the server too.
+
+Photon does eventually notice and elect someone new. But it takes around ten seconds of a board that
+does not move and no word about why - which reads as a crash - and it ends with the host **dropped
+from the match** rather than merely skipped. It also does nothing at all for the case it cannot see:
+a host throttled rather than hidden answers pings perfectly well while resolving far too slowly to
+play against.
+
+So the room claims the job earlier, in `MatchController.WatchTheHost`:
+
+| Piece | Rule |
+| --- | --- |
+| `HostOverdueMs` | how far the host has overrun the deadline it set itself; zero on the host, and in any phase where nobody is waiting on a resolve |
+| `hostStallMs` | how much overrun is a stall rather than a slow round-trip. Default 2.5s - comfortably past normal latency, comfortably inside Photon's own peer timeout |
+| `takeoverStaggerMs` | added per place in the queue, so the lowest-numbered client still running frames usually claims it uncontested |
+
+Two things about it are load-bearing. **A candidate proposes itself, never a neighbour**: the whole
+point is that the new host is demonstrably still running frames, and a client that has frozen cannot
+nominate itself - electing "the lowest actor number" would happily hand the room to another corpse.
+And **`Room.SetMasterClient` is a compare-and-set** on the room's `MasterClientId`, so several
+clients asking at once is safe: the server takes the first and refuses the rest. The stagger is
+politeness, not correctness.
+
+The handover costs exactly one turn. Orders are raised to `ReceiverGroup.MasterClient` rather than to
+the room, so everything submitted that turn went to the old host and went down with it; the new host
+holds only its own order, which it stored locally before raising. The log says so in as many words,
+because a turn where everyone stands still is otherwise indistinguishable from the game dropping
+inputs.
+
+While the room is being claimed the top bar reads *"waiting for the host..."* instead of a clock
+frozen at 0.0s. That is the part that matters most: the stall was always survivable, but it was
+never legible.
 
 ## Tile inspector
 

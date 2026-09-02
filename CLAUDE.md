@@ -91,6 +91,13 @@ indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the 
 both surfaces ask it. A readout that treats "hidden" and "empty" differently leaks the position as
 surely as drawing the unit would.
 
+**A client taking the room over proposes itself, never a neighbour.** `WatchTheHost` exists because
+a host that stopped running frames cannot resolve turns — so the replacement has to be a client that
+demonstrably *is* running, and the only client that can prove that is the one doing the asking.
+Electing "the lowest actor number" reads as tidier and hands the room to another corpse.
+`Room.SetMasterClient` is a compare-and-set, so simultaneous askers are already safe; the stagger is
+politeness, not correctness.
+
 **Damage goes through `Strike`, and `Strike` asks `MatchController.IsFriendly` first.** That one
 call is also what kills scouting birds, so anything new that deals damage inherits both the
 friendly-fire rule and bird deaths for free. Don't hand-roll a damage path beside it, and don't

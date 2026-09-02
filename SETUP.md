@@ -197,10 +197,13 @@ place something takes damage.
 | Tile | Behaviour |
 | --- | --- |
 | Open ground | nothing |
-| Woods | passable, **blocks line of sight**, 30% cover |
-| Crag | impassable, blocks line of sight, **100% cover** |
+| Woods | passable, **blocks line of sight**, 30% cover to shots crossing it |
+| Crag | impassable, blocks line of sight, **stops any shot crossing it** |
 | Water | impassable, see over it, no cover |
-| Ruins | passable, **50% cover** |
+| Ruins | passable, **50% cover to shots crossing it** |
+
+Cover is charged to shots that *cross* a tile, never to whoever is standing on it — see
+[Cover is not a coat](#cover-is-not-a-coat).
 
 ### Sight and cover answer different questions
 
@@ -209,24 +212,46 @@ test, which meant a tree between you and a tile made that tile unshootable as we
 one rule quietly doing two jobs, and doing the second one as a hard yes or no.
 
 Cover is now the only thing that stops a shot. `BattleMap.CoverBetween` walks the same Bresenham line
-`HasLineOfSight` does and **adds up** the cover of every tile it crosses, plus the target's own,
-capped at 100. Reaching 100 stops the shot outright; anything short of it takes that percentage off
-the damage. So one wood is a 30% tax, three in a row stop the arrow, and a crag stops it alone.
+`HasLineOfSight` does and **adds up** the cover of every tile strictly between the two, capped at
+100. Reaching 100 stops the shot outright; anything short of it takes that percentage off the
+damage. So one wood is a 30% tax, three in a row stop the arrow, and a crag stops it alone.
 
 That last part is why a crag is 100% rather than the 0% it used to carry: it stopped shots only as a
 side effect of blocking vision, and with that gone it had to hold the stopping itself. The result is
 the same board behaviour expressed as one rule instead of two.
 
-The shooter's own tile is never counted — standing in woods does nothing for the thing you are
-aiming at. Cover is measured **from the attacker** inside `ApplyCover` rather than read off the
-victim's tile, so a cleave flank and every cell of a blast each work out their own figure without
-any of them asking separately.
+### Cover is not a coat
+
+**Both endpoints are exempt.** Standing in ruins does nothing for you, and shooting out of ruins does
+nothing to you — only the ground in between counts. Cover is terrain you put *between* yourself and
+an archer, not armour you wear by standing on the right square.
+
+This is the rule that decides how the terrain plays. Ruins are not a place to turtle; they are a
+thing to keep at your back. A unit that wants the 50% has to be **behind** the ruins from the
+shooter's angle, which is a position rather than a tile, and which changes every time either of them
+moves. The version where the target's own square counted made "stand in the ruins and stop moving"
+the strongest play available, which is the opposite of what a five-second turn is for.
+
+It also means **a melee blow is never reduced at all** — there is nothing between adjacent tiles.
+Confirmed rather than assumed: the highest cover any range-1 shot can accumulate anywhere on a board
+is 0.
+
+Cover is measured **from the attacker** inside `ApplyCover` rather than read off the victim's tile,
+so a cleave flank and every cell of a blast each work out their own figure without any of them
+asking separately.
 
 What this changes in play: you can now fire into ground you cannot see, and you simply will not know
-what is on it. Measured over 40 seeds, expected damage delivered to a random reachable tile moves
-+0.0pp at range 1, +2.7pp at range 2, +5.1pp at range 4 and +5.8pp at range 5 — melee is untouched,
-and the Archer is modestly better off. Range 1 being exactly unchanged is not a coincidence: at one
-tile the only thing on the line is the target's own square, so the new sum reduces to the old rule.
+what is on it. Measured over 40 seeds, expected damage delivered to a random reachable tile:
+
+| Range | Old rule (line of sight) | Now | |
+| --- | --- | --- | --- |
+| 1 — Knight, Rogue | 96.1% | **100.0%** | melee is never taxed |
+| 2 — Mage | 89.6% | 96.1% | |
+| 4 — Archer | 79.7% | 88.3% | |
+| 5 — Volley | 75.5% | 84.8% | |
+
+Everything hits harder than it used to, melee most of all, so expect matches to run shorter than the
+turn counts recorded before this change. That is the number to watch in the first playtest.
 
 A skill can punch through all of it — `SkillDef.IgnoresCover`, a tick on the skill itself rather than
 a rule about the class carrying it, so giving a second skill the same bite is an asset edit and not
@@ -503,19 +528,26 @@ The panel under your unit describes whatever the pointer is over - or, while aim
 whatever the cursor is on, so inspecting works without a mouse. It reports:
 
 - terrain name and its icon, with the full trait list (cover, line of sight, passability)
-- whether the tile is safe ground or inside the mists
+- **that it is inside the mists**, when it is — safe ground says nothing at all
 - how many tiles away it is from your unit
 - **what cover would take off a shot at it**, but only while an offensive order is being aimed
 - the occupant, if one is **currently visible**: name, class, HP and what it hits for
 
-The cover line reads *"Clear shot"*, *"-30% damage from cover"* or *"No shot - fully covered"*, and
-for a cover-piercing skill simply *"Ignores cover"*. It exists because cover is now a property of a
+The zone line only appears for dead ground. Safe is almost the whole board almost all of the time,
+and a row reading "normal" on nearly every tile teaches a player to stop reading the panel — the
+board already carries three separate cues for where the ring is.
+
+The cover line reads *"Clear shot"*, *"-30% damage through cover"* or *"No shot - cover in the way"*,
+and for a cover-piercing skill simply *"Ignores cover"*. It exists because cover is a property of a
 **line** rather than of a tile, so unlike every other row it cannot be read off the tile you are
 pointing at — and a rule that quietly eats a third of your damage for reasons spread across four
 squares is one players learn to resent rather than to use. It appears only while an attack or a
 damaging skill is actually being aimed; a reduction figure sitting there while you choose where to
 walk would be answering a question nobody asked.
 
+**Cover reads amber**, not the green-good / red-bad the rest of the trait list uses. The same 30% is
+help when you are behind it and an obstacle when you are shooting through it, so it has no fixed
+side — `Ink.Warn` already means "worth noticing before it costs you", which is the reading wanted.
 The trait list also gives a **crag** a cover line despite it being ground nobody can stand on, which
 would have been noise before and is now the most important thing about it.
 

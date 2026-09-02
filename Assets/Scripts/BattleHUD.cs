@@ -562,10 +562,15 @@ namespace TilesSkirmish
 
             builder.Length = 0;
             AppendTraits(terrain);
-            builder.AppendLine();
-            builder.Append(match.IsInZone(cell)
-                ? Ink.Loud(Ink.Good, "Safe ground")
-                : Ink.Loud(Ink.Bad, "In the mists - takes damage"));
+
+            // Only the exception is worth a line. Safe ground is almost the whole board almost all
+            // of the time, and a row that says "normal" on nearly every tile teaches a player to
+            // stop reading the panel.
+            if (!match.IsInZone(cell))
+            {
+                builder.AppendLine();
+                builder.Append(Ink.Loud(Ink.Bad, "In the mists - takes damage"));
+            }
 
             UnitState me = match.LocalUnit();
             if (me != null)
@@ -601,15 +606,19 @@ namespace TilesSkirmish
                 // the whole reason to inspect it.
                 builder.AppendLine(Ink.Tint(Ink.Mute, "You can see over it"));
 
-            // Cover is no longer only about standing here - a shot crossing this tile picks it up
-            // too. Which is why a crag gets a cover line despite being ground nobody can stand on:
-            // it is the tile that stops shots, and the list would be hiding the rule that matters
-            // most about it.
+            // Cover is about shots crossing this tile, never about standing in it - so a crag gets
+            // a cover line despite being ground nobody can stand on, and it is the most important
+            // thing about that tile rather than noise.
+            //
+            // Amber rather than the green/red the rest of the list uses, because cover is not for
+            // or against you until you know which side of it you are on: the same 30% helps when
+            // you are behind it and hurts when you are shooting through it. Ink.Warn is already
+            // "worth noticing before it costs you", which is exactly the reading wanted here.
             int cover = TerrainLibrary.CoverPercent(terrain);
             if (cover >= 100)
-                builder.AppendLine(Ink.Loud(Ink.Bad, "Stops shots outright"));
+                builder.AppendLine(Ink.Loud(Ink.Warn, "Stops shots crossing it"));
             else if (cover > 0)
-                builder.AppendLine(Ink.Loud(Ink.Good, cover + "% cover, crossed or stood in"));
+                builder.AppendLine(Ink.Loud(Ink.Warn, cover + "% cover to shots crossing it"));
             else if (passable)
                 builder.AppendLine(Ink.Tint(Ink.Mute, "No cover"));
 
@@ -645,9 +654,9 @@ namespace TilesSkirmish
             }
 
             int cover = match.Map.CoverBetween(me.Cell, cell);
-            if (cover >= 100) builder.Append(Ink.Loud(Ink.Bad, "No shot - fully covered"));
+            if (cover >= 100) builder.Append(Ink.Loud(Ink.Bad, "No shot - cover in the way"));
             else if (cover > 0) builder.Append(Ink.Loud(Ink.Warn, "-" + cover + "% damage")
-                                               + Ink.Tint(Ink.Mute, " from cover"));
+                                               + Ink.Tint(Ink.Mute, " through cover"));
             else builder.Append(Ink.Loud(Ink.Good, "Clear shot"));
         }
 

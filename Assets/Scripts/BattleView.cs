@@ -65,12 +65,16 @@ namespace TilesSkirmish
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
         [Header("Aim line")]
-        [Tooltip("Plain white square, stretched thin into the line from your fighter to the tile " +
-                 "being aimed at.")]
+        [Tooltip("One dash of the line from your fighter to the tile being aimed at. Soft-edged and " +
+                 "slightly rounded, stretched into the dash's shape by aimDashLength and aimLineWidth.")]
         public Sprite aimLineSprite;
 
-        [Tooltip("The order being aimed, drawn on the tile itself. Indexed by OrderType, so slot 0 " +
-                 "(Wait) is left empty and both skill slots point at the same glyph.")]
+        [Tooltip("Reticle on the tile being aimed at. An open cross, so a fighter standing there " +
+                 "still reads through it.")]
+        public Sprite aimCrossSprite;
+
+        [Tooltip("The order being aimed, badged into the bottom-right of the aimed tile. Indexed by " +
+                 "OrderType, so slot 0 (Wait) is left empty and both skill slots point at the same glyph.")]
         public Sprite[] orderIcons;
 
         [Tooltip("Thickness of the aim line, as a fraction of a tile.")]
@@ -84,23 +88,34 @@ namespace TilesSkirmish
 
         [Tooltip("Opacity of the dashes. They are white, so this is the only thing keeping them " +
                  "from shouting over the board.")]
-        [Range(0.1f, 1f)] public float aimLineAlpha = 0.8f;
+        [Range(0.1f, 1f)] public float aimLineAlpha = 0.55f;
 
-        [Tooltip("Size of the order glyph on the aimed tile, as a fraction of a tile.")]
-        [Range(0.2f, 1f)] public float aimIconScale = 0.46f;
+        [Tooltip("Size of the reticle on the aimed tile, as a fraction of a tile.")]
+        [Range(0.2f, 1.2f)] public float aimCrossScale = 0.72f;
 
-        [Tooltip("Font for the cover figure floating over the tile being aimed at.")]
+        [Tooltip("Size of the order glyph badged into the aimed tile's corner, as a fraction of a tile.")]
+        [Range(0.1f, 1f)] public float aimIconScale = 0.32f;
+
+        [Tooltip("How far out from the middle of the aimed tile the two badges sit, as a fraction " +
+                 "of a tile. One diagonal offset drives both, so they stay a matched pair.")]
+        [Range(0f, 1f)] public float aimBadgeOffset = 0.34f;
+
+        [Tooltip("Font for the cover figure badged into the aimed tile's top-right corner.")]
         public TMPro.TMP_FontAsset aimFont;
-
-        [Tooltip("How far above the aimed tile the cover figure sits, as a fraction of a tile.")]
-        [Range(0f, 1.5f)] public float aimLabelHeight = 0.62f;
 
         [Tooltip("Size of the cover figure. World-space text, so this is a transform scale rather " +
                  "than a point size - raise it until the number reads at a glance.")]
-        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.17f;
+        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.15f;
 
         /// <summary>Made on demand by EnsureAimCover and kept, the way the overlay pool is.</summary>
         TMPro.TextMeshPro aimLabel;
+
+        /// <summary>
+        /// Sorting layer for the reticle and its two badges. Above the units, which sit at 10:
+        /// a fighter standing on the tile you are aiming at is the normal case, not the exception,
+        /// and an aiming mark it can hide is no mark at all.
+        /// </summary>
+        const int AimOrder = 12;
 
         [Header("Playback")]
         public float lungeDistance = 0.42f;
@@ -331,17 +346,22 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The line from your fighter to the tile it is aimed at, and the order's own glyph on that
-        /// tile.
+        /// The line from your fighter to the tile it is aimed at, the reticle on that tile, and the
+        /// two badges in its corners.
         ///
-        /// A wash of highlighted tiles says where you *could* aim; neither of these says anything a
+        /// A wash of highlighted tiles says where you *could* aim; none of this says anything a
         /// careful player could not work out, and that is the point - at a five-second turn there is
         /// no time to work anything out. The line answers "which of these am I pointing at" without
-        /// having to find a one-tile-brighter square in a field of them, and the glyph answers "with
-        /// what", which until now lived only on a button at the other end of the screen.
+        /// having to find a one-tile-brighter square in a field of them, and the badges answer "with
+        /// what" and "for how much", which until now lived on a button and in a corner panel
+        /// respectively - both of them a look away from the thing being looked at.
         ///
-        /// Both are drawn from <see cref="MatchController.AimedCell"/>, which is empty unless the
-        /// tile is a legal target - a line reaching ground you cannot actually hit would be a
+        /// The middle of the tile is left to the reticle alone. The glyph used to sit there at
+        /// nearly half a tile across, on top of whoever was standing on it; corner badges keep the
+        /// square itself readable, and reading the square is the whole reason you aimed at it.
+        ///
+        /// All of it is drawn from <see cref="MatchController.AimedCell"/>, which is empty unless
+        /// the tile is a legal target - a line reaching ground you cannot actually hit would be a
         /// promise the rules do not keep.
         /// </summary>
         void RenderAim(MatchController match, ref int used)
@@ -370,7 +390,7 @@ namespace TilesSkirmish
                     // which a solid line of the same colour sinks into.
                     //
                     // White, and not the order's colour: the tint is already carrying "which order"
-                    // across every highlighted tile and the glyph on the target, and a third copy of
+                    // across every highlighted tile and the badge on the target, and a third copy of
                     // it competes with the one cue that has to win, which is where the line ends.
                     Vector2 span = aimLineSprite.bounds.size;
                     Vector3 step = delta / length;
@@ -401,21 +421,39 @@ namespace TilesSkirmish
                 }
             }
 
+            // The reticle. White like the dashes, because the two are one mark: the line points and
+            // the cross is where it stops.
+            //
+            // AimOrder is above the units, which the old centred glyph was not - it sat at 5 and
+            // vanished behind anyone standing on the tile, which is most tiles worth aiming at.
+            // The open middle is what makes that safe: the cross is over the fighter, but you can
+            // still see the fighter through it.
+            if (aimCrossSprite != null)
+                PaintAt(overlayRoot, aimCrossSprite, ref used, to, new Color(1f, 1f, 1f, 0.95f),
+                    AimOrder, tileSize * aimCrossScale, 0f);
+
+            float badge = tileSize * aimBadgeOffset;
+
             Sprite icon = OrderIcon(match.PendingType);
             if (icon != null)
-                PaintAt(overlayRoot, icon, ref used, to, new Color(1f, 1f, 1f, 0.92f), 5,
-                    tileSize * aimIconScale, 0f);
+                PaintAt(overlayRoot, icon, ref used, to + new Vector3(badge, -badge, 0f),
+                    new Color(1f, 1f, 1f, 0.92f), AimOrder, tileSize * aimIconScale, 0f);
 
-            RenderAimCover(match, me, cell, to);
+            RenderAimCover(match, me, cell, to + new Vector3(badge, badge, 0f));
         }
 
         /// <summary>
-        /// What cover will take off this shot, floating just above the tile it is aimed at.
+        /// What cover will take off this shot, badged into the aimed tile's top-right corner.
         ///
         /// This used to be a line in the tile inspector, which is a panel in the bottom-left corner -
         /// so reading what a shot would cost meant looking away from the shot to find out. Cover is a
         /// property of the *line* between two tiles rather than of either end, and the number belongs
         /// where that line lands.
+        ///
+        /// Red, through <see cref="Ink.Bad"/>: this is damage coming off your own blow, which is the
+        /// same thing the log paints red when it comes off your health. The cover *trait* in the tile
+        /// inspector stays amber, because there the same terrain is equally a thing to stand behind -
+        /// it is only once you are pointing through it that it is unambiguously against you.
         ///
         /// Only ever a reduction. A clear shot is left unannotated on purpose: a "-0%" over every
         /// tile you point at is noise that teaches you to stop reading the thing. And a fully covered
@@ -430,27 +468,25 @@ namespace TilesSkirmish
             if (!damaging || match.Map == null) { HideAimCover(); return; }
 
             string text;
-            Color colour;
 
             if (skill != null && skill.IgnoresCover)
             {
-                text = "ignores cover";
-                colour = new Color(0.95f, 0.76f, 0.31f, 0.95f);
+                // Not a reduction, so not red. The one case where the badge is good news.
+                text = Ink.Loud(Ink.Warn, "ignores cover");
             }
             else
             {
                 int cover = match.Map.CoverBetween(me.Cell, cell);
                 if (cover <= 0) { HideAimCover(); return; }
 
-                text = "-" + cover + "%";
-                colour = new Color(0.95f, 0.76f, 0.31f, 0.98f);
+                text = Ink.Loud(Ink.Bad, "-" + cover + "%");
             }
 
             TMPro.TextMeshPro label = EnsureAimCover();
             label.gameObject.SetActive(true);
             label.text = text;
-            label.color = colour;
-            label.transform.position = at + new Vector3(0f, tileSize * aimLabelHeight, 0f);
+            label.transform.position = at;
+            label.transform.localScale = Vector3.one * aimLabelScale;
         }
 
         void HideAimCover()
@@ -475,17 +511,23 @@ namespace TilesSkirmish
 
             aimLabel = go.AddComponent<TMPro.TextMeshPro>();
             aimLabel.font = aimFont;
-            aimLabel.fontSize = 4f;
-            aimLabel.alignment = TMPro.TextAlignmentOptions.Center;
+            aimLabel.fontSize = 12f;
+            aimLabel.alignment = TMPro.TextAlignmentOptions.Left;
             aimLabel.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
             aimLabel.raycastTarget = false;
 
+            // White base, so the Ink colour in the markup is what comes out - TMP multiplies the two.
+            aimLabel.color = Color.white;
+
+            // Pivot on the left edge so the transform position *is* the corner the text grows out
+            // of. Centred, "ignores cover" would spread back across the reticle it is annotating.
             var rt = (RectTransform)go.transform;
             rt.sizeDelta = new Vector2(6f, 1.4f);
+            rt.pivot = new Vector2(0f, 0.5f);
             rt.localScale = Vector3.one * aimLabelScale;
 
             var mesh = go.GetComponent<MeshRenderer>();
-            if (mesh != null) mesh.sortingOrder = 9;
+            if (mesh != null) mesh.sortingOrder = AimOrder;
 
             return aimLabel;
         }

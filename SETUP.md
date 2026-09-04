@@ -367,8 +367,9 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - Class stats, skills and passives → `Assets/Resources/Classes/Class_*.asset`, in the Inspector.
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
-- Aim line thickness, order glyph size, and the height and size of the cover figure → the **Board**
-  object (`aimLineWidth`, `aimIconScale`, `aimLabelHeight`, `aimLabelScale`)
+- Aim line thickness and opacity, reticle size, and the size and corner offset of the two badges →
+  the **Board** object (`aimLineWidth`, `aimLineAlpha`, `aimCrossScale`, `aimIconScale`,
+  `aimBadgeOffset`, `aimLabelScale`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneWallColor`, `zoneDoomedColor`).
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
@@ -577,20 +578,32 @@ instead — see [Aiming reads on the board](#aiming-reads-on-the-board).
 
 ### Aiming reads on the board
 
-Three cues, all anchored on the tile being aimed at rather than in a panel, all drawn by
+Four cues, all anchored on the tile being aimed at rather than in a panel, all drawn by
 `BattleView.RenderAim`:
 
-| Cue | Says |
-|---|---|
-| A white dotted line from your fighter to the tile | which of the highlighted tiles you are actually pointing at |
-| The order's glyph on that tile | what you are about to do there — move, attack or a skill |
-| An amber figure above it | what cover will take off the shot, when cover takes anything |
+| Cue | Where | Says |
+|---|---|---|
+| A white dotted line from your fighter | along the shot | which of the highlighted tiles you are actually pointing at |
+| An open white cross | the middle of the tile | this is the one |
+| The order's glyph | bottom-right corner | what you are about to do there — move, attack or a skill |
+| A red figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when cover takes anything |
 
 None of it tells a careful player something they could not work out. That is the point: at a
 five-second turn there is no time to work anything out. A wash of highlighted tiles says where you
 *could* aim, and finding the one-tile-brighter square among forty of them is a job the line does
 instantly. The glyph answers "with what", which until now lived only on a button at the other end of
 the screen.
+
+**The middle of the tile belongs to the cross, and the two badges are pushed into the corners.** The
+glyph used to sit in the middle at nearly half a tile across, on top of whoever was standing there;
+you aim at a tile in order to read it, and an annotation that covers the thing being read defeats
+itself. The cross is drawn **above the units** for the opposite reason — it sat below them at first
+and disappeared behind exactly the tiles worth aiming at — and its **middle is left open** so the
+fighter shows through it. Both corner badges sit one diagonal offset out, so they stay a matched
+pair rather than drifting apart as they are tuned.
+
+The cross is **diagonal, not upright**: `icon_move` is a four-way arrow on the vertical and
+horizontal, and while a move is being aimed the two are within a tile of each other.
 
 The cover figure used to be a line in the tile inspector, which sits in the bottom-left corner — so
 reading what a shot would cost meant looking away from the shot to find out. Cover is a property of
@@ -599,7 +612,14 @@ lands. It is only ever a reduction: a clear shot is left unannotated, because a 
 tile you point at is noise that teaches you to stop reading it, and a fully covered tile cannot
 appear at all since `CellsInReach` refuses to offer one as a target.
 
-All three read from **`MatchController.AimedCell`**, one answer shared between them so they cannot
+It is **red**, through `Ink.Bad`: this is damage coming off your own blow, which is the same thing
+the log paints red when it comes off your health. The cover *trait* in the tile inspector stays
+amber, because there the same terrain is equally a thing to stand behind — it is only once you are
+pointing through it that it is unambiguously against you. The one exception is a cover-piercing
+skill, which reads *"ignores cover"* in amber: not a reduction, and the only time the badge is good
+news.
+
+All four read from **`MatchController.AimedCell`**, one answer shared between them so they cannot
 disagree about what you are pointing at. It is deliberately stricter than `InspectCell`: that
 describes whatever the pointer is over, including ground you could never reach, and drawing a line to
 an illegal tile would be promising a shot that is not on offer.
@@ -608,15 +628,26 @@ The line is **dashes, not a bar**, and **white, not the order's colour**. A soli
 tiles reads as a wall or a beam — something the board *contains* — where a dotted one reads as an
 annotation drawn over it, and it stays legible across the range wash that a solid line of the same
 colour sinks into. The colour is left alone for the same reason: the order's tint already covers
-every highlighted tile and the glyph on the target, and a third copy of it competes with the one cue
+every highlighted tile and the badge on the target, and a third copy of it competes with the one cue
 that has to win, which is where the line ends. Dash length, gap, thickness and opacity are all
 Inspector fields.
 
+Each dash is its own sprite, `ui_aim_dot` — slightly rounded and soft-edged, drawn at just over half
+opacity. A hard-edged rectangle laid end to end reads as a dashed *rule*, a piece of diagram; the
+rounding and the falloff turn each one back into a mark. The rounding is deliberately slight: taken
+further the dash becomes a lozenge, and a row of lozenges reads as beads on a thread — a thing in
+the world again, just a friendlier one. It is painted square and stretched into the dash's aspect by
+the view, so the rounding comes out marginally wider along the line than across it, which at this
+radius is invisible and saves writing a non-square encoder for one sprite.
+
 The figure is world-space TextMeshPro made on demand and kept, the way the overlay pool is, rather
 than a canvas element — it has to sit on a tile, and the camera is a fixed orthographic size so it
-never has to fight a projection to stay legible. Its font, the dash sprite (`ui_solid`, which is 8px
-at 8 pixels-per-unit and therefore exactly one tile) and the order glyphs are wired by
-`Rewire UI References`; **without that pass they are null and none of this draws.**
+never has to fight a projection to stay legible. Its rect is pivoted on its **left edge** so the
+transform position is the corner the text grows out of; centred, *"ignores cover"* would spread back
+across the reticle it is annotating. Its font, the dash and cross sprites (`ui_aim_dot` and
+`ui_aim_cross`, each painted at a pixels-per-unit equal to its size and therefore exactly one tile)
+and the order glyphs are wired by `Rewire UI References`; **without that pass they are null and none
+of this draws.**
 
 Fog is respected in both directions. A tile you have never scouted reads *"Unscouted"* and nothing
 more. A tile you have explored but cannot presently see reads *"Out of sight - anything could be

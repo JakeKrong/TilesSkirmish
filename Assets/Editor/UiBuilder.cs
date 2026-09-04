@@ -891,8 +891,13 @@ public static class UiBuilder
             // a hovering bird beating three times a second reads as panic.
             viewSo.FindProperty("birdFlapRate").floatValue = 2.2f;
 
+            // ui_solid did the job while the line was one stretched bar. A dash is a mark rather
+            // than a rule, and a hard-edged rectangle will not read as one however short it is cut.
             viewSo.FindProperty("aimLineSprite").objectReferenceValue =
-                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_aim_dot.png");
+
+            viewSo.FindProperty("aimCrossSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_aim_cross.png");
 
             // Indexed by OrderType, so slot 0 (Wait) stays empty and both skill slots share a glyph.
             // Aiming an order is aiming an order; which of the two buttons it came from is already

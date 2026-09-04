@@ -76,6 +76,8 @@ public static class TilesSkirmishSetup
         PaintOutline("ui_highlight");
         PaintRing("ui_marker");
         PaintBurst("ui_hit");
+        PaintAimDot("ui_aim_dot");
+        PaintAimCross("ui_aim_cross");
         PaintEffects();
         PaintBird();
         PaintIcons();
@@ -1571,6 +1573,70 @@ public static class TilesSkirmishSetup
     static Sprite PaintSolid(string name)
     {
         return Paint(name, 8, 8, (u, v, step) => Color.white);
+    }
+
+    /// <summary>
+    /// One dash of the aiming line.
+    ///
+    /// A hard-edged rectangle laid end to end reads as a dashed *rule* - a piece of diagram drawn
+    /// on top of the board. Rounding the corners and letting the edge fall off over a couple of
+    /// pixels turns each one back into a mark, which is what it should be: the line is annotation,
+    /// and the tile it lands on is the thing being looked at.
+    ///
+    /// The rounding is deliberately slight. Take it much further and the dash becomes a lozenge,
+    /// and a row of lozenges reads as beads on a thread - a thing in the world again, just a
+    /// friendlier one. The feather does the softening; the corners only stop it looking cut.
+    ///
+    /// Painted square and stretched into the dash's aspect by the view, so the rounding and the
+    /// feather come out slightly wider along the line than across it. At this radius that is
+    /// invisible, and the alternative is a non-square encoder for one sprite.
+    /// </summary>
+    static Sprite PaintAimDot(string name)
+    {
+        const int size = 24;
+        const float round = 0.24f;
+        const float extent = 0.90f;
+
+        // Two pixels of ramp, in the -1..1 space the painter works in.
+        const float feather = 4f / size;
+
+        return Paint(name, size, size, (u, v, step) =>
+        {
+            float qx = Mathf.Abs(u) - (extent - round);
+            float qy = Mathf.Abs(v) - (extent - round);
+            float d = new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qy, 0f)).magnitude
+                      + Mathf.Min(Mathf.Max(qx, qy), 0f) - round;
+
+            return new Color(1f, 1f, 1f, Mathf.Clamp01(0.5f - d / feather));
+        });
+    }
+
+    /// <summary>
+    /// The reticle on the tile an order is aimed at.
+    ///
+    /// Four arms with the middle left open, rather than a solid X. You are usually aiming at a tile
+    /// somebody is standing on, and a stroke across a fighter's face hides the one thing you were
+    /// looking at the tile to check. The gap also stops it reading as a glyph - a filled cross is a
+    /// symbol, an open one is a sight.
+    ///
+    /// Diagonal rather than upright on purpose: <c>icon_move</c> is a four-way arrow on the
+    /// vertical and horizontal, and the two sit within a tile of each other while aiming a move.
+    /// </summary>
+    static Sprite PaintAimCross(string name)
+    {
+        var c = new Canvas2D(TileSize);
+        Color w = Color.white;
+
+        const float inner = 0.30f;
+        const float outer = 0.86f;
+        const float arm = 0.075f;
+
+        c.Capsule(-outer, -outer, -inner, -inner, arm, w);
+        c.Capsule(inner, inner, outer, outer, arm, w);
+        c.Capsule(-outer, outer, -inner, inner, arm, w);
+        c.Capsule(inner, -inner, outer, -outer, arm, w);
+
+        return Encode(name, TileSize, c.Pixels, TileSize);
     }
 
     /// <summary>

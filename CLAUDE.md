@@ -42,6 +42,7 @@ always safe:
 | `Rebuild Order Bar` | `UiBuilder.cs` | The five order buttons |
 | `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel and its skill tiles |
 | `Rebuild How To Play` | `UiBuilder.cs` | The rules overlay and the lobby button that raises it |
+| `Rebuild Result Summary` | `UiBuilder.cs` | The match record in the result screen's corner |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
 | `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` / `BattleView` fields by path |
 | `Fit Button Labels` | `UiBuilder.cs` | Re-applies the auto-size floor to button captions |
@@ -87,10 +88,13 @@ model that ports to a phone, and mobile is a real target. Hover already carries 
 the tile inspector via `UpdateHover`, the skill inspector via `HoveredSkill` — and each new
 hover-only affordance is a HUD rewrite deferred rather than avoided.
 
-**Anything the fog hides, hiding hides too.** A vanished unit must be invisible on the board *and*
-indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one predicate, and
-both surfaces ask it. A readout that treats "hidden" and "empty" differently leaks the position as
-surely as drawing the unit would.
+**Anything the fog hides, hiding hides too — effects included.** A vanished unit must be invisible on
+the board *and* indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one
+predicate, and both surfaces ask it. A readout that treats "hidden" and "empty" differently leaks the
+position as surely as drawing the unit would. **So does an effect**: `DrawVanish` played its arrival
+puff to the whole room for a while, which put a marker on the tile the Rogue had just hidden on. An
+effect is not exempt for being decoration — ask who is allowed to see it before drawing it anywhere
+but the caster's own screen.
 
 **A client taking the room over proposes itself, never a neighbour.** `WatchTheHost` exists because
 a host that stopped running frames cannot resolve turns — so the replacement has to be a client that

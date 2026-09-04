@@ -1751,7 +1751,23 @@ namespace TilesSkirmish
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
-                new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendReliable);
+                new RaiseEventOptions { Receivers = ReceiverGroup.Others }, SendOptions.SendReliable);
+
+            // The host applies its own result rather than waiting for the round-trip, and this is
+            // not an optimisation - it closes a window the host could be seen through.
+            //
+            // ResolveTurn has already moved Units to where they ended up. Sent to All and handled
+            // through the event, the host spent every frame until its own message came back with
+            // the new cells in Units but the phase still Planning - and Planning means PositionFor
+            // returns the destination outright, with nothing to interpolate from. So the host, and
+            // only the host, watched its piece blink onto the target tile, snap back, and then walk
+            // there properly once the message landed.
+            //
+            // Applying it here puts the mutation and the phase change in the same frame. Playback
+            // stays in step with everyone else because the beat is driven by the absolute deadline
+            // in the payload, not by when this ran - the host simply starts its beat with no
+            // latency to absorb, which is what it should always have done.
+            ApplyTurnResult(payload);
         }
 
         void CheckForWinner()

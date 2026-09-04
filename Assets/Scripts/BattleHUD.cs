@@ -92,6 +92,10 @@ namespace TilesSkirmish
         public Button rematchButton;
         public Button leaveButton;
 
+        [Tooltip("Match record, in the bottom-left corner of the result screen. Kept out of the " +
+                 "result text so turn counts do not sit directly under 'Victory.'")]
+        public TMP_Text matchSummaryText;
+
         [Header("Icons")]
         public Sprite[] terrainIcons;   // indexed by TerrainType
 
@@ -833,7 +837,8 @@ namespace TilesSkirmish
             if (match.WinnerActor < 0)
             {
                 resultText.text = Ink.Loud(Ink.Mute, "No one is left standing.")
-                                  + Summary() + "\n\n" + ResultKeys();
+                                  + "\n\n" + ResultKeys();
+                ShowSummary();
                 return;
             }
 
@@ -847,21 +852,26 @@ namespace TilesSkirmish
             resultText.text = (isLocal
                                   ? Ink.Tint(Ink.Good, "You hold the field.\n") + Ink.Loud(Ink.Good, "Victory.")
                                   : Ink.Loud(Ink.Cool, name) + Ink.Tint(Ink.Mute, " holds the field."))
-                              + Summary() + "\n\n" + ResultKeys();
+                              + "\n\n" + ResultKeys();
+            ShowSummary();
         }
 
         /// <summary>
-        /// The match summary under the result, quiet enough not to compete with it.
+        /// The match summary, in the bottom-left corner rather than under the result.
         ///
-        /// It is here to be read off the screen and typed or screenshotted into wherever the
-        /// playtest is being discussed - a WebGL build cannot put it on the clipboard without a
-        /// user gesture, and the sandbox will not let the page hand over a file either, so being
-        /// legible at a glance is the whole of the design. MatchController also logs it, which is
-        /// the route for anyone willing to open a console.
+        /// It used to sit inside the result text, which put four lines of turn counts directly
+        /// beneath "Victory." - the two things on that screen with the least in common competing
+        /// for the same centre. One is the answer to the match and wants to land on its own; the
+        /// other is a record to be read at leisure, or screenshotted, and belongs out of the way.
+        ///
+        /// Still on screen rather than only in the log because a WebGL build cannot reach the
+        /// clipboard without a user gesture and the sandbox will not let the page hand over a file,
+        /// so being legible enough to screenshot is the whole of the design.
         /// </summary>
-        string Summary()
+        void ShowSummary()
         {
-            return "\n\n" + Ink.Tint(Ink.Mute, match.MatchSummary());
+            if (matchSummaryText == null) return;
+            matchSummaryText.text = Ink.Tint(Ink.Mute, match.MatchSummary());
         }
 
         static string ResultKeys()

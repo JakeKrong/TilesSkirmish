@@ -129,6 +129,13 @@ Two things enforce it and both matter:
 | --- | --- |
 | `BattleView.RenderUnits` | hiding beats line of sight — a vanished enemy is not drawn standing in the open beside you |
 | `BattleHUD.DescribeOccupant` | a hidden tile reads exactly like an empty one |
+| `BattleView.DrawVanish` | the puff at the tile stepped *to* is drawn only for the Rogue |
+
+That third one was a leak for a while and is the easiest kind to miss, because it is not a readout
+at all. The shroud closing over the tile the Rogue *left* is public and should be — it is what makes
+the ability read. The puff at the far end is a different thing wearing the same art: a marker on the
+tile they are now standing on, played to the whole room, pointing at exactly what vanishing exists
+to hide. An onlooker did not see the Rogue, but they saw where to swing.
 
 The inspector is the easy one to forget. A panel that says *"No one here"* for an empty tile and
 anything else for a hidden one has given the position away as surely as drawing the unit would
@@ -471,7 +478,7 @@ Effect sprites are single frames placed and scaled against the playback clock, n
 | Blast ring | expands and fades from t 0.38 |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |
-| Vanish shroud | closes *in* on the caster to t 0.45, then a fainter puff at the tile stepped to |
+| Vanish shroud | closes *in* on the caster to t 0.45, then a fainter puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
 | Bolt strike | a ring collapsing onto the struck tile over t 0.20 - 0.80, with no travel to draw |
 
 Fifteen sound effects are synthesised by the setup script into `Assets/Audio` - additive tones plus
@@ -575,7 +582,7 @@ Three cues, all anchored on the tile being aimed at rather than in a panel, all 
 
 | Cue | Says |
 |---|---|
-| A line from your fighter to the tile | which of the highlighted tiles you are actually pointing at |
+| A white dotted line from your fighter to the tile | which of the highlighted tiles you are actually pointing at |
 | The order's glyph on that tile | what you are about to do there — move, attack or a skill |
 | An amber figure above it | what cover will take off the shot, when cover takes anything |
 
@@ -597,9 +604,17 @@ disagree about what you are pointing at. It is deliberately stricter than `Inspe
 describes whatever the pointer is over, including ground you could never reach, and drawing a line to
 an illegal tile would be promising a shot that is not on offer.
 
+The line is **dashes, not a bar**, and **white, not the order's colour**. A solid bar between two
+tiles reads as a wall or a beam — something the board *contains* — where a dotted one reads as an
+annotation drawn over it, and it stays legible across the range wash that a solid line of the same
+colour sinks into. The colour is left alone for the same reason: the order's tint already covers
+every highlighted tile and the glyph on the target, and a third copy of it competes with the one cue
+that has to win, which is where the line ends. Dash length, gap, thickness and opacity are all
+Inspector fields.
+
 The figure is world-space TextMeshPro made on demand and kept, the way the overlay pool is, rather
 than a canvas element — it has to sit on a tile, and the camera is a fixed orthographic size so it
-never has to fight a projection to stay legible. Its font, the line sprite (`ui_solid`, which is 8px
+never has to fight a projection to stay legible. Its font, the dash sprite (`ui_solid`, which is 8px
 at 8 pixels-per-unit and therefore exactly one tile) and the order glyphs are wired by
 `Rewire UI References`; **without that pass they are null and none of this draws.**
 
@@ -669,8 +684,9 @@ mismatched-version bug this whole arrangement exists to prevent, arriving throug
 
 ## Match summary
 
-The result screen ends with a plain-text account of the match, and `MatchController` logs the same
-string - the player log on a desktop build, the browser console on WebGL:
+The result screen carries a plain-text account of the match in its **bottom-left corner**, and
+`MatchController` logs the same string - the player log on a desktop build, the browser console on
+WebGL:
 
 ```
 TilesSkirmish 0.1.0 - 4 players, 23 turns (~2m21s)
@@ -698,6 +714,13 @@ from `OnPlayerLeftRoom` - so the summary added nothing to the wire.
 
 A WebGL build cannot put it on the clipboard without a user gesture and the sandbox will not let the
 page hand over a file, so being legible enough to screenshot is the whole of the design.
+
+It sits in the corner rather than under the result because it started out inside the result text,
+which put four lines of turn counts directly beneath the word *"Victory."* — the two things on that
+screen with the least in common, competing for the same centre. One is the answer to the match and
+wants to land on its own; the other is a record to be read at leisure. The `ResultCard` and both
+buttons are centred, so the entire left edge of that screen was empty anyway. Built by
+`TilesSkirmish/Rebuild Result Summary`.
 
 **Region.** With `FixedRegion` blank each client pings and picks its own lowest-latency region, and
 rooms do not span regions - two players in different parts of the world both "join GREAT_HALL" and
@@ -922,3 +945,26 @@ Inferring it locally therefore worked on every client except the host, where `fr
 teleported with no walk, no blink puff at the origin, and no death sound. The start-of-turn cells and
 alive flags now travel in the turn payload, so every client - master included - plays back from the
 same authoritative snapshot instead of guessing from local state.
+
+### And why the host applies its own result rather than receiving it
+
+The same mutation left a second, narrower hole, and it survived the snapshot fix because it happens
+*before* playback rather than during it.
+
+`BroadcastTurn` used to raise the result to `ReceiverGroup.All` and let the host pick up its own
+message off the network like everybody else. But `ResolveTurn` has already moved `Units` to where
+they ended up, and the phase does not become `Resolving` until that message lands. So for every frame
+of the round-trip the host rendered with the new cells in `Units` and the phase still `Planning` -
+and `Planning` means `PositionFor` returns the destination outright, with nothing to interpolate
+from. The host, and only the host, watched its own piece blink onto the target tile, snap back, and
+then walk there properly once its message arrived.
+
+It now raises to `ReceiverGroup.Others` and calls `ApplyTurnResult` on the payload directly, putting
+the mutation and the phase change in the same frame. Playback stays in step with everyone else
+because the beat is driven by the absolute deadline carried *in* the payload rather than by when the
+apply ran - the host simply starts its beat with no latency to absorb, which is what it should
+always have done.
+
+The ordering around it is unchanged and slightly safer: `CheckForWinner` still runs after the
+broadcast, and now finds the phase already `Resolving`, so a win still defers to the end of playback
+rather than racing it.

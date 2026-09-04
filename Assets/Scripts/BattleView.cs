@@ -76,6 +76,16 @@ namespace TilesSkirmish
         [Tooltip("Thickness of the aim line, as a fraction of a tile.")]
         [Range(0.02f, 0.3f)] public float aimLineWidth = 0.07f;
 
+        [Tooltip("Length of one dash, as a fraction of a tile.")]
+        [Range(0.05f, 0.6f)] public float aimDashLength = 0.16f;
+
+        [Tooltip("Gap between dashes, as a fraction of a tile.")]
+        [Range(0.05f, 0.6f)] public float aimDashGap = 0.13f;
+
+        [Tooltip("Opacity of the dashes. They are white, so this is the only thing keeping them " +
+                 "from shouting over the board.")]
+        [Range(0.1f, 1f)] public float aimLineAlpha = 0.8f;
+
         [Tooltip("Size of the order glyph on the aimed tile, as a fraction of a tile.")]
         [Range(0.2f, 1f)] public float aimIconScale = 0.46f;
 
@@ -344,7 +354,6 @@ namespace TilesSkirmish
 
             Vector3 from = CellToWorld(me.Cell);
             Vector3 to = CellToWorld(cell);
-            Color tint = HighlightColorFor(match.PendingType);
 
             if (aimLineSprite != null)
             {
@@ -352,23 +361,43 @@ namespace TilesSkirmish
                 float length = delta.magnitude;
 
                 // Aiming your own tile is legal - Shadowstep and Hold both do it - and a zero-length
-                // line is a rotation with no direction to take.
+                // line has no direction to lay dashes along.
                 if (length > 0.001f)
                 {
-                    // Scaled against the sprite's own world size rather than assuming it is one unit
-                    // across. ui_solid is 8px at 8 pixels-per-unit today, but the line would silently
-                    // become the wrong length the first time anyone reimported it.
+                    // Dashes rather than one stretched quad. A solid bar between two tiles reads as
+                    // a wall or a beam - something the board contains - where a dotted one reads as
+                    // an annotation drawn over it. It also stays legible across the range wash,
+                    // which a solid line of the same colour sinks into.
+                    //
+                    // White, and not the order's colour: the tint is already carrying "which order"
+                    // across every highlighted tile and the glyph on the target, and a third copy of
+                    // it competes with the one cue that has to win, which is where the line ends.
                     Vector2 span = aimLineSprite.bounds.size;
+                    Vector3 step = delta / length;
+                    float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+
+                    float dash = tileSize * aimDashLength;
+                    float pitch = dash + tileSize * aimDashGap;
+
                     var scale = new Vector2(
-                        span.x > 0f ? length / span.x : 1f,
+                        span.x > 0f ? dash / span.x : 1f,
                         span.y > 0f ? tileSize * aimLineWidth / span.y : 1f);
 
-                    var line = new Color(tint.r, tint.g, tint.b, Mathf.Min(1f, tint.a * 1.6f));
-                    float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+                    // Start half a gap in so the line leaves the fighter's own tile cleanly, and
+                    // stop short of the target so the dashes point at the glyph rather than sitting
+                    // under it.
+                    var line = new Color(1f, 1f, 1f, Mathf.Clamp01(aimLineAlpha));
+                    float travelled = tileSize * 0.42f;
+                    float last = length - tileSize * 0.34f;
 
                     // Under the cursor pulse and the committed-order marker, over the range wash: it
                     // is a pointer at the highlights, not another one of them.
-                    PaintAt(overlayRoot, aimLineSprite, ref used, from + delta * 0.5f, line, 3, scale, angle);
+                    while (travelled < last)
+                    {
+                        PaintAt(overlayRoot, aimLineSprite, ref used,
+                            from + step * (travelled + dash * 0.5f), line, 3, scale, angle);
+                        travelled += pitch;
+                    }
                 }
             }
 
@@ -661,7 +690,12 @@ namespace TilesSkirmish
                 }
                 else if (skill.Kind == SkillKind.Vanish)
                 {
-                    DrawVanish(ref used, origin, CellToWorld(match.Units[i].Cell), t);
+                    // Only the Rogue sees where the Rogue went. The shroud closing over the tile
+                    // they left is public - an onlooker is meant to see someone disappear - but the
+                    // puff at the far end is a signpost to the tile they are now standing on, and
+                    // the whole point of the ability is that nobody has that.
+                    DrawVanish(ref used, origin, CellToWorld(match.Units[i].Cell), t,
+                        match.Units[i].ActorNumber == match.LocalActorNumber);
                 }
                 else if (skill.Kind == SkillKind.Bolt)
                 {
@@ -806,8 +840,14 @@ namespace TilesSkirmish
         /// sees is someone disappearing, not someone appearing somewhere else.
         ///
         /// The step may be to the tile they are already on, in which case only the shroud plays.
+        ///
+        /// <paramref name="ownedByViewer"/> gates the *arrival* puff and nothing else. The shroud
+        /// closing over the tile they left is public, and should be - it is what makes the ability
+        /// read. The puff at the far end is a different thing entirely: a marker on the tile they
+        /// are now standing on, which is precisely what vanishing is supposed to deny everyone.
+        /// It leaked the position as plainly as drawing the Rogue would have.
         /// </summary>
-        void DrawVanish(ref int used, Vector3 from, Vector3 to, float t)
+        void DrawVanish(ref int used, Vector3 from, Vector3 to, float t, bool ownedByViewer)
         {
             const float shroudUntil = 0.45f;
             var shade = new Color(0.42f, 0.34f, 0.58f);
@@ -822,6 +862,7 @@ namespace TilesSkirmish
                 return;
             }
 
+            if (!ownedByViewer) return;
             if ((to - from).sqrMagnitude < 0.0001f) return;
 
             float j = Mathf.InverseLerp(shroudUntil, 1f, t);

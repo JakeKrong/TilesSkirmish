@@ -358,6 +358,40 @@ public static class UiBuilder
         return found != null ? found.gameObject : null;
     }
 
+    /// <summary>
+    /// The match record in the bottom-left corner of the result screen.
+    ///
+    /// A corner rather than the middle: the ResultCard and both buttons are centred, so the whole
+    /// left edge of that screen is empty, and a turn-by-turn record has no business sitting under
+    /// the word "Victory."
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Result Summary")]
+    public static void RebuildResultSummary()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        var hud = FindBehaviour<TilesSkirmish.BattleHUD>(scene);
+        if (canvas == null || hud == null) { Debug.LogError("Game scene is not as expected."); return; }
+
+        Transform panel = canvas.Find("ResultPanel");
+        if (panel == null) { Debug.LogError("No ResultPanel in " + GameScene); return; }
+
+        var body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+
+        // Anchored to the panel's bottom-left, so x and y read as the inset from that corner.
+        var bottomLeft = new Vector2(0f, 0f);
+        RectTransform summary = Place(panel, "MatchSummary", 30f, 28f, 520f, 150f, bottomLeft, bottomLeft);
+        Label(summary, body, 15, "", TextAlignmentOptions.BottomLeft, new Color(0.62f, 0.61f, 0.58f));
+
+        var so = new SerializedObject(hud);
+        so.FindProperty("matchSummaryText").objectReferenceValue = summary.GetComponent<TMP_Text>();
+        so.ApplyModifiedPropertiesWithoutUndo();
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Result summary rebuilt.");
+    }
+
     [MenuItem("TilesSkirmish/Rebuild Unit Panel")]
     public static void RebuildUnitPanel()
     {

@@ -158,6 +158,8 @@ MonoBehaviour:
   zoneShrinkEveryTurns: 3
   zoneBaseDamage: 5
   waitHeal: 2
+  hostStallMs: 2500
+  takeoverStaggerMs: 300
 --- !u!4 &2715735
 Transform:
   m_ObjectHideFlags: 0
@@ -9920,6 +9922,16 @@ MonoBehaviour:
   cursorColor: {r: 1, g: 1, b: 1, a: 0.95}
   previewHighlight: {r: 0.78, g: 0.52, b: 0.95, a: 0.22}
   hoverColor: {r: 1, g: 1, b: 1, a: 0.28}
+  aimLineSprite: {fileID: 21300000, guid: 438a7c821a3b95449916408c76d031c1, type: 3}
+  orderIcons:
+  - {fileID: 0}
+  - {fileID: 21300000, guid: 0327e16a9f016504ba212a2b8e02bd72, type: 3}
+  - {fileID: 21300000, guid: fcd7e9ef3c4338343a02c988c27b4063, type: 3}
+  - {fileID: 21300000, guid: fbf15245031223e43b41361e8647a822, type: 3}
+  - {fileID: 21300000, guid: fbf15245031223e43b41361e8647a822, type: 3}
+  aimLineWidth: 0.07
+  aimIconScale: 0.46
+  aimFont: {fileID: 11400000, guid: 713dffbd653548947882159e906b954b, type: 2}
   lungeDistance: 0.42
   hitFlashStart: 0.42
   concealedAlpha: 0.55

@@ -64,6 +64,34 @@ namespace TilesSkirmish
         public Color previewHighlight = new Color(0.78f, 0.52f, 0.95f, 0.22f);
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
+        [Header("Aim line")]
+        [Tooltip("Plain white square, stretched thin into the line from your fighter to the tile " +
+                 "being aimed at.")]
+        public Sprite aimLineSprite;
+
+        [Tooltip("The order being aimed, drawn on the tile itself. Indexed by OrderType, so slot 0 " +
+                 "(Wait) is left empty and both skill slots point at the same glyph.")]
+        public Sprite[] orderIcons;
+
+        [Tooltip("Thickness of the aim line, as a fraction of a tile.")]
+        [Range(0.02f, 0.3f)] public float aimLineWidth = 0.07f;
+
+        [Tooltip("Size of the order glyph on the aimed tile, as a fraction of a tile.")]
+        [Range(0.2f, 1f)] public float aimIconScale = 0.46f;
+
+        [Tooltip("Font for the cover figure floating over the tile being aimed at.")]
+        public TMPro.TMP_FontAsset aimFont;
+
+        [Tooltip("How far above the aimed tile the cover figure sits, as a fraction of a tile.")]
+        [Range(0f, 1.5f)] public float aimLabelHeight = 0.62f;
+
+        [Tooltip("Size of the cover figure. World-space text, so this is a transform scale rather " +
+                 "than a point size - raise it until the number reads at a glance.")]
+        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.17f;
+
+        /// <summary>Made on demand by EnsureAimCover and kept, the way the overlay pool is.</summary>
+        TMPro.TextMeshPro aimLabel;
+
         [Header("Playback")]
         public float lungeDistance = 0.42f;
         public float hitFlashStart = 0.42f;
@@ -270,6 +298,8 @@ namespace TilesSkirmish
             if (match.OrderLocked && match.Phase == MatchPhase.Planning && match.PendingType != OrderType.Wait)
                 Paint(overlayRoot, highlightSprite, ref used, match.PendingTarget, confirmedHighlight, 3, 1f);
 
+            RenderAim(match, ref used);
+
             if (match.Phase == MatchPhase.Resolving && match.ResolveT >= hitFlashStart)
             {
                 float t = Mathf.InverseLerp(hitFlashStart, 1f, match.ResolveT);
@@ -288,6 +318,155 @@ namespace TilesSkirmish
             RenderEffects(match, fog, ref used);
 
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
+        }
+
+        /// <summary>
+        /// The line from your fighter to the tile it is aimed at, and the order's own glyph on that
+        /// tile.
+        ///
+        /// A wash of highlighted tiles says where you *could* aim; neither of these says anything a
+        /// careful player could not work out, and that is the point - at a five-second turn there is
+        /// no time to work anything out. The line answers "which of these am I pointing at" without
+        /// having to find a one-tile-brighter square in a field of them, and the glyph answers "with
+        /// what", which until now lived only on a button at the other end of the screen.
+        ///
+        /// Both are drawn from <see cref="MatchController.AimedCell"/>, which is empty unless the
+        /// tile is a legal target - a line reaching ground you cannot actually hit would be a
+        /// promise the rules do not keep.
+        /// </summary>
+        void RenderAim(MatchController match, ref int used)
+        {
+            int cell = match.AimedCell;
+            if (cell < 0) return;
+
+            UnitState me = match.LocalUnit();
+            if (me == null) return;
+
+            Vector3 from = CellToWorld(me.Cell);
+            Vector3 to = CellToWorld(cell);
+            Color tint = HighlightColorFor(match.PendingType);
+
+            if (aimLineSprite != null)
+            {
+                Vector3 delta = to - from;
+                float length = delta.magnitude;
+
+                // Aiming your own tile is legal - Shadowstep and Hold both do it - and a zero-length
+                // line is a rotation with no direction to take.
+                if (length > 0.001f)
+                {
+                    // Scaled against the sprite's own world size rather than assuming it is one unit
+                    // across. ui_solid is 8px at 8 pixels-per-unit today, but the line would silently
+                    // become the wrong length the first time anyone reimported it.
+                    Vector2 span = aimLineSprite.bounds.size;
+                    var scale = new Vector2(
+                        span.x > 0f ? length / span.x : 1f,
+                        span.y > 0f ? tileSize * aimLineWidth / span.y : 1f);
+
+                    var line = new Color(tint.r, tint.g, tint.b, Mathf.Min(1f, tint.a * 1.6f));
+                    float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+
+                    // Under the cursor pulse and the committed-order marker, over the range wash: it
+                    // is a pointer at the highlights, not another one of them.
+                    PaintAt(overlayRoot, aimLineSprite, ref used, from + delta * 0.5f, line, 3, scale, angle);
+                }
+            }
+
+            Sprite icon = OrderIcon(match.PendingType);
+            if (icon != null)
+                PaintAt(overlayRoot, icon, ref used, to, new Color(1f, 1f, 1f, 0.92f), 5,
+                    tileSize * aimIconScale, 0f);
+
+            RenderAimCover(match, me, cell, to);
+        }
+
+        /// <summary>
+        /// What cover will take off this shot, floating just above the tile it is aimed at.
+        ///
+        /// This used to be a line in the tile inspector, which is a panel in the bottom-left corner -
+        /// so reading what a shot would cost meant looking away from the shot to find out. Cover is a
+        /// property of the *line* between two tiles rather than of either end, and the number belongs
+        /// where that line lands.
+        ///
+        /// Only ever a reduction. A clear shot is left unannotated on purpose: a "-0%" over every
+        /// tile you point at is noise that teaches you to stop reading the thing. And a fully covered
+        /// tile cannot appear here at all, because CellsInReach refuses to offer one as a target.
+        /// </summary>
+        void RenderAimCover(MatchController match, UnitState me, int cell, Vector3 at)
+        {
+            if (aimFont == null) { HideAimCover(); return; }
+
+            SkillDef skill = match.PendingSkill;
+            bool damaging = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
+            if (!damaging || match.Map == null) { HideAimCover(); return; }
+
+            string text;
+            Color colour;
+
+            if (skill != null && skill.IgnoresCover)
+            {
+                text = "ignores cover";
+                colour = new Color(0.95f, 0.76f, 0.31f, 0.95f);
+            }
+            else
+            {
+                int cover = match.Map.CoverBetween(me.Cell, cell);
+                if (cover <= 0) { HideAimCover(); return; }
+
+                text = "-" + cover + "%";
+                colour = new Color(0.95f, 0.76f, 0.31f, 0.98f);
+            }
+
+            TMPro.TextMeshPro label = EnsureAimCover();
+            label.gameObject.SetActive(true);
+            label.text = text;
+            label.color = colour;
+            label.transform.position = at + new Vector3(0f, tileSize * aimLabelHeight, 0f);
+        }
+
+        void HideAimCover()
+        {
+            if (aimLabel != null && aimLabel.gameObject.activeSelf) aimLabel.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// Made on demand and kept, the way the overlay pool is. World-space rather than a canvas
+        /// element because it has to sit on a tile, and the camera is a fixed orthographic size, so
+        /// it never needs to fight a projection to stay legible.
+        /// </summary>
+        TMPro.TextMeshPro EnsureAimCover()
+        {
+            if (aimLabel != null) return aimLabel;
+
+            // RectTransform up front rather than trusting RequireComponent to upgrade the plain
+            // Transform a bare GameObject starts with - the cast below is the kind of thing that
+            // throws once, in a build, on somebody else's machine.
+            var go = new GameObject("Aim cover", typeof(RectTransform));
+            go.transform.SetParent(overlayRoot, false);
+
+            aimLabel = go.AddComponent<TMPro.TextMeshPro>();
+            aimLabel.font = aimFont;
+            aimLabel.fontSize = 4f;
+            aimLabel.alignment = TMPro.TextAlignmentOptions.Center;
+            aimLabel.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            aimLabel.raycastTarget = false;
+
+            var rt = (RectTransform)go.transform;
+            rt.sizeDelta = new Vector2(6f, 1.4f);
+            rt.localScale = Vector3.one * aimLabelScale;
+
+            var mesh = go.GetComponent<MeshRenderer>();
+            if (mesh != null) mesh.sortingOrder = 9;
+
+            return aimLabel;
+        }
+
+        /// <summary>The glyph for an order, or null where the array does not reach or is unfilled.</summary>
+        Sprite OrderIcon(OrderType type)
+        {
+            int index = (int)type;
+            if (orderIcons == null || index < 0 || index >= orderIcons.Length) return null;
+            return orderIcons[index];
         }
 
         /// <summary>

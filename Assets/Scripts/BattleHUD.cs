@@ -578,7 +578,6 @@ namespace TilesSkirmish
                 builder.AppendLine();
                 builder.Append(Ink.Loud(Ink.Cool, match.Map.Distance(me.Cell, cell).ToString())
                                + Ink.Tint(Ink.Mute, " tiles away"));
-                AppendShotCover(me, cell);
             }
             inspectTraitsText.text = builder.ToString();
 
@@ -625,39 +624,6 @@ namespace TilesSkirmish
             builder.Append(passable
                 ? Ink.Loud(Ink.Good, "Passable")
                 : Ink.Loud(Ink.Bad, "Impassable"));
-        }
-
-        /// <summary>
-        /// What the terrain between you and this tile would take off a shot at it.
-        ///
-        /// Only while an offensive order is actually being aimed. Cover is a property of a *line*
-        /// now, not of a tile, so it cannot be read off the tile the way the trait list above reads
-        /// everything else - and a reduction figure sitting there while you are choosing where to
-        /// walk would be answering a question nobody asked.
-        ///
-        /// The number is the whole reason the mechanic is playable: a rule that quietly eats a third
-        /// of your damage for reasons spread across four tiles is a rule players learn to resent
-        /// rather than to use.
-        /// </summary>
-        void AppendShotCover(UnitState me, int cell)
-        {
-            SkillDef skill = match.PendingSkill;
-            bool aiming = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
-            if (!aiming) return;
-
-            builder.AppendLine();
-
-            if (skill != null && skill.IgnoresCover)
-            {
-                builder.Append(Ink.Loud(Ink.Warn, "Ignores cover"));
-                return;
-            }
-
-            int cover = match.Map.CoverBetween(me.Cell, cell);
-            if (cover >= 100) builder.Append(Ink.Loud(Ink.Bad, "No shot - fully covered"));
-            else if (cover > 0) builder.Append(Ink.Loud(Ink.Warn, "-" + cover + "% damage")
-                                               + Ink.Tint(Ink.Mute, " from cover"));
-            else builder.Append(Ink.Loud(Ink.Good, "Clear shot"));
         }
 
         void DescribeOccupant(int cell)

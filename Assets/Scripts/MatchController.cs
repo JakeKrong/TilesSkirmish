@@ -85,6 +85,29 @@ namespace TilesSkirmish
         /// otherwise the mouse. A pre-aimed but unshown cursor does not count - it would have the
         /// inspector describing a tile nothing on screen is pointing at.
         /// </summary>
+        /// <summary>
+        /// The tile an order is genuinely being aimed at, or -1 when none is.
+        ///
+        /// One answer shared by the aim line, the order icon on the tile and the cover readout that
+        /// floats over it, so the three cannot disagree about what you are pointing at. It is
+        /// deliberately stricter than <see cref="InspectCell"/>: that describes whatever the pointer
+        /// is over, including ground you could never reach, and drawing a line to an illegal tile
+        /// would be promising a shot that is not on offer.
+        /// </summary>
+        public int AimedCell
+        {
+            get
+            {
+                if (Phase != MatchPhase.Planning || PendingType == OrderType.Wait) return -1;
+
+                UnitState me = LocalUnit();
+                if (me == null || !me.Alive) return -1;
+
+                int cell = InspectCell;
+                return cell >= 0 && HighlightCells.Contains(cell) ? cell : -1;
+            }
+        }
+
         public int InspectCell
         {
             get { return CursorShown && CursorCell >= 0 ? CursorCell : HoverCell; }

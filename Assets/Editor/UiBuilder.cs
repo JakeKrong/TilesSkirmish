@@ -857,6 +857,25 @@ public static class UiBuilder
             // a hovering bird beating three times a second reads as panic.
             viewSo.FindProperty("birdFlapRate").floatValue = 2.2f;
 
+            viewSo.FindProperty("aimLineSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+
+            // Indexed by OrderType, so slot 0 (Wait) stays empty and both skill slots share a glyph.
+            // Aiming an order is aiming an order; which of the two buttons it came from is already
+            // said by the button that is lit.
+            string[] icons = { null, "icon_move", "icon_attack", "icon_skill", "icon_skill" };
+            SerializedProperty orderIcons = viewSo.FindProperty("orderIcons");
+            orderIcons.arraySize = icons.Length;
+            for (int i = 0; i < icons.Length; i++)
+                orderIcons.GetArrayElementAtIndex(i).objectReferenceValue = icons[i] == null
+                    ? null
+                    : AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/" + icons[i] + ".png");
+
+            // The body face, not the display one: this is a number read at a glance at 5px on a
+            // tile, which is exactly what Cinzel is bad at.
+            viewSo.FindProperty("aimFont").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+
             viewSo.ApplyModifiedProperties();
         }
 

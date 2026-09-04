@@ -360,6 +360,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - Class stats, skills and passives → `Assets/Resources/Classes/Class_*.asset`, in the Inspector.
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
+- Aim line thickness, order glyph size, and the height and size of the cover figure → the **Board**
+  object (`aimLineWidth`, `aimIconScale`, `aimLabelHeight`, `aimLabelScale`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneWallColor`, `zoneDoomedColor`).
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
@@ -551,26 +553,55 @@ whatever the cursor is on, so inspecting works without a mouse. It reports:
 - terrain name and its icon, with the full trait list (cover, line of sight, passability)
 - **that it is inside the mists**, when it is — safe ground says nothing at all
 - how many tiles away it is from your unit
-- **what cover would take off a shot at it**, but only while an offensive order is being aimed
 - the occupant, if one is **currently visible**: name, class, HP and what it hits for
 
 The zone line only appears for dead ground. Safe is almost the whole board almost all of the time,
 and a row reading "normal" on nearly every tile teaches a player to stop reading the panel — the
 board already carries three separate cues for where the ring is.
 
-The cover line reads *"Clear shot"*, *"-30% damage through cover"* or *"No shot - cover in the way"*,
-and for a cover-piercing skill simply *"Ignores cover"*. It exists because cover is a property of a
-**line** rather than of a tile, so unlike every other row it cannot be read off the tile you are
-pointing at — and a rule that quietly eats a third of your damage for reasons spread across four
-squares is one players learn to resent rather than to use. It appears only while an attack or a
-damaging skill is actually being aimed; a reduction figure sitting there while you choose where to
-walk would be answering a question nobody asked.
+**Cover reads amber** in the trait list, not the green-good / red-bad the rest of it uses. The same
+30% is help when you are behind it and an obstacle when you are shooting through it, so it has no
+fixed side — `Ink.Warn` already means "worth noticing before it costs you". The list also gives a
+**crag** a cover line despite it being ground nobody can stand on, which would have been noise before
+and is now the most important thing about it.
 
-**Cover reads amber**, not the green-good / red-bad the rest of the trait list uses. The same 30% is
-help when you are behind it and an obstacle when you are shooting through it, so it has no fixed
-side — `Ink.Warn` already means "worth noticing before it costs you", which is the reading wanted.
-The trait list also gives a **crag** a cover line despite it being ground nobody can stand on, which
-would have been noise before and is now the most important thing about it.
+What the panel does *not* carry is the cover on the shot you are lining up. That reads on the board
+instead — see [Aiming reads on the board](#aiming-reads-on-the-board).
+
+### Aiming reads on the board
+
+Three cues, all anchored on the tile being aimed at rather than in a panel, all drawn by
+`BattleView.RenderAim`:
+
+| Cue | Says |
+|---|---|
+| A line from your fighter to the tile | which of the highlighted tiles you are actually pointing at |
+| The order's glyph on that tile | what you are about to do there — move, attack or a skill |
+| An amber figure above it | what cover will take off the shot, when cover takes anything |
+
+None of it tells a careful player something they could not work out. That is the point: at a
+five-second turn there is no time to work anything out. A wash of highlighted tiles says where you
+*could* aim, and finding the one-tile-brighter square among forty of them is a job the line does
+instantly. The glyph answers "with what", which until now lived only on a button at the other end of
+the screen.
+
+The cover figure used to be a line in the tile inspector, which sits in the bottom-left corner — so
+reading what a shot would cost meant looking away from the shot to find out. Cover is a property of
+the **line** between two tiles rather than of either end, and the number belongs where that line
+lands. It is only ever a reduction: a clear shot is left unannotated, because a *"-0%"* over every
+tile you point at is noise that teaches you to stop reading it, and a fully covered tile cannot
+appear at all since `CellsInReach` refuses to offer one as a target.
+
+All three read from **`MatchController.AimedCell`**, one answer shared between them so they cannot
+disagree about what you are pointing at. It is deliberately stricter than `InspectCell`: that
+describes whatever the pointer is over, including ground you could never reach, and drawing a line to
+an illegal tile would be promising a shot that is not on offer.
+
+The figure is world-space TextMeshPro made on demand and kept, the way the overlay pool is, rather
+than a canvas element — it has to sit on a tile, and the camera is a fixed orthographic size so it
+never has to fight a projection to stay legible. Its font, the line sprite (`ui_solid`, which is 8px
+at 8 pixels-per-unit and therefore exactly one tile) and the order glyphs are wired by
+`Rewire UI References`; **without that pass they are null and none of this draws.**
 
 Fog is respected in both directions. A tile you have never scouted reads *"Unscouted"* and nothing
 more. A tile you have explored but cannot presently see reads *"Out of sight - anything could be

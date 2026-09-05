@@ -922,6 +922,18 @@ namespace TilesSkirmish
                 new Color(1f, 1f, 1f, 1f - k), 7, tileSize * (0.75f + k * 0.45f), angle - 32f + k * 64f);
         }
 
+        /// <summary>The beat the blade is visible for. Short, and late enough that the lunge reads first.</summary>
+        const float CleaveFrom = 0.32f;
+        const float CleaveTo = 0.62f;
+
+        /// <summary>
+        /// Half the swing, in degrees. Ring steps are 45 degrees apart, so this is *exactly* the
+        /// three tiles the blow lands on and is not a look-and-feel number. Widen the blade, never
+        /// this: an arc that sweeps past the tiles it damages teaches the wrong shape, and teaching
+        /// the shape is the only reason the effect exists.
+        /// </summary>
+        const float CleaveArc = 45f;
+
         /// <summary>
         /// A sword sweeping through the three tiles a cleave strikes.
         ///
@@ -929,23 +941,31 @@ namespace TilesSkirmish
         /// the target to 45 degrees past it, so the ground it wipes is exactly the arc the rules
         /// damage. That is the point of the effect: the AoE is invisible in the numbers, and a
         /// player who only ever sees the tile they clicked will not learn the shape of it.
+        ///
+        /// The *motion* used to be a SmoothStep across a beat and a half, which eases in as well as
+        /// out - the one shape a sword swing is not, because a blade does not creep into the strike.
+        /// It now snaps: a quartic ease-out puts the blade through the whole arc in the first fifth
+        /// of a window half as long, and everything after that is follow-through and trail. The
+        /// crossing lands just before the impact flash at 0.42 rather than wandering past it.
         /// </summary>
         void DrawCleave(ref int used, Vector3 from, Vector3 to, float t)
         {
             if (cleaveSprite == null) { DrawSlash(ref used, from, to, t); return; }
-            if (t < 0.18f || t > 0.78f) return;
+            if (t < CleaveFrom || t > CleaveTo) return;
 
-            float k = Mathf.InverseLerp(0.18f, 0.78f, t);
+            float k = Mathf.InverseLerp(CleaveFrom, CleaveTo, t);
             Vector3 direction = to - from;
             if (direction.sqrMagnitude < 0.0001f) return;
 
             float facing = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
 
-            // Eased so the blade is quickest through the middle of the swing.
-            float swing = Mathf.SmoothStep(-45f, 45f, k);
+            float swing = Mathf.Lerp(-CleaveArc, CleaveArc, 1f - Mathf.Pow(1f - k, 4f));
 
-            // In fast, out slow: the fade is the trail.
-            float alpha = k < 0.25f ? Mathf.InverseLerp(0f, 0.25f, k) : 1f - Mathf.InverseLerp(0.25f, 1f, k);
+            // On in a couple of frames, then a decaying trail rather than a linear dissolve - a
+            // straight fade reads as the blade dimming where a curve reads as it having gone.
+            float alpha = k < 0.07f
+                ? k / 0.07f
+                : Mathf.Pow(1f - Mathf.InverseLerp(0.07f, 1f, k), 1.7f);
 
             PaintAt(overlayRoot, cleaveSprite, ref used, from,
                 new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * 3f, facing + swing);

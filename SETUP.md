@@ -105,6 +105,19 @@ from the Knight and rotated from 45° behind the target to 45° past it, so the 
 wipes is exactly the arc the rules damage. The shape of the area is invisible in the numbers, and a
 player who only ever sees the tile they clicked would never learn it.
 
+**±45° is a rule, not a look.** Ring steps are 45° apart, so that span *is* the three struck tiles.
+Anything the swing needs in the way of weight comes from the blade — the sprite's beads run 98°
+back from the leading edge at rising width and opacity, so the trail does the widening and the
+effect never claims ground the rules leave alone. The arc radius (0.66 of a sprite drawn three tiles
+across, so one tile out) is the other number that must not move.
+
+**The motion snaps.** It used to be a `SmoothStep` across 0.18–0.78 of the beat, and SmoothStep
+eases *in* as well as out — the one shape a sword swing is not, because a blade does not creep into
+the strike. It is now a quartic ease-out over 0.32–0.62: half the window, opacity up in a frame and
+a half, the whole arc crossed in eight frames at 60fps, and the rest follow-through and trail. The
+blade passes the target at 0.368, three frames before the impact flash at 0.42, so the swing reads
+as causing the hit rather than wandering through it.
+
 Aiming shows it too. While a cleaving class is choosing an attack, the two flanking tiles are
 washed in a **paler** version of the attack highlight — struck, but not the tile you picked.
 Colouring all three identically made them read as three separate choices.

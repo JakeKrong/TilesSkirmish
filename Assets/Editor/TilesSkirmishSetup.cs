@@ -634,13 +634,18 @@ public static class TilesSkirmishSetup
             //
             // The leading edge sits at 0 degrees so BattleView can point it straight at the target
             // and rotate plus or minus 45 to cover the three tiles the blow lands on.
-            const int beads = 30;
+            // Longer and fatter than it was. The blade is the widest thing the Knight does and it
+            // was reading as a thin scratch; the extra span is trail rather than reach, so it
+            // makes the swing look bigger without the effect claiming ground the rules do not
+            // strike. The radius is what must not move - at 0.66 of the sprite, drawn three tiles
+            // across, the leading edge sits exactly on the ring of tiles the blow lands on.
+            const int beads = 40;
             for (int i = 0; i < beads; i++)
             {
                 float k = i / (beads - 1f);
-                float angle = Mathf.Deg2Rad * Mathf.Lerp(-78f, 0f, k);
-                float width = Mathf.Lerp(0.010f, 0.075f, k * k);
-                float alpha = Mathf.Lerp(0.045f, 0.85f, k * k);
+                float angle = Mathf.Deg2Rad * Mathf.Lerp(-98f, 0f, k);
+                float width = Mathf.Lerp(0.012f, 0.112f, k * k);
+                float alpha = Mathf.Lerp(0.05f, 0.95f, k * k);
 
                 cleave.Ellipse(Mathf.Cos(angle) * 0.66f, Mathf.Sin(angle) * 0.66f,
                     width, width, new Color(1f, 1f, 1f, alpha));

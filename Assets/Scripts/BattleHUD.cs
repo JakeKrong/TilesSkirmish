@@ -92,6 +92,10 @@ namespace TilesSkirmish
         public Button rematchButton;
         public Button leaveButton;
 
+        [Tooltip("Match record, in the bottom-left corner of the result screen. Kept out of the " +
+                 "result text so turn counts do not sit directly under 'Victory.'")]
+        public TMP_Text matchSummaryText;
+
         [Header("Icons")]
         public Sprite[] terrainIcons;   // indexed by TerrainType
 
@@ -413,7 +417,8 @@ namespace TilesSkirmish
 
             builder.Length = 0;
             builder.Append(Ink.Tint(Ink.Mute, skill.Text));
-            if (skill.IgnoresCover) builder.Append(" " + skill.CoverClause());
+            string coverClause = skill.CoverClause();
+            if (coverClause.Length > 0) builder.Append(" " + coverClause);
             if (skill.Cooldown > 0)
                 builder.Append("\n" + Ink.Tint(Ink.Mute, "Recharges over ")
                                + Ink.Loud(Ink.Warn, skill.Cooldown.ToString())
@@ -578,7 +583,6 @@ namespace TilesSkirmish
                 builder.AppendLine();
                 builder.Append(Ink.Loud(Ink.Cool, match.Map.Distance(me.Cell, cell).ToString())
                                + Ink.Tint(Ink.Mute, " tiles away"));
-                AppendShotCover(me, cell);
             }
             inspectTraitsText.text = builder.ToString();
 
@@ -625,39 +629,6 @@ namespace TilesSkirmish
             builder.Append(passable
                 ? Ink.Loud(Ink.Good, "Passable")
                 : Ink.Loud(Ink.Bad, "Impassable"));
-        }
-
-        /// <summary>
-        /// What the terrain between you and this tile would take off a shot at it.
-        ///
-        /// Only while an offensive order is actually being aimed. Cover is a property of a *line*
-        /// now, not of a tile, so it cannot be read off the tile the way the trait list above reads
-        /// everything else - and a reduction figure sitting there while you are choosing where to
-        /// walk would be answering a question nobody asked.
-        ///
-        /// The number is the whole reason the mechanic is playable: a rule that quietly eats a third
-        /// of your damage for reasons spread across four tiles is a rule players learn to resent
-        /// rather than to use.
-        /// </summary>
-        void AppendShotCover(UnitState me, int cell)
-        {
-            SkillDef skill = match.PendingSkill;
-            bool aiming = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
-            if (!aiming) return;
-
-            builder.AppendLine();
-
-            if (skill != null && skill.IgnoresCover)
-            {
-                builder.Append(Ink.Loud(Ink.Warn, "Ignores cover"));
-                return;
-            }
-
-            int cover = match.Map.CoverBetween(me.Cell, cell);
-            if (cover >= 100) builder.Append(Ink.Loud(Ink.Bad, "No shot - fully covered"));
-            else if (cover > 0) builder.Append(Ink.Loud(Ink.Warn, "-" + cover + "% damage")
-                                               + Ink.Tint(Ink.Mute, " from cover"));
-            else builder.Append(Ink.Loud(Ink.Good, "Clear shot"));
         }
 
         void DescribeOccupant(int cell)
@@ -867,7 +838,8 @@ namespace TilesSkirmish
             if (match.WinnerActor < 0)
             {
                 resultText.text = Ink.Loud(Ink.Mute, "No one is left standing.")
-                                  + Summary() + "\n\n" + ResultKeys();
+                                  + "\n\n" + ResultKeys();
+                ShowSummary();
                 return;
             }
 
@@ -881,21 +853,26 @@ namespace TilesSkirmish
             resultText.text = (isLocal
                                   ? Ink.Tint(Ink.Good, "You hold the field.\n") + Ink.Loud(Ink.Good, "Victory.")
                                   : Ink.Loud(Ink.Cool, name) + Ink.Tint(Ink.Mute, " holds the field."))
-                              + Summary() + "\n\n" + ResultKeys();
+                              + "\n\n" + ResultKeys();
+            ShowSummary();
         }
 
         /// <summary>
-        /// The match summary under the result, quiet enough not to compete with it.
+        /// The match summary, in the bottom-left corner rather than under the result.
         ///
-        /// It is here to be read off the screen and typed or screenshotted into wherever the
-        /// playtest is being discussed - a WebGL build cannot put it on the clipboard without a
-        /// user gesture, and the sandbox will not let the page hand over a file either, so being
-        /// legible at a glance is the whole of the design. MatchController also logs it, which is
-        /// the route for anyone willing to open a console.
+        /// It used to sit inside the result text, which put four lines of turn counts directly
+        /// beneath "Victory." - the two things on that screen with the least in common competing
+        /// for the same centre. One is the answer to the match and wants to land on its own; the
+        /// other is a record to be read at leisure, or screenshotted, and belongs out of the way.
+        ///
+        /// Still on screen rather than only in the log because a WebGL build cannot reach the
+        /// clipboard without a user gesture and the sandbox will not let the page hand over a file,
+        /// so being legible enough to screenshot is the whole of the design.
         /// </summary>
-        string Summary()
+        void ShowSummary()
         {
-            return "\n\n" + Ink.Tint(Ink.Mute, match.MatchSummary());
+            if (matchSummaryText == null) return;
+            matchSummaryText.text = Ink.Tint(Ink.Mute, match.MatchSummary());
         }
 
         static string ResultKeys()

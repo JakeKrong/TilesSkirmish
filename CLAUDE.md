@@ -42,6 +42,7 @@ always safe:
 | `Rebuild Order Bar` | `UiBuilder.cs` | The five order buttons |
 | `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel and its skill tiles |
 | `Rebuild How To Play` | `UiBuilder.cs` | The rules overlay and the lobby button that raises it |
+| `Rebuild Result Summary` | `UiBuilder.cs` | The match record in the result screen's corner |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
 | `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` / `BattleView` fields by path |
 | `Fit Button Labels` | `UiBuilder.cs` | Re-applies the auto-size floor to button captions |
@@ -87,10 +88,18 @@ model that ports to a phone, and mobile is a real target. Hover already carries 
 the tile inspector via `UpdateHover`, the skill inspector via `HoveredSkill` — and each new
 hover-only affordance is a HUD rewrite deferred rather than avoided.
 
-**Anything the fog hides, hiding hides too.** A vanished unit must be invisible on the board *and*
-indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one predicate, and
-both surfaces ask it. A readout that treats "hidden" and "empty" differently leaks the position as
-surely as drawing the unit would.
+**Anything the fog hides, hiding hides too — effects included.** A vanished unit must be invisible on
+the board *and* indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one
+predicate, and both surfaces ask it. A readout that treats "hidden" and "empty" differently leaks the
+position as surely as drawing the unit would. **So does an effect**: `DrawVanish` played its arrival
+puff to the whole room for a while, which put a marker on the tile the Rogue had just hidden on. An
+effect is not exempt for being decoration — ask who is allowed to see it before drawing it anywhere
+but the caster's own screen. **And a number computed from hidden ground is a readout of that
+ground**: the aim overlay's cover figure is derived from terrain, so `-50%` over an unexplored tile
+said "ruins" as plainly as drawing them. `BattleView.KnowsTheGround` checks every tile the figure is
+summed from, which is why `BattleMap.LineBetween` exists — one walk, so the sum and the fog check
+cannot disagree about which tiles were involved. Before showing any derived figure, ask what it is
+derived *from*.
 
 **A client taking the room over proposes itself, never a neighbour.** `WatchTheHost` exists because
 a host that stopped running frames cannot resolve turns — so the replacement has to be a client that
@@ -109,7 +118,12 @@ through `SkillAt`, never by indexing — it returns null for an empty or half-au
 throwing mid-resolution. Each `SkillKind` is handled in exactly one resolve step, named in the
 comment beside the enum member. What a skill does is a field on the skill, never a test on the class
 holding it — cover-piercing used to be `Class == Mage` inside the blast branch, which meant a second
-cover-piercing skill needed resolver surgery instead of a tick in the Inspector. Raising `MaxSkills` widens the order bar and the per-unit cooldown
+cover-piercing skill needed resolver surgery instead of a tick in the Inspector. How terrain meets a
+blow is now one such field, `SkillDef.Cover`, and **one field rather than a pair of flags on
+purpose**: the three answers are mutually exclusive, and two booleans can be set to a combination
+that means nothing. It is also the field the *view* reads to decide whether to draw an aim line at
+all — a blow that arrives from above has no line, and that is the same fact as its ignoring the
+ground in between, not a second one to keep in step. Raising `MaxSkills` widens the order bar and the per-unit cooldown
 array in every turn payload, so it is not a free knob.
 
 ## Architecture notes
@@ -129,6 +143,15 @@ involved, which is what lets parts of the scenes be rebuilt from script.
 `deltaTime`, so every client shows the same countdown and a backgrounded tab snaps back into step.
 The subtraction is plain `int` arithmetic on purpose — the timestamp wraps and two's-complement
 wrap-around cancels in the difference. Don't "fix" it with a cast or a long.
+
+A shared deadline keeps clients in step and, left alone, **pays for it by eating the front of every
+animation** — a client learns the turn resolved a hop late and derives a beat already that far
+along, so playback starts part-way through rather than late. `latencyAllowanceMs` is one hop of
+slack spent at both ends of the round trip: the host waits that long past the deadline for orders
+still in flight, and schedules playback to begin that long in the future. The two halves are a pair
+— input closes exactly when the clock does, which is what makes the grace a network allowance
+rather than extra thinking time. Anything scheduled off this deadline has the same trap: ask whether
+the client that has to *receive* the schedule can still act on all of it.
 
 Class stats live in `Assets/Resources/Classes/Class_*.asset`, not in C#, and each client reads its
 own copy — treat a balance change as a version bump. Terrain is rebuilt locally by every client from

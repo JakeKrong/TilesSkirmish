@@ -64,6 +64,68 @@ namespace TilesSkirmish
         public Color previewHighlight = new Color(0.78f, 0.52f, 0.95f, 0.22f);
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
+        [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
+                 "range highlight has already outlined, so it has to read as brighter, not fainter.")]
+        [Range(0f, 1f)] public float blastPreviewLift = 0.5f;
+
+        [Tooltip("Multiplier on the range highlight's opacity for the blast footprint.")]
+        [Range(1f, 2f)] public float blastPreviewBoost = 1.7f;
+
+        [Header("Aim line")]
+        [Tooltip("One dash of the line from your fighter to the tile being aimed at. Soft-edged and " +
+                 "slightly rounded, stretched into the dash's shape by aimDashLength and aimLineWidth.")]
+        public Sprite aimLineSprite;
+
+        [Tooltip("Reticle on the tile being aimed at. An open cross, so a fighter standing there " +
+                 "still reads through it.")]
+        public Sprite aimCrossSprite;
+
+        [Tooltip("Fallback glyphs for the badge in the aimed tile's bottom-right, indexed by " +
+                 "OrderType - slot 0 (Wait) is left empty. A skill with its own Icon uses that " +
+                 "instead, so the two skill slots here only matter for one that has none.")]
+        public Sprite[] orderIcons;
+
+        [Tooltip("Thickness of the aim line, as a fraction of a tile.")]
+        [Range(0.02f, 0.3f)] public float aimLineWidth = 0.07f;
+
+        [Tooltip("Length of one dash, as a fraction of a tile.")]
+        [Range(0.05f, 0.6f)] public float aimDashLength = 0.16f;
+
+        [Tooltip("Gap between dashes, as a fraction of a tile.")]
+        [Range(0.05f, 0.6f)] public float aimDashGap = 0.13f;
+
+        [Tooltip("Opacity of the dashes. They are white, so this is the only thing keeping them " +
+                 "from shouting over the board.")]
+        [Range(0.1f, 1f)] public float aimLineAlpha = 0.4f;
+
+        [Tooltip("Size of the reticle on the aimed tile, as a fraction of a tile.")]
+        [Range(0.2f, 1.2f)] public float aimCrossScale = 0.56f;
+
+        [Tooltip("Size of the order or skill glyph badged into the aimed tile's corner, as a fraction " +
+                 "of a tile. Big enough to tell two of a class's skills apart at a glance.")]
+        [Range(0.1f, 1f)] public float aimIconScale = 0.64f;
+
+        [Tooltip("How far out from the middle of the aimed tile the two badges sit, as a fraction " +
+                 "of a tile. One diagonal offset drives both, so they stay a matched pair.")]
+        [Range(0f, 1f)] public float aimBadgeOffset = 0.42f;
+
+        [Tooltip("Font for the cover figure badged into the aimed tile's top-right corner.")]
+        public TMPro.TMP_FontAsset aimFont;
+
+        [Tooltip("Size of the cover figure. World-space text, so this is a transform scale rather " +
+                 "than a point size - raise it until the number reads at a glance.")]
+        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.19f;
+
+        /// <summary>Made on demand by EnsureAimCover and kept, the way the overlay pool is.</summary>
+        TMPro.TextMeshPro aimLabel;
+
+        /// <summary>
+        /// Sorting layer for the reticle and its two badges. Above the units, which sit at 10:
+        /// a fighter standing on the tile you are aiming at is the normal case, not the exception,
+        /// and an aiming mark it can hide is no mark at all.
+        /// </summary>
+        const int AimOrder = 12;
+
         [Header("Playback")]
         public float lungeDistance = 0.42f;
         public float hitFlashStart = 0.42f;
@@ -252,6 +314,7 @@ namespace TilesSkirmish
                     previewHighlight, 2, 1f);
 
             RenderCleavePreview(match, ref used);
+            RenderBlastPreview(match, ref used);
 
             // A faint outline under the mouse, so hovering to inspect gives feedback even when
             // no order is being aimed.
@@ -269,6 +332,8 @@ namespace TilesSkirmish
             // The tile you actually committed to, so you can see your order while the clock runs.
             if (match.OrderLocked && match.Phase == MatchPhase.Planning && match.PendingType != OrderType.Wait)
                 Paint(overlayRoot, highlightSprite, ref used, match.PendingTarget, confirmedHighlight, 3, 1f);
+
+            RenderAim(match, fog, ref used);
 
             if (match.Phase == MatchPhase.Resolving && match.ResolveT >= hitFlashStart)
             {
@@ -288,6 +353,293 @@ namespace TilesSkirmish
             RenderEffects(match, fog, ref used);
 
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
+        }
+
+        /// <summary>
+        /// The line from your fighter to the tile it is aimed at, the reticle on that tile, and the
+        /// two badges in its corners.
+        ///
+        /// A wash of highlighted tiles says where you *could* aim; none of this says anything a
+        /// careful player could not work out, and that is the point - at a five-second turn there is
+        /// no time to work anything out. The line answers "which of these am I pointing at" without
+        /// having to find a one-tile-brighter square in a field of them, and the badges answer "with
+        /// what" and "for how much", which until now lived on a button and in a corner panel
+        /// respectively - both of them a look away from the thing being looked at.
+        ///
+        /// The middle of the tile is left to the reticle alone. The glyph used to sit there at
+        /// nearly half a tile across, on top of whoever was standing on it; corner badges keep the
+        /// square itself readable, and reading the square is the whole reason you aimed at it.
+        ///
+        /// All of it is drawn from <see cref="MatchController.AimedCell"/>, which is empty unless
+        /// the tile is a legal target - a line reaching ground you cannot actually hit would be a
+        /// promise the rules do not keep.
+        /// </summary>
+        void RenderAim(MatchController match, FogOfWar fog, ref int used)
+        {
+            // The cover figure is a kept GameObject rather than a pooled overlay, so it is not
+            // swept by the disable loop at the end of RenderOverlays - it has to be put away by
+            // hand on every path that draws nothing. It was not, and so the last figure you aimed
+            // at stayed on the board through the whole resolution and into the next turn.
+            int cell = match.AimedCell;
+            if (cell < 0) { HideAimCover(); return; }
+
+            UnitState me = match.LocalUnit();
+            if (me == null) { HideAimCover(); return; }
+
+            Vector3 from = CellToWorld(me.Cell);
+            Vector3 to = CellToWorld(cell);
+
+            SkillDef pending = match.PendingSkill;
+
+            // Nothing arrives along the ground for a blow that comes down from overhead, so there
+            // is no line to draw. Drawing one would say the crag halfway there had something to do
+            // with it, which is exactly what CoverRule.FromAbove says it did not.
+            bool travels = pending == null || pending.Cover != CoverRule.FromAbove;
+
+            if (aimLineSprite != null && travels)
+            {
+                Vector3 delta = to - from;
+                float length = delta.magnitude;
+
+                // Aiming your own tile is legal - Shadowstep and Hold both do it - and a zero-length
+                // line has no direction to lay dashes along.
+                if (length > 0.001f)
+                {
+                    // Dashes rather than one stretched quad. A solid bar between two tiles reads as
+                    // a wall or a beam - something the board contains - where a dotted one reads as
+                    // an annotation drawn over it. It also stays legible across the range wash,
+                    // which a solid line of the same colour sinks into.
+                    //
+                    // White, and not the order's colour: the tint is already carrying "which order"
+                    // across every highlighted tile and the badge on the target, and a third copy of
+                    // it competes with the one cue that has to win, which is where the line ends.
+                    Vector2 span = aimLineSprite.bounds.size;
+                    Vector3 step = delta / length;
+                    float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+
+                    float dash = tileSize * aimDashLength;
+                    float pitch = dash + tileSize * aimDashGap;
+
+                    var scale = new Vector2(
+                        span.x > 0f ? dash / span.x : 1f,
+                        span.y > 0f ? tileSize * aimLineWidth / span.y : 1f);
+
+                    // Start half a gap in so the line leaves the fighter's own tile cleanly, and
+                    // stop short of the target so the dashes point at the glyph rather than sitting
+                    // under it.
+                    var line = new Color(1f, 1f, 1f, Mathf.Clamp01(aimLineAlpha));
+                    float travelled = tileSize * 0.42f;
+                    float last = length - tileSize * 0.34f;
+
+                    // Under the cursor pulse and the committed-order marker, over the range wash: it
+                    // is a pointer at the highlights, not another one of them.
+                    while (travelled < last)
+                    {
+                        PaintAt(overlayRoot, aimLineSprite, ref used,
+                            from + step * (travelled + dash * 0.5f), line, 3, scale, angle);
+                        travelled += pitch;
+                    }
+                }
+            }
+
+            // The reticle. White like the dashes, because the two are one mark: the line points and
+            // the cross is where it stops.
+            //
+            // AimOrder is above the units, which the old centred glyph was not - it sat at 5 and
+            // vanished behind anyone standing on the tile, which is most tiles worth aiming at.
+            // The open middle is what makes that safe: the cross is over the fighter, but you can
+            // still see the fighter through it.
+            if (aimCrossSprite != null)
+                PaintAt(overlayRoot, aimCrossSprite, ref used, to, new Color(1f, 1f, 1f, 0.95f),
+                    AimOrder, tileSize * aimCrossScale, 0f);
+
+            float badge = tileSize * aimBadgeOffset;
+
+            Sprite icon = OrderIcon(match);
+            if (icon != null)
+                PaintAt(overlayRoot, icon, ref used, to + new Vector3(badge, -badge, 0f),
+                    new Color(1f, 1f, 1f, 0.92f), AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
+
+            RenderAimCover(match, fog, me, cell, to + new Vector3(badge, badge, 0f));
+        }
+
+        /// <summary>
+        /// What cover will take off this shot, badged into the aimed tile's top-right corner.
+        ///
+        /// This used to be a line in the tile inspector, which is a panel in the bottom-left corner -
+        /// so reading what a shot would cost meant looking away from the shot to find out. Cover is a
+        /// property of the *line* between two tiles rather than of either end, and the number belongs
+        /// where that line lands.
+        ///
+        /// Red, through <see cref="Ink.Bad"/>: this is damage coming off your own blow, which is the
+        /// same thing the log paints red when it comes off your health. The cover *trait* in the tile
+        /// inspector stays amber, because there the same terrain is equally a thing to stand behind -
+        /// it is only once you are pointing through it that it is unambiguously against you.
+        ///
+        /// **It only ever says what you lose, and it only appears when there is something to say.**
+        /// A clear shot is left unannotated on purpose: a "-0%" over every tile you point at is noise
+        /// that teaches you to stop reading the thing. A cover-piercing skill is unannotated for the
+        /// same reason - "ignores cover" is a fact about the skill, true of every tile you could
+        /// point it at, and repeating it on each one is a label that never varies. The skill's own
+        /// entry in the unit panel says it once, where there is room to say it properly.
+        ///
+        /// A fully covered tile reads *"blocked"* rather than "-100%", and it is reachable now that
+        /// targeting offers every tile in range - but only ever on ground you have already scouted.
+        /// A crag you have never seen says nothing here and stops the shot when you fire it.
+        /// </summary>
+        void RenderAimCover(MatchController match, FogOfWar fog, UnitState me, int cell, Vector3 at)
+        {
+            if (aimFont == null) { HideAimCover(); return; }
+
+            SkillDef skill = match.PendingSkill;
+            bool damaging = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
+            if (!damaging || match.Map == null) { HideAimCover(); return; }
+
+            // Nothing takes cover off a blow that pierces it, so there is no reduction to report.
+            if (skill != null && skill.Cover == CoverRule.Ignored) { HideAimCover(); return; }
+
+            // The same two branches the resolver takes in ApplyCover. They have to be the same
+            // question asked twice, not two questions - a badge promising -30% on a blow that
+            // lands for -50% is worse than no badge.
+            bool fromAbove = skill != null && skill.Cover == CoverRule.FromAbove;
+
+            if (!KnowsTheGround(match, fog, me.Cell, cell, fromAbove)) { HideAimCover(); return; }
+
+            int cover = fromAbove
+                ? match.Map.CoverAt(cell)
+                : match.Map.CoverBetween(me.Cell, cell);
+
+            if (cover <= 0) { HideAimCover(); return; }
+
+            // Targeting offers tiles with a crag in the way now, so this end of the scale is
+            // reachable. "-100%" is arithmetic; "blocked" is what it means, and the difference
+            // matters at a five-second turn. Only ever seen on ground you have already scouted -
+            // on unexplored ground the badge stays quiet and you find out by firing.
+            string text = cover >= 100
+                ? Ink.Loud(Ink.Bad, "blocked")
+                : Ink.Loud(Ink.Bad, "-" + cover + "%");
+
+            TMPro.TextMeshPro label = EnsureAimCover();
+            label.gameObject.SetActive(true);
+            label.text = text;
+            label.transform.position = at;
+            label.transform.localScale = Vector3.one * aimLabelScale;
+        }
+
+        /// <summary>
+        /// Whether the player has already explored every tile the cover figure is worked out from.
+        ///
+        /// The figure is derived from terrain, so printing it over ground nobody has been to hands
+        /// out the terrain for free - *"-50%"* on an unexplored tile says "ruins" as plainly as
+        /// drawing them would. Wayward Bolt makes that unmissable, since it can be aimed at any tile
+        /// on the map including ground the caster has never seen, but an ordinary shot has the same
+        /// leak: its range reaches past its sight, and cover accumulates over tiles on the way that
+        /// may be unexplored too.
+        ///
+        /// So the whole line is checked, not just the target - <see cref="BattleMap.LineBetween"/>
+        /// is asked for exactly the tiles <see cref="BattleMap.CoverBetween"/> would have summed. A
+        /// blow from above sums one tile, so it checks one.
+        ///
+        /// This is the fog rule, not a nicety: what the fog hides, hiding hides too, and a readout
+        /// worked out from hidden tiles is a readout of hidden tiles.
+        /// </summary>
+        bool KnowsTheGround(MatchController match, FogOfWar fog, int from, int to, bool fromAbove)
+        {
+            if (fog == null) return true;
+            if (fromAbove) return fog.IsExplored(to);
+
+            match.Map.LineBetween(from, to, coverLine);
+            for (int i = 0; i < coverLine.Count; i++)
+                if (!fog.IsExplored(coverLine[i])) return false;
+
+            return true;
+        }
+
+        /// <summary>The view's own list, so it never shares BattleMap's scratch mid-walk.</summary>
+        readonly List<int> coverLine = new List<int>();
+
+        void HideAimCover()
+        {
+            if (aimLabel != null && aimLabel.gameObject.activeSelf) aimLabel.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// Made on demand and kept, the way the overlay pool is. World-space rather than a canvas
+        /// element because it has to sit on a tile, and the camera is a fixed orthographic size, so
+        /// it never needs to fight a projection to stay legible.
+        /// </summary>
+        TMPro.TextMeshPro EnsureAimCover()
+        {
+            if (aimLabel != null) return aimLabel;
+
+            // RectTransform up front rather than trusting RequireComponent to upgrade the plain
+            // Transform a bare GameObject starts with - the cast below is the kind of thing that
+            // throws once, in a build, on somebody else's machine.
+            var go = new GameObject("Aim cover", typeof(RectTransform));
+            go.transform.SetParent(overlayRoot, false);
+
+            aimLabel = go.AddComponent<TMPro.TextMeshPro>();
+            aimLabel.font = aimFont;
+            aimLabel.fontSize = 12f;
+            aimLabel.alignment = TMPro.TextAlignmentOptions.Left;
+            aimLabel.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            aimLabel.raycastTarget = false;
+
+            // White base, so the Ink colour in the markup is what comes out - TMP multiplies the two.
+            aimLabel.color = Color.white;
+
+            // Pivot on the left edge so the transform position *is* the corner the text grows out
+            // of. Centred, "ignores cover" would spread back across the reticle it is annotating.
+            var rt = (RectTransform)go.transform;
+            rt.sizeDelta = new Vector2(6f, 1.4f);
+            rt.pivot = new Vector2(0f, 0.5f);
+            rt.localScale = Vector3.one * aimLabelScale;
+
+            var mesh = go.GetComponent<MeshRenderer>();
+            if (mesh != null) mesh.sortingOrder = AimOrder;
+
+            return aimLabel;
+        }
+
+        /// <summary>
+        /// The uniform scale that fits a sprite's longest side into a box of <paramref name="box"/>
+        /// world units, whatever its own size.
+        ///
+        /// PaintAt takes a localScale, and a localScale only means "this fraction of a tile" for a
+        /// sprite whose bounds happen to be exactly one unit. Every generated sprite is - they are
+        /// painted at a pixels-per-unit equal to their pixel size - so passing tileSize * scale
+        /// straight through worked for as long as the badge only ever showed one of those. The
+        /// hand-drawn skill art in Assets/Art/Skills is authored at whatever size it was drawn at,
+        /// and the first one that reached this badge rendered about three tiles wide.
+        /// </summary>
+        static Vector2 FitBox(Sprite sprite, float box)
+        {
+            Vector2 span = sprite.bounds.size;
+            float longest = Mathf.Max(span.x, span.y);
+            if (longest <= 0.0001f) return new Vector2(box, box);
+
+            float k = box / longest;
+            return new Vector2(k, k);
+        }
+
+        /// <summary>
+        /// The glyph for the order being aimed.
+        ///
+        /// A skill's own art wins where it has any. `icon_skill` is a sparkle - it says "a skill",
+        /// which the lit button already said; the skill's own illustration says *which* skill, and
+        /// that is the one thing the badge is there for. Both slots share the generic glyph, so
+        /// without this a Mage aiming Fireball and a Mage aiming Wayward Bolt drew the same badge.
+        ///
+        /// Falls back to the per-order array, which is also all Move and Attack ever have.
+        /// </summary>
+        Sprite OrderIcon(MatchController match)
+        {
+            SkillDef skill = match.PendingSkill;
+            if (skill != null && skill.Icon != null) return skill.Icon;
+
+            int index = (int)match.PendingType;
+            if (orderIcons == null || index < 0 || index >= orderIcons.Length) return null;
+            return orderIcons[index];
         }
 
         /// <summary>
@@ -369,6 +721,59 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// The square a blast will land on, washed in while you are still choosing where to put it.
+        ///
+        /// The range highlight answers "where may I place this", which for Fireball is 80 tiles; it
+        /// says nothing at all about the eight neighbours that come with whichever one you pick. A
+        /// 3x3 is easy enough to count off in your head and impossible to count off in five seconds
+        /// while also reading the board, and the difference between catching two enemies and one is
+        /// usually a single tile of placement.
+        ///
+        /// **Lighter, not fainter.** The obvious move is the one the cleave preview makes - take the
+        /// order's tint and drop its alpha - and here it produces nothing you can see. The range
+        /// highlight is an *outline* rather than a fill, and every tile of the footprint already has
+        /// one, so a dimmer ring drawn on top of a brighter ring is invisible. The footprint is a
+        /// subset of the range that matters more than the rest of it, so it has to read as more:
+        /// the tint lifted toward white and drawn at full strength.
+        ///
+        /// All of the square, the middle included. Nine tiles will not be mistaken for nine choices
+        /// the way the cleave's two flanks were, a ring of eight with a hole in it reads as a donut
+        /// rather than as a 3x3, and every one of them takes the same damage - which is what the
+        /// preview is for. The reticle on top is what says which tile is the one you placed.
+        ///
+        /// The footprint comes from <see cref="MatchController.BlastCells"/>, the same call the
+        /// resolver strikes through - a preview that worked the square out for itself would drift
+        /// from what actually lands, and drift in *this* is the one thing it must not do.
+        /// </summary>
+        void RenderBlastPreview(MatchController match, ref int used)
+        {
+            SkillDef skill = match.PendingSkill;
+            if (skill == null || skill.Kind != SkillKind.AreaBlast || match.Map == null) return;
+
+            UnitState me = match.LocalUnit();
+            if (me == null || !me.Alive) return;
+
+            // While aiming, whatever the cursor is on; once committed, the tile actually chosen.
+            // The same two cases the cleave preview takes, and for the same reason: the footprint
+            // should stay up while the clock runs on an order you have already given.
+            int at = match.OrderLocked ? match.PendingTarget : match.InspectCell;
+            if (at < 0) return;
+            if (!match.OrderLocked && !match.HighlightCells.Contains(at)) return;
+
+            Color tint = HighlightColorFor(match.PendingType);
+            var lit = Color.Lerp(tint, Color.white, blastPreviewLift);
+            lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
+
+            match.BlastCells(skill, at, blastPreview);
+
+            for (int i = 0; i < blastPreview.Count; i++)
+                Paint(overlayRoot, highlightSprite, ref used, blastPreview[i], lit, 3, 1f);
+        }
+
+        /// <summary>The view's own list, so it never shares the resolver's mid-walk.</summary>
+        readonly List<int> blastPreview = new List<int>();
+
+        /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.
         ///
         /// A bird obeys the same fog as everything else, which is what makes it killable: an enemy
@@ -443,6 +848,9 @@ namespace TilesSkirmish
                 Vector3 origin = CellToWorld(from);
                 Vector3 destination = CellToWorld(target);
 
+                Sprite bolt = def.Projectile != null ? def.Projectile : arrowSprite;
+                Color boltTint = def.Projectile != null ? def.ProjectileTint : Color.white;
+
                 if (action == OrderType.Attack)
                 {
                     if (def.Passive == PassiveKind.Cleave)
@@ -450,7 +858,8 @@ namespace TilesSkirmish
                     else if (def.AttackRange <= 1)
                         DrawSlash(ref used, origin, destination, t);
                     else
-                        DrawProjectile(ref used, origin, destination, t, arrowSprite, Color.white);
+                        DrawProjectile(ref used, origin, StoppedAt(match, from, target, false),
+                            t, bolt, boltTint, BasicBoltScale);
                     continue;
                 }
 
@@ -463,13 +872,18 @@ namespace TilesSkirmish
                 }
                 else if (skill.Kind == SkillKind.AreaBlast)
                 {
-                    // A fireball travels as a glowing mote; a volley travels as an arrow.
-                    bool fiery = match.Units[i].Class == UnitClass.Mage;
-                    Color ember = fiery ? new Color(1f, 0.62f, 0.30f) : Color.white;
+                    // What the class throws, whatever it is throwing. This used to be a
+                    // Class == Mage test right here, which meant a second spellcaster needed
+                    // another branch in the renderer rather than a sprite in the Inspector.
+                    bool fromAbove = skill.Cover == CoverRule.FromAbove;
+                    Vector3 lands = StoppedAt(match, from, target, fromAbove);
 
-                    DrawProjectile(ref used, origin, destination, t,
-                        fiery ? puffSprite : arrowSprite, ember);
-                    DrawBurst(ref used, destination, skill.Radius, t, ember);
+                    DrawProjectile(ref used, origin, lands, t, bolt, boltTint, SkillBoltScale);
+
+                    // No burst where it never arrived. A blast that flew into a crag and then went
+                    // off on the far side would be the animation contradicting the log.
+                    if (fromAbove || match.Map == null || match.Map.BlockedAt(from, target) < 0)
+                        DrawBurst(ref used, destination, skill.Radius, t, boltTint);
                 }
                 else if (skill.Kind == SkillKind.Teleport)
                 {
@@ -482,7 +896,12 @@ namespace TilesSkirmish
                 }
                 else if (skill.Kind == SkillKind.Vanish)
                 {
-                    DrawVanish(ref used, origin, CellToWorld(match.Units[i].Cell), t);
+                    // Only the Rogue sees where the Rogue went. The shroud closing over the tile
+                    // they left is public - an onlooker is meant to see someone disappear - but the
+                    // puff at the far end is a signpost to the tile they are now standing on, and
+                    // the whole point of the ability is that nobody has that.
+                    DrawVanish(ref used, origin, CellToWorld(match.Units[i].Cell), t,
+                        match.Units[i].ActorNumber == match.LocalActorNumber);
                 }
                 else if (skill.Kind == SkillKind.Bolt)
                 {
@@ -503,6 +922,18 @@ namespace TilesSkirmish
                 new Color(1f, 1f, 1f, 1f - k), 7, tileSize * (0.75f + k * 0.45f), angle - 32f + k * 64f);
         }
 
+        /// <summary>The beat the blade is visible for. Short, and late enough that the lunge reads first.</summary>
+        const float CleaveFrom = 0.32f;
+        const float CleaveTo = 0.62f;
+
+        /// <summary>
+        /// Half the swing, in degrees. Ring steps are 45 degrees apart, so this is *exactly* the
+        /// three tiles the blow lands on and is not a look-and-feel number. Widen the blade, never
+        /// this: an arc that sweeps past the tiles it damages teaches the wrong shape, and teaching
+        /// the shape is the only reason the effect exists.
+        /// </summary>
+        const float CleaveArc = 45f;
+
         /// <summary>
         /// A sword sweeping through the three tiles a cleave strikes.
         ///
@@ -510,29 +941,65 @@ namespace TilesSkirmish
         /// the target to 45 degrees past it, so the ground it wipes is exactly the arc the rules
         /// damage. That is the point of the effect: the AoE is invisible in the numbers, and a
         /// player who only ever sees the tile they clicked will not learn the shape of it.
+        ///
+        /// The *motion* used to be a SmoothStep across a beat and a half, which eases in as well as
+        /// out - the one shape a sword swing is not, because a blade does not creep into the strike.
+        /// It now snaps: a quartic ease-out puts the blade through the whole arc in the first fifth
+        /// of a window half as long, and everything after that is follow-through and trail. The
+        /// crossing lands just before the impact flash at 0.42 rather than wandering past it.
         /// </summary>
         void DrawCleave(ref int used, Vector3 from, Vector3 to, float t)
         {
             if (cleaveSprite == null) { DrawSlash(ref used, from, to, t); return; }
-            if (t < 0.18f || t > 0.78f) return;
+            if (t < CleaveFrom || t > CleaveTo) return;
 
-            float k = Mathf.InverseLerp(0.18f, 0.78f, t);
+            float k = Mathf.InverseLerp(CleaveFrom, CleaveTo, t);
             Vector3 direction = to - from;
             if (direction.sqrMagnitude < 0.0001f) return;
 
             float facing = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
 
-            // Eased so the blade is quickest through the middle of the swing.
-            float swing = Mathf.SmoothStep(-45f, 45f, k);
+            float swing = Mathf.Lerp(-CleaveArc, CleaveArc, 1f - Mathf.Pow(1f - k, 4f));
 
-            // In fast, out slow: the fade is the trail.
-            float alpha = k < 0.25f ? Mathf.InverseLerp(0f, 0.25f, k) : 1f - Mathf.InverseLerp(0.25f, 1f, k);
+            // On in a couple of frames, then a decaying trail rather than a linear dissolve - a
+            // straight fade reads as the blade dimming where a curve reads as it having gone.
+            float alpha = k < 0.07f
+                ? k / 0.07f
+                : Mathf.Pow(1f - Mathf.InverseLerp(0.07f, 1f, k), 1.7f);
 
             PaintAt(overlayRoot, cleaveSprite, ref used, from,
                 new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * 3f, facing + swing);
         }
 
-        void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite, Color color)
+        /// <summary>
+        /// Where a thrown thing actually gets to: the tile that stopped it, or the tile it was
+        /// aimed at when nothing did.
+        ///
+        /// A projectile that flew the whole way and then failed to go off reads as a miss, which is
+        /// a different fact from being stopped - and the log says "blocked", so the two would be
+        /// telling the player different stories. Dying on the crag says it without words.
+        ///
+        /// A blow that arcs over the ground is never stopped on the way, so it is never shortened.
+        /// </summary>
+        Vector3 StoppedAt(MatchController match, int from, int target, bool fromAbove)
+        {
+            if (fromAbove || match.Map == null) return CellToWorld(target);
+
+            int blocked = match.Map.BlockedAt(from, target);
+            return CellToWorld(blocked >= 0 ? blocked : target);
+        }
+
+        /// <summary>
+        /// Sizes for the two things a class throws. A skill is drawn bigger than the basic attack
+        /// on purpose: a Mage's firebolt and their Fireball are now the same mote, and an incoming
+        /// one you cannot size up is one you cannot decide whether to run from. Same for the
+        /// Archer's arrow against their Volley.
+        /// </summary>
+        const float BasicBoltScale = 0.48f;
+        const float SkillBoltScale = 0.62f;
+
+        void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite,
+            Color color, float scale)
         {
             if (t < 0.10f || t > 0.46f) return;
 
@@ -541,7 +1008,8 @@ namespace TilesSkirmish
             if (direction.sqrMagnitude < 0.0001f) return;
 
             float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
-            PaintAt(overlayRoot, sprite, ref used, Vector3.Lerp(from, to, k), color, 7, tileSize * 0.62f, angle);
+            PaintAt(overlayRoot, sprite, ref used, Vector3.Lerp(from, to, k), color, 7,
+                tileSize * scale, angle);
         }
 
         /// <summary>
@@ -627,8 +1095,14 @@ namespace TilesSkirmish
         /// sees is someone disappearing, not someone appearing somewhere else.
         ///
         /// The step may be to the tile they are already on, in which case only the shroud plays.
+        ///
+        /// <paramref name="ownedByViewer"/> gates the *arrival* puff and nothing else. The shroud
+        /// closing over the tile they left is public, and should be - it is what makes the ability
+        /// read. The puff at the far end is a different thing entirely: a marker on the tile they
+        /// are now standing on, which is precisely what vanishing is supposed to deny everyone.
+        /// It leaked the position as plainly as drawing the Rogue would have.
         /// </summary>
-        void DrawVanish(ref int used, Vector3 from, Vector3 to, float t)
+        void DrawVanish(ref int used, Vector3 from, Vector3 to, float t, bool ownedByViewer)
         {
             const float shroudUntil = 0.45f;
             var shade = new Color(0.42f, 0.34f, 0.58f);
@@ -643,6 +1117,7 @@ namespace TilesSkirmish
                 return;
             }
 
+            if (!ownedByViewer) return;
             if ((to - from).sqrMagnitude < 0.0001f) return;
 
             float j = Mathf.InverseLerp(shroudUntil, 1f, t);

@@ -33,6 +33,13 @@ namespace TilesSkirmish
         public int zoneBaseDamage = 5;
         public int waitHeal = 2;
 
+        [Tooltip("One Photon hop's worth of slack, budgeted at both ends of the round trip: the " +
+                 "host waits this long past the deadline for orders still in flight, and schedules " +
+                 "playback to begin this long in the future so every client starts the animation " +
+                 "together. Raise it for a room spread across regions; it costs twice this much " +
+                 "per turn in dead air.")]
+        public int latencyAllowanceMs = 150;
+
         [Header("Host watchdog")]
         [Tooltip("How far past its own deadline the host may fall before the room takes over from " +
                  "it. Well under Photon's peer timeout, so the room recovers before the server " +
@@ -85,6 +92,29 @@ namespace TilesSkirmish
         /// otherwise the mouse. A pre-aimed but unshown cursor does not count - it would have the
         /// inspector describing a tile nothing on screen is pointing at.
         /// </summary>
+        /// <summary>
+        /// The tile an order is genuinely being aimed at, or -1 when none is.
+        ///
+        /// One answer shared by the aim line, the order icon on the tile and the cover readout that
+        /// floats over it, so the three cannot disagree about what you are pointing at. It is
+        /// deliberately stricter than <see cref="InspectCell"/>: that describes whatever the pointer
+        /// is over, including ground you could never reach, and drawing a line to an illegal tile
+        /// would be promising a shot that is not on offer.
+        /// </summary>
+        public int AimedCell
+        {
+            get
+            {
+                if (Phase != MatchPhase.Planning || PendingType == OrderType.Wait) return -1;
+
+                UnitState me = LocalUnit();
+                if (me == null || !me.Alive) return -1;
+
+                int cell = InspectCell;
+                return cell >= 0 && HighlightCells.Contains(cell) ? cell : -1;
+            }
+        }
+
         public int InspectCell
         {
             get { return CursorShown && CursorCell >= 0 ? CursorCell : HoverCell; }
@@ -227,11 +257,25 @@ namespace TilesSkirmish
                 if (me != null && me.Alive && !OrderLocked) AudioBank.PlayTurnWarning();
             }
 
-            HandleKeyboard();
-            HandleClick();
+            // Input closes exactly when the clock does, and the host goes on listening for one
+            // latency allowance afterwards. That pairing is the point: anything you were *allowed*
+            // to enter has a whole hop to reach the host before it stops counting.
+            //
+            // It used to be the other way round. Input stayed open until your own copy of the
+            // result arrived, and the host stopped listening the instant its clock hit zero - so an
+            // order given in the last fraction of a second was accepted locally, played its confirm
+            // sound, locked the order bar, and then simply never happened. Worse, the host filed it
+            // *after* clearing the table, so the straggler sat in submittedOrders and fired on the
+            // following turn as a move nobody had asked for.
+            if (msLeft > 0)
+            {
+                HandleKeyboard();
+                HandleClick();
+            }
+
             Redraw();
 
-            if (PhotonNetwork.IsMasterClient && msLeft <= 0) ResolveTurn();
+            if (PhotonNetwork.IsMasterClient && msLeft <= -latencyAllowanceMs) ResolveTurn();
 
             WatchTheHost();
         }
@@ -247,7 +291,9 @@ namespace TilesSkirmish
                 if (!PhotonNetwork.InRoom || PhotonNetwork.IsMasterClient) return 0;
                 if (Phase != MatchPhase.Planning) return 0;
 
-                int overdue = -MsUntilDeadline();
+                // Net of the allowance, because a host sitting in its own grace window is not late
+                // - it is doing the thing that stops late orders being dropped.
+                int overdue = -MsUntilDeadline() - latencyAllowanceMs;
                 return overdue > 0 ? overdue : 0;
             }
         }
@@ -361,7 +407,9 @@ namespace TilesSkirmish
         {
             var sb = new StringBuilder();
 
-            int seconds = Mathf.RoundToInt(TurnNumber * (planningSeconds + resolveSeconds));
+            // Two allowances a turn: one waiting for stragglers, one leading into playback.
+            float perTurn = planningSeconds + resolveSeconds + latencyAllowanceMs * 2 / 1000f;
+            int seconds = Mathf.RoundToInt(TurnNumber * perTurn);
             sb.Append("TilesSkirmish ").Append(Application.version)
               .Append(" - ").Append(Units.Count).Append(Units.Count == 1 ? " player, " : " players, ")
               .Append(TurnNumber).Append(TurnNumber == 1 ? " turn" : " turns")
@@ -784,7 +832,7 @@ namespace TilesSkirmish
             }
             if (type == OrderType.Attack)
             {
-                Map.CellsInReach(me.Cell, def.AttackRange, into);
+                Map.CellsInRange(me.Cell, def.AttackRange, into);
                 return;
             }
 
@@ -798,7 +846,7 @@ namespace TilesSkirmish
                     break;
 
                 case SkillKind.Teleport:
-                    Map.CellsInReach(me.Cell, skill.Range, scratch);
+                    Map.CellsInRange(me.Cell, skill.Range, scratch);
                     for (int i = 0; i < scratch.Count; i++)
                         if (Map.IsPassable(scratch[i])) into.Add(scratch[i]);
                     break;
@@ -826,7 +874,10 @@ namespace TilesSkirmish
                     break;
 
                 default:
-                    Map.CellsInReach(me.Cell, skill.Range, into);
+                    // Range alone, like everything else. What a blow from above ignores and what
+                    // an ordinary one is stopped by is settled when it is thrown, not when it is
+                    // offered - see BattleMap.CellsInRange.
+                    Map.CellsInRange(me.Cell, skill.Range, into);
                     break;
             }
         }
@@ -891,7 +942,13 @@ namespace TilesSkirmish
                     break;
 
                 case NetEvent.SubmitOrder:
-                    if (PhotonNetwork.IsMasterClient)
+                    // Planning only. The table is cleared as the turn resolves, so an order that
+                    // arrives after that is not late for this turn - it is early for the next one,
+                    // and it would fire there as an order nobody gave. Better to drop it: the
+                    // sender's own client has already reset its order bar and will not know either
+                    // way, and the latency allowance exists so that this is the case that never
+                    // happens rather than the case that happens quietly.
+                    if (PhotonNetwork.IsMasterClient && Phase == MatchPhase.Planning)
                     {
                         var data = (object[])photonEvent.CustomData;
                         submittedOrders[photonEvent.Sender] = new Order((OrderType)(byte)data[0], (int)data[1]);
@@ -1172,7 +1229,19 @@ namespace TilesSkirmish
         {
             // Claim the next deadline immediately: the master must not resolve again in the
             // frames before its own TurnResult round-trips back to it.
-            nextDeadline = PhotonNetwork.ServerTimestamp + ResolveMs + PlanningMs;
+            //
+            // Playback is scheduled to *start* one latency allowance from now rather than at once,
+            // and that fixes the animations. The beat is derived from this absolute deadline, which
+            // is what keeps every client in step - but it also meant a client only learned the turn
+            // had resolved a hop after it did, and then computed a beat that was already that far
+            // along. It did not play the first slice of the animation late; it skipped it. On a
+            // 1.15s playback a 250ms hop swallows the first fifth of every turn, which is most of a
+            // fireball's flight, so the blast simply appeared on the target tile.
+            //
+            // Leading the start gives that hop somewhere to happen. ResolveT clamps at 0 until the
+            // scheduled moment, so the host holds on the pre-turn board for exactly as long as the
+            // slowest client needs to receive the result, and then everybody moves at once.
+            nextDeadline = PhotonNetwork.ServerTimestamp + latencyAllowanceMs + ResolveMs + PlanningMs;
 
             int count = Units.Count;
 
@@ -1447,10 +1516,21 @@ namespace TilesSkirmish
 
                     // Cover, not sight, is what stops a shot. Anything short of total only takes a
                     // bite out of the damage, and ApplyCover does that where the blow lands.
-                    if (Map.CoverBetween(Units[i].Cell, target) >= 100) continue;
+                    //
+                    // Said out loud. Targeting offers every tile in range now, including ones with
+                    // a crag in the way you may never have seen, so this is a thing a player can
+                    // deliberately do - and an order that resolves into complete silence reads as
+                    // the order having been dropped, which is a bug we have already had once.
+                    // Firing still costs the turn and still gives away that you fired.
+                    if (Map.CoverBetween(Units[i].Cell, target) >= 100)
+                    {
+                        Reveal(i, log);
+                        log.AppendLine(Units[i].Nick + "'s attack is blocked.");
+                        continue;
+                    }
 
                     Reveal(i, log);
-                    Strike(i, target, def.AttackDamage, false, hits, damage, log, "hits");
+                    Strike(i, target, def.AttackDamage, CoverRule.AlongTheLine, hits, damage, log, "hits");
                     CleaveFlanks(i, target, def, hits, damage, log);
                     continue;
                 }
@@ -1471,7 +1551,7 @@ namespace TilesSkirmish
 
                     Reveal(i, log);
                     log.AppendLine(Units[i].Nick + " calls down " + skill.Name + ".");
-                    Strike(i, acting[i].TargetCell, skill.Damage, skill.IgnoresCover, hits, damage, log, "strikes");
+                    Strike(i, acting[i].TargetCell, skill.Damage, skill.Cover, hits, damage, log, "strikes");
                     continue;
                 }
 
@@ -1480,28 +1560,65 @@ namespace TilesSkirmish
                 int center = acting[i].TargetCell;
                 if (Map.Distance(Units[i].Cell, center) > skill.Range) continue;
 
-                // Where the blast can be *placed*. Each cell it then covers works out its own cover
-                // from the caster inside Strike, so a unit sheltering at the edge of the blast is
-                // spared even though the centre was reachable.
-                if (!skill.IgnoresCover && Map.CoverBetween(Units[i].Cell, center) >= 100) continue;
-
+                // The cast happens either way: cooldown spent, hiding broken, and the throw played
+                // out by the view, which reads the recorded action rather than whether it landed.
+                // You threw it. A crag stopping it in mid-air does not un-throw it, and a cast that
+                // silently cost nothing would read as the order having been dropped.
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
                 Reveal(i, log);
                 log.AppendLine(Units[i].Nick + " looses " + skill.Name + ".");
 
-                for (int dy = -skill.Radius; dy <= skill.Radius; dy++)
+                // Where the blast can *land*. Each cell it then covers works out its own cover from
+                // the caster inside Strike, so a unit sheltering at the edge of the blast is spared
+                // even though the centre was reachable.
+                //
+                // A crag stops anything thrown across the ground, a cover-piercing one included:
+                // ignoring cover means piercing what is sheltering the target, not lobbing a
+                // fireball through a mountain. Only a blow that arcs over the top is exempt.
+                if (skill.Cover != CoverRule.FromAbove
+                    && Map.CoverBetween(Units[i].Cell, center) >= 100)
                 {
-                    for (int dx = -skill.Radius; dx <= skill.Radius; dx++)
-                    {
-                        int x = Map.X(center) + dx, y = Map.Y(center) + dy;
-                        if (!Map.InBounds(x, y)) continue;
-
-                        Strike(i, Map.Index(x, y), skill.Damage, skill.IgnoresCover, hits, damage, log, "scorches");
-                    }
+                    log.AppendLine("It is blocked.");
+                    continue;
                 }
+
+                BlastCells(skill, center, blastScratch);
+                for (int c = 0; c < blastScratch.Count; c++)
+                    Strike(i, blastScratch[c], skill.Damage, skill.Cover, hits, damage, log, "scorches");
             }
 
+        }
+
+        /// <summary>Resolution's own list. Never reentrant - one blast resolves at a time.</summary>
+        readonly List<int> blastScratch = new List<int>();
+
+        /// <summary>
+        /// Every tile a blast centred on <paramref name="center"/> lands on: the square of
+        /// <see cref="SkillDef.Radius"/> around it, clipped to the board.
+        ///
+        /// Shared with the view, which washes these tiles while you are still aiming, for the same
+        /// reason <see cref="CellsForOrder"/> is shared: two versions of "what does this hit" would
+        /// eventually disagree, and the preview would start lying about the thing it exists to show.
+        /// Returns nothing for a skill that is not a blast, so callers do not have to ask twice.
+        /// </summary>
+        public void BlastCells(SkillDef skill, int center, List<int> into)
+        {
+            into.Clear();
+            if (skill == null || Map == null || center < 0) return;
+            if (skill.Kind != SkillKind.AreaBlast) return;
+
+            int cx = Map.X(center), cy = Map.Y(center);
+
+            for (int dy = -skill.Radius; dy <= skill.Radius; dy++)
+            {
+                for (int dx = -skill.Radius; dx <= skill.Radius; dx++)
+                {
+                    int x = cx + dx, y = cy + dy;
+                    if (!Map.InBounds(x, y)) continue;
+                    into.Add(Map.Index(x, y));
+                }
+            }
         }
 
         /// <summary>
@@ -1520,7 +1637,7 @@ namespace TilesSkirmish
         /// One cell taking a blow: records the hit for playback, then hurts whatever hostile thing
         /// is standing on it. Friendly fire does not exist - a blow passes through your own.
         /// </summary>
-        void Strike(int attacker, int cell, int baseDamage, bool ignoresCover,
+        void Strike(int attacker, int cell, int baseDamage, CoverRule cover,
             List<int> hits, int[] damage, StringBuilder log, string verb)
         {
             hits.Add(cell);
@@ -1531,7 +1648,7 @@ namespace TilesSkirmish
             int victim = UnitAt(cell);
             if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return;
 
-            int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], ignoresCover);
+            int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], cover);
 
             // Fully covered: the blow never reached them. Said out loud, because a blast that
             // visibly washed over someone and did nothing otherwise reads as a bug.
@@ -1563,7 +1680,7 @@ namespace TilesSkirmish
             for (int side = -1; side <= 1; side += 2)
             {
                 int cell = Map.RingStep(Units[attacker].Cell, direction + side);
-                if (cell >= 0) Strike(attacker, cell, def.AttackDamage, false, hits, damage, log, "cleaves into");
+                if (cell >= 0) Strike(attacker, cell, def.AttackDamage, CoverRule.AlongTheLine, hits, damage, log, "cleaves into");
             }
         }
 
@@ -1728,7 +1845,23 @@ namespace TilesSkirmish
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
-                new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendReliable);
+                new RaiseEventOptions { Receivers = ReceiverGroup.Others }, SendOptions.SendReliable);
+
+            // The host applies its own result rather than waiting for the round-trip, and this is
+            // not an optimisation - it closes a window the host could be seen through.
+            //
+            // ResolveTurn has already moved Units to where they ended up. Sent to All and handled
+            // through the event, the host spent every frame until its own message came back with
+            // the new cells in Units but the phase still Planning - and Planning means PositionFor
+            // returns the destination outright, with nothing to interpolate from. So the host, and
+            // only the host, watched its piece blink onto the target tile, snap back, and then walk
+            // there properly once the message landed.
+            //
+            // Applying it here puts the mutation and the phase change in the same frame. Playback
+            // stays in step with everyone else because the beat is driven by the absolute deadline
+            // in the payload, not by when this ran - the host simply starts its beat with no
+            // latency to absorb, which is what it should always have done.
+            ApplyTurnResult(payload);
         }
 
         void CheckForWinner()
@@ -1867,13 +2000,21 @@ namespace TilesSkirmish
         /// call answers for a cleave flank and for each cell of a blast without any of them working
         /// it out separately. Total cover returns zero rather than the one-point floor: the floor
         /// exists so a heavily shielded hit still stings, and a shot that never arrived should not.
+        ///
+        /// Which of the three cover rules applies is the blow's own, not the class's - see
+        /// <see cref="CoverRule"/>.
         /// </summary>
-        int ApplyCover(int baseDamage, int fromCell, UnitState victim, bool ignoresCover)
+        int ApplyCover(int baseDamage, int fromCell, UnitState victim, CoverRule rule)
         {
             float dealt = baseDamage;
-            if (!ignoresCover)
+            if (rule != CoverRule.Ignored)
             {
-                int cover = Map.CoverBetween(fromCell, victim.Cell);
+                // A blow from overhead never crossed the ground between the two of them, so nothing
+                // on that ground gets a say. Only what the victim is standing in does.
+                int cover = rule == CoverRule.FromAbove
+                    ? Map.CoverAt(victim.Cell)
+                    : Map.CoverBetween(fromCell, victim.Cell);
+
                 if (cover >= 100) return 0;
                 dealt *= (100 - cover) / 100f;
             }

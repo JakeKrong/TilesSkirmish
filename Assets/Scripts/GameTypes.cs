@@ -33,6 +33,34 @@ namespace TilesSkirmish
     }
 
     /// <summary>
+    /// How cover works against a skill. A property of the skill, never of the class carrying it:
+    /// cover-piercing used to be a <c>Class == Mage</c> test inside the blast branch, and a second
+    /// cover-piercing skill would have meant resolver surgery instead of a tick in the Inspector.
+    ///
+    /// One field rather than two flags, because the three answers are mutually exclusive and a pair
+    /// of booleans can be set to a combination that means nothing.
+    /// </summary>
+    public enum CoverRule : byte
+    {
+        /// <summary>
+        /// An ordinary shot. Every tile from the caster to the target counts, the target's own tile
+        /// included, and a hundred percent stops it dead.
+        /// </summary>
+        AlongTheLine = 0,
+
+        /// <summary>
+        /// It arrives from overhead - called down, or lobbed in an arc. Nothing on the way counts,
+        /// because it never went that way; only what the target is standing in does. This is also
+        /// why no aim line is drawn for one: there is no line, and drawing one would claim the crag
+        /// in the middle had something to do with it.
+        /// </summary>
+        FromAbove = 1,
+
+        /// <summary>Punches through cover wherever it is, the target's own tile included.</summary>
+        Ignored = 2,
+    }
+
+    /// <summary>
     /// An always-on rule attached to a class. Unlike <see cref="AbilityDef"/> these are real
     /// mechanics, so the character sheet describes them from this enum rather than from authored
     /// text - a passive that says one thing and does another is worse than no passive at all.
@@ -62,10 +90,10 @@ namespace TilesSkirmish
 
         public int Damage;
 
-        [Tooltip("Punches through the cover the target is standing in. This belongs to the skill, " +
-                 "not to the class that happens to carry it - a second cover-piercing skill should " +
-                 "be a tick here, not another branch in the resolver.")]
-        public bool IgnoresCover;
+        [Tooltip("How cover works against this skill. Along the line is an ordinary shot; from " +
+                 "above skips everything between and counts only the target's own tile, and draws " +
+                 "no aim line; ignored punches through the lot.")]
+        public CoverRule Cover;
 
         [Tooltip("Turns before it can be used again. The turn it is cast does not count down.")]
         public int Cooldown;
@@ -74,13 +102,16 @@ namespace TilesSkirmish
         public Sprite Icon;
 
         /// <summary>
-        /// The cover clause both description surfaces say, worded once and derived from the flag
-        /// rather than authored, so a skill that stops piercing cover stops claiming to. Empty
-        /// for a skill that cover works against.
+        /// The cover clause both description surfaces say, worded once and derived from the rule
+        /// rather than authored, so a skill that stops piercing cover stops claiming to. Empty for
+        /// an ordinary shot, which is the case that needs no explaining.
         /// </summary>
         public string CoverClause()
         {
-            return IgnoresCover ? Ink.Loud(Ink.Warn, "Ignores cover.") : string.Empty;
+            if (Cover == CoverRule.Ignored) return Ink.Loud(Ink.Warn, "Ignores cover.");
+            if (Cover == CoverRule.FromAbove)
+                return Ink.Loud(Ink.Warn, "Falls from above - only cover on the tile itself counts.");
+            return string.Empty;
         }
     }
 

@@ -76,6 +76,9 @@ public static class TilesSkirmishSetup
         PaintOutline("ui_highlight");
         PaintRing("ui_marker");
         PaintBurst("ui_hit");
+        PaintAimDot("ui_aim_dot");
+        PaintBolt("fx_bolt");
+        PaintAimCross("ui_aim_cross");
         PaintEffects();
         PaintBird();
         PaintIcons();
@@ -631,13 +634,18 @@ public static class TilesSkirmishSetup
             //
             // The leading edge sits at 0 degrees so BattleView can point it straight at the target
             // and rotate plus or minus 45 to cover the three tiles the blow lands on.
-            const int beads = 30;
+            // Longer and fatter than it was. The blade is the widest thing the Knight does and it
+            // was reading as a thin scratch; the extra span is trail rather than reach, so it
+            // makes the swing look bigger without the effect claiming ground the rules do not
+            // strike. The radius is what must not move - at 0.66 of the sprite, drawn three tiles
+            // across, the leading edge sits exactly on the ring of tiles the blow lands on.
+            const int beads = 40;
             for (int i = 0; i < beads; i++)
             {
                 float k = i / (beads - 1f);
-                float angle = Mathf.Deg2Rad * Mathf.Lerp(-78f, 0f, k);
-                float width = Mathf.Lerp(0.010f, 0.075f, k * k);
-                float alpha = Mathf.Lerp(0.045f, 0.85f, k * k);
+                float angle = Mathf.Deg2Rad * Mathf.Lerp(-98f, 0f, k);
+                float width = Mathf.Lerp(0.012f, 0.112f, k * k);
+                float alpha = Mathf.Lerp(0.05f, 0.95f, k * k);
 
                 cleave.Ellipse(Mathf.Cos(angle) * 0.66f, Mathf.Sin(angle) * 0.66f,
                     width, width, new Color(1f, 1f, 1f, alpha));
@@ -1571,6 +1579,102 @@ public static class TilesSkirmishSetup
     static Sprite PaintSolid(string name)
     {
         return Paint(name, 8, 8, (u, v, step) => Color.white);
+    }
+
+    /// <summary>
+    /// One dash of the aiming line.
+    ///
+    /// A hard-edged rectangle laid end to end reads as a dashed *rule* - a piece of diagram drawn
+    /// on top of the board. Rounding the corners and letting the edge fall off over a couple of
+    /// pixels turns each one back into a mark, which is what it should be: the line is annotation,
+    /// and the tile it lands on is the thing being looked at.
+    ///
+    /// The rounding stops short of a capsule on purpose. At the full half-width the dash is a
+    /// lozenge, and a row of lozenges reads as beads on a thread - a thing in the world again,
+    /// just a friendlier one. Just under half keeps a flat side down the middle of each dash, so
+    /// the row still reads as a line rather than as a string of objects.
+    ///
+    /// Painted square and stretched into the dash's aspect by the view, so the rounding and the
+    /// feather come out wider along the line than across it. That works in the line's favour: the
+    /// stretch is along the direction of travel, so the ends soften more than the sides and each
+    /// dash tapers into the next.
+    /// </summary>
+    static Sprite PaintAimDot(string name)
+    {
+        const int size = 24;
+        const float round = 0.42f;
+        const float extent = 0.90f;
+
+        // Two and a half pixels of ramp, in the -1..1 space the painter works in. The dash is only
+        // a few pixels across before it is stretched, so this is most of its width - which is the
+        // point. Nothing about the mark should have a hard edge.
+        const float feather = 5f / size;
+
+        return Paint(name, size, size, (u, v, step) =>
+        {
+            float qx = Mathf.Abs(u) - (extent - round);
+            float qy = Mathf.Abs(v) - (extent - round);
+            float d = new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qy, 0f)).magnitude
+                      + Mathf.Min(Mathf.Max(qx, qy), 0f) - round;
+
+            return new Color(1f, 1f, 1f, Mathf.Clamp01(0.5f - d / feather));
+        });
+    }
+
+    /// <summary>
+    /// A bolt in flight: a bright head with a tapering tail behind it.
+    ///
+    /// Painted white with the tail carried at part alpha, so whatever tint the class puts on it
+    /// gives the fire its colour rather than the sprite deciding. Drawn pointing along +X because
+    /// DrawProjectile rotates it into its flight, the same as the arrow.
+    ///
+    /// It exists because the Mage was borrowing <c>fx_puff</c>, which is a puff of smoke - tinted
+    /// orange it reads as a small orange cloud rather than as something thrown hard. A tail also
+    /// gives the mote a direction, which a round puff never had.
+    /// </summary>
+    static Sprite PaintBolt(string name)
+    {
+        var c = new Canvas2D(TileSize);
+        Color w = Color.white;
+
+        // Tail first, so the head blends over it rather than the other way round.
+        c.Tri(new Vector2(-0.92f, 0f), new Vector2(0.10f, 0.24f), new Vector2(0.10f, -0.24f),
+            new Color(1f, 1f, 1f, 0.42f));
+        c.Tri(new Vector2(-0.58f, 0f), new Vector2(0.20f, 0.20f), new Vector2(0.20f, -0.20f),
+            new Color(1f, 1f, 1f, 0.62f));
+
+        c.Ellipse(0.30f, 0f, 0.44f, 0.38f, new Color(1f, 1f, 1f, 0.85f));
+        c.Ellipse(0.38f, 0f, 0.24f, 0.22f, w);
+
+        return Encode(name, TileSize, c.Pixels, TileSize);
+    }
+
+    /// <summary>
+    /// The reticle on the tile an order is aimed at.
+    ///
+    /// Four arms with the middle left open, rather than a solid X. You are usually aiming at a tile
+    /// somebody is standing on, and a stroke across a fighter's face hides the one thing you were
+    /// looking at the tile to check. The gap also stops it reading as a glyph - a filled cross is a
+    /// symbol, an open one is a sight.
+    ///
+    /// Diagonal rather than upright on purpose: <c>icon_move</c> is a four-way arrow on the
+    /// vertical and horizontal, and the two sit within a tile of each other while aiming a move.
+    /// </summary>
+    static Sprite PaintAimCross(string name)
+    {
+        var c = new Canvas2D(TileSize);
+        Color w = Color.white;
+
+        const float inner = 0.30f;
+        const float outer = 0.86f;
+        const float arm = 0.075f;
+
+        c.Capsule(-outer, -outer, -inner, -inner, arm, w);
+        c.Capsule(inner, inner, outer, outer, arm, w);
+        c.Capsule(-outer, outer, -inner, inner, arm, w);
+        c.Capsule(inner, -inner, outer, -outer, arm, w);
+
+        return Encode(name, TileSize, c.Pixels, TileSize);
     }
 
     /// <summary>

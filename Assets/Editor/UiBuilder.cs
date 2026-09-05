@@ -358,6 +358,40 @@ public static class UiBuilder
         return found != null ? found.gameObject : null;
     }
 
+    /// <summary>
+    /// The match record in the bottom-left corner of the result screen.
+    ///
+    /// A corner rather than the middle: the ResultCard and both buttons are centred, so the whole
+    /// left edge of that screen is empty, and a turn-by-turn record has no business sitting under
+    /// the word "Victory."
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Result Summary")]
+    public static void RebuildResultSummary()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        var hud = FindBehaviour<TilesSkirmish.BattleHUD>(scene);
+        if (canvas == null || hud == null) { Debug.LogError("Game scene is not as expected."); return; }
+
+        Transform panel = canvas.Find("ResultPanel");
+        if (panel == null) { Debug.LogError("No ResultPanel in " + GameScene); return; }
+
+        var body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
+
+        // Anchored to the panel's bottom-left, so x and y read as the inset from that corner.
+        var bottomLeft = new Vector2(0f, 0f);
+        RectTransform summary = Place(panel, "MatchSummary", 30f, 28f, 520f, 150f, bottomLeft, bottomLeft);
+        Label(summary, body, 15, "", TextAlignmentOptions.BottomLeft, new Color(0.62f, 0.61f, 0.58f));
+
+        var so = new SerializedObject(hud);
+        so.FindProperty("matchSummaryText").objectReferenceValue = summary.GetComponent<TMP_Text>();
+        so.ApplyModifiedPropertiesWithoutUndo();
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Result summary rebuilt.");
+    }
+
     [MenuItem("TilesSkirmish/Rebuild Unit Panel")]
     public static void RebuildUnitPanel()
     {
@@ -856,6 +890,30 @@ public static class UiBuilder
             // value already serialized into the scene needed restating. Eased off again since:
             // a hovering bird beating three times a second reads as panic.
             viewSo.FindProperty("birdFlapRate").floatValue = 2.2f;
+
+            // ui_solid did the job while the line was one stretched bar. A dash is a mark rather
+            // than a rule, and a hard-edged rectangle will not read as one however short it is cut.
+            viewSo.FindProperty("aimLineSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_aim_dot.png");
+
+            viewSo.FindProperty("aimCrossSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_aim_cross.png");
+
+            // Indexed by OrderType, so slot 0 (Wait) stays empty and both skill slots share a glyph.
+            // Aiming an order is aiming an order; which of the two buttons it came from is already
+            // said by the button that is lit.
+            string[] icons = { null, "icon_move", "icon_attack", "icon_skill", "icon_skill" };
+            SerializedProperty orderIcons = viewSo.FindProperty("orderIcons");
+            orderIcons.arraySize = icons.Length;
+            for (int i = 0; i < icons.Length; i++)
+                orderIcons.GetArrayElementAtIndex(i).objectReferenceValue = icons[i] == null
+                    ? null
+                    : AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/" + icons[i] + ".png");
+
+            // The body face, not the display one: this is a number read at a glance at 5px on a
+            // tile, which is exactly what Cinzel is bad at.
+            viewSo.FindProperty("aimFont").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(BodyFontPath);
 
             viewSo.ApplyModifiedProperties();
         }

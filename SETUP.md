@@ -66,8 +66,8 @@ it starts with.
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
-| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, and lights it (cd 4) |
+| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
+| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 5)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
@@ -105,9 +105,48 @@ from the Knight and rotated from 45° behind the target to 45° past it, so the 
 wipes is exactly the arc the rules damage. The shape of the area is invisible in the numbers, and a
 player who only ever sees the tile they clicked would never learn it.
 
+**±45° is a rule, not a look.** Ring steps are 45° apart, so that span *is* the three struck tiles.
+Anything the swing needs in the way of weight comes from the blade — the sprite's beads run 98°
+back from the leading edge at rising width and opacity, so the trail does the widening and the
+effect never claims ground the rules leave alone. The arc radius (0.66 of a sprite drawn three tiles
+across, so one tile out) is the other number that must not move.
+
+**The motion snaps.** It used to be a `SmoothStep` across 0.18–0.78 of the beat, and SmoothStep
+eases *in* as well as out — the one shape a sword swing is not, because a blade does not creep into
+the strike. It is now a quartic ease-out over 0.32–0.62: half the window, opacity up in a frame and
+a half, the whole arc crossed in eight frames at 60fps, and the rest follow-through and trail. The
+blade passes the target at 0.368, three frames before the impact flash at 0.42, so the swing reads
+as causing the hit rather than wandering through it.
+
 Aiming shows it too. While a cleaving class is choosing an attack, the two flanking tiles are
 washed in a **paler** version of the attack highlight — struck, but not the tile you picked.
 Colouring all three identically made them read as three separate choices.
+
+### Aiming a blast shows the square it lands on
+
+The same idea, for the skills with a `Radius`. The range highlight answers *"where may I place
+this"* — for Fireball that is eighty tiles — and says nothing at all about the eight neighbours that
+come with whichever one you pick. A 3×3 is easy enough to count off in your head and impossible to
+count off in five seconds while also reading the board, and the difference between catching two
+enemies and one is usually a single tile of placement.
+
+So the whole footprint lights up as you move the cursor, and stays lit once the order is in.
+
+**It is lighter, not fainter — and that distinction is the whole trick.** The obvious move is the
+one the cleave preview makes, dropping the tint's alpha, and here it produces nothing you can see:
+`ui_highlight` is an *outline*, not a fill, and every tile of the footprint already has one from the
+range wash, so a dimmer ring drawn over a brighter ring is invisible. The footprint is the subset of
+the range that matters most, so it has to read as *more* — the tint lifted halfway to white and
+drawn at nearly full opacity (`blastPreviewLift`, `blastPreviewBoost`).
+
+The middle tile is included, unlike the cleave's. Nine tiles will not be mistaken for nine choices
+the way two flanks were, a ring of eight with a hole in it reads as a donut rather than as a square,
+and all nine take the same damage. The reticle on top is what says which one you placed.
+
+The footprint comes from **`MatchController.BlastCells`**, the same call the resolver strikes
+through — for the reason `CellsForOrder` is shared, and more so: a preview that worked the square out
+for itself would drift from what actually lands, and drift in *this* is the one thing it must not
+do.
 
 ### Hiding
 
@@ -129,6 +168,13 @@ Two things enforce it and both matter:
 | --- | --- |
 | `BattleView.RenderUnits` | hiding beats line of sight — a vanished enemy is not drawn standing in the open beside you |
 | `BattleHUD.DescribeOccupant` | a hidden tile reads exactly like an empty one |
+| `BattleView.DrawVanish` | the puff at the tile stepped *to* is drawn only for the Rogue |
+
+That third one was a leak for a while and is the easiest kind to miss, because it is not a readout
+at all. The shroud closing over the tile the Rogue *left* is public and should be — it is what makes
+the ability read. The puff at the far end is a different thing wearing the same art: a marker on the
+tile they are now standing on, played to the whole room, pointing at exactly what vanishing exists
+to hide. An onlooker did not see the Rogue, but they saw where to swing.
 
 The inspector is the easy one to forget. A panel that says *"No one here"* for an empty tile and
 anything else for a hidden one has given the position away as surely as drawing the unit would
@@ -146,9 +192,15 @@ the shadows whether or not the blow was aimed at something the caster could see.
 the whole board in a much fainter highlight than an ordinary range — at that size the usual wash is
 a sheet of colour rather than a range, and the point being made is "anywhere".
 
+It is **called down from above** — `CoverRule.FromAbove` — so only what the target is standing in
+takes anything off it, and no aim line is drawn while you point at a tile, because nothing travels
+there. That is a correction as much as a design choice: see
+[Not everything travels along the ground](#not-everything-travels-along-the-ground) for how badly the
+line rule was blanking it.
+
 Note that *"seen or not"* stopped being what makes it special once cover replaced line of sight as
 what stops a shot — every attack can now be aimed at ground its owner cannot see. What is left is
-unlimited range, ignoring cover entirely, and the reveal, which is still a real ability but a
+unlimited range, near-immunity to cover, and the reveal, which is still a real ability but a
 narrower one than it was. Worth watching in a playtest rather than pre-emptively rebalancing.
 
 ### Scouting birds
@@ -251,10 +303,80 @@ edit here: at one tile the only thing on the line is the target's own square, so
 reduce to what the old rule already did. If that row ever moves, the walk is counting the wrong
 tiles.
 
-A skill can punch through all of it — `SkillDef.IgnoresCover`, a tick on the skill itself rather than
-a rule about the class carrying it, so giving a second skill the same bite is an asset edit and not
-another branch in the resolver. Fireball is the one that has it today, and note that it now means
-**through solid crag** as well as through woods, since cover is what stopping consists of.
+### Aim at anything in range; find out by firing
+
+**Targeting is geometry and nothing else.** Every surface that offers tiles offers `CellsInRange` —
+the square of the reach, clipped to the board, and no test of what is in the way.
+
+There used to be a second version, `CellsInReach`, that dropped any tile with a hundred percent of
+cover on the line. It looked like the careful answer and it was **a fog leak**: the tiles it dropped
+went missing from the range wash, so a hole in your own highlight told you a crag was there on ground
+you had never scouted. Measured over 40 seeds, an Archer standing anywhere passable had 11.2% of its
+in-range tiles withheld, and 5.0% of those holes pointed at cover the archer had never seen — enough
+that 13.5% of standing positions leaked at least one crag they had no business knowing about. It
+also meant you could not even *try*, which is not how not-knowing should feel.
+
+So the offer is the reach, and **whether the shot arrives is settled where it is thrown**:
+
+- a fully covered line deals no damage and **says so in the log** — *"X's shot is blocked."* An order
+  that resolves into silence reads as the order having been dropped, which is a bug this project has
+  already had once;
+- firing still costs the turn, still breaks your hiding, and the throw still plays out — the view
+  animates the recorded action, not whether it landed. **A blast still spends its cooldown**: you
+  threw it, and a crag stopping it in mid-air does not un-throw it;
+- the cursor badge says *"blocked"* when the crag is on ground you have scouted, and stays quiet when
+  it is not.
+
+Which gives the intended shape: you can shoot into the dark, and what you learn is worth what you
+paid for it.
+
+### Not everything travels along the ground
+
+Cover along the line is the rule for anything *thrown across* the board. Some things are not, and
+`SkillDef.Cover` — a `CoverRule` on the skill itself rather than a rule about the class carrying it —
+says which of three ways a blow meets terrain:
+
+| `CoverRule` | Cover counted | Aim line drawn | Who has it |
+| --- | --- | --- | --- |
+| `AlongTheLine` | every tile from the caster to the target, the target's own included | yes | basic attacks, and every skill not listed below |
+| `FromAbove` | the target's own tile and nothing else | **no** | Volley, Wayward Bolt |
+| `Ignored` | none at all | yes | Fireball |
+
+One field rather than a pair of flags, because the three are mutually exclusive and two booleans can
+be set to a combination that means nothing. Giving a second skill any of these is an asset edit, not
+another branch in the resolver.
+
+**`FromAbove` is one fiction with three consequences**, which is the reason it is one field. An
+archer's volley goes up and comes down, and a wayward bolt is called down out of the sky — so the
+crag halfway there was never in the way. That means: nothing on the line taxes the damage, and
+**no aim line is drawn**, because drawing one would claim the ground between had something to do
+with it.
+
+`Ignored` is narrower than it sounds: it pierces what is *sheltering the target*, not the mountain
+in between. A crag still stops a fireball landing past it.
+
+Neither of those changes what you may **aim at** — every targeting surface offers range and nothing
+else. See [Aim at anything in range; find out by firing](#aim-at-anything-in-range-find-out-by-firing).
+
+#### What this fixed
+
+Wayward Bolt has no range limit, so its Bresenham line crosses most of the board — and under
+`AlongTheLine` those lines routinely summed past 100%. Measured over 40 seeds of a 16×16 board,
+every passable tile to every other:
+
+| | Old (`AlongTheLine`) | Now (`FromAbove`) |
+| --- | --- | --- |
+| Average damage kept | 56.7% | 95.5% |
+| Dealt **zero** | 26.3% of shots | never — a unit cannot stand on a 100% crag |
+
+Broken out by distance, the share of bolts that landed for nothing was 4.4% at 1–3 tiles, 16.1% at
+4–6, 30.3% at 7–10 and **47.0% at 11 or more** — that is, the skill failed most often at exactly the
+range that is its whole reason to exist, and said so with *"is shielded from"* as though it were
+working as designed. The doc used to claim the bolt ignored cover; it never did.
+
+Across the 715,988 shot pairs within 5 tiles, the new rule is never *harsher* than the old one — it
+is unchanged in 70% of them and takes less off in the other 30% — so nothing on the board became a
+worse place to stand.
 
 Woods and crags are still the ambush terrain, but for a sharper reason: they hide you outright while
 only taxing what shoots back.
@@ -360,6 +482,11 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - Class stats, skills and passives → `Assets/Resources/Classes/Class_*.asset`, in the Inspector.
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
+- Aim line thickness and opacity, reticle size, and the size and corner offset of the two badges →
+  the **Board** object (`aimLineWidth`, `aimLineAlpha`, `aimCrossScale`, `aimIconScale`,
+  `aimBadgeOffset`, `aimLabelScale`)
+- How far the blast footprint outshines the range wash it sits on → the **Board** object
+  (`blastPreviewLift`, `blastPreviewBoost`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneWallColor`, `zoneDoomedColor`).
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
@@ -376,8 +503,41 @@ A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `reso
 - a unit killed this turn stays on screen, faded, until playback ends
 - a win is held back until the killing blow has finished playing
 
+### A blocked shot dies on the thing that stopped it
+
+A projectile aimed through total cover flies as far as the tile that blocks it and no further —
+`BattleMap.BlockedAt` returns *where* the running cover total crossed a hundred, which is the same
+walk `CoverBetween` sums. A blast stopped that way draws no burst either.
+
+Flying the whole way and then quietly failing to go off says the shot **missed**, which is a
+different fact from being **stopped**, and the log already says "blocked" — the two would be telling
+the player different stories about the same turn. Measured over 40 seeds, 70% of blocked shots now
+visibly stop short; the other 30% were aimed at the blocking tile itself and already ended there.
+
+### What a class throws
+
+`ClassDef.Projectile` and `ProjectileTint` — the sprite drawn for a class's ranged basic attack and
+for any skill it hurls across the ground. Empty means an arrow, which is what everyone but the Mage
+uses; the Mage throws `fx_bolt`, a bright head with a tapering tail, tinted ember.
+
+This replaced a `Class == Mage` test sitting in the renderer, which meant a second spellcaster
+needed another branch rather than a sprite in the Inspector — the same argument `SkillDef.Cover`
+settles for the rules. The Mage was also borrowing `fx_puff` for its Fireball mote: that is a puff
+of *smoke*, and tinted orange it reads as a small orange cloud rather than as something thrown hard.
+A tail also gives the mote a direction, which a round puff never had.
+
+A skill's projectile is drawn larger than a basic attack's (`SkillBoltScale` 0.62 against
+`BasicBoltScale` 0.48). They are otherwise the same mote now, and an incoming one whose size you
+cannot judge is one you cannot decide whether to run from — the same holds for the Archer's arrow
+against their Volley.
+
 Only then does the next planning window open. The master gates the next turn on the same clock,
 so every client stays in step.
+
+Playback does not begin the instant the host resolves — it is scheduled one `latencyAllowanceMs`
+into the future so every client can receive the result and start together. See
+[One latency allowance, budgeted at both ends](#one-latency-allowance-budgeted-at-both-ends);
+without it, a client's animations began part-way through rather than late.
 
 ### The board redraws every frame, planning included
 
@@ -469,7 +629,7 @@ Effect sprites are single frames placed and scaled against the playback clock, n
 | Blast ring | expands and fades from t 0.38 |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |
-| Vanish shroud | closes *in* on the caster to t 0.45, then a fainter puff at the tile stepped to |
+| Vanish shroud | closes *in* on the caster to t 0.45, then a fainter puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
 | Bolt strike | a ring collapsing onto the struck tile over t 0.20 - 0.80, with no travel to draw |
 
 Fifteen sound effects are synthesised by the setup script into `Assets/Audio` - additive tones plus
@@ -492,12 +652,59 @@ TimeLeft     = msLeft / 1000                    // planning window
 The master stamps `nextDeadline` when it resolves and ships it inside the turn result, so:
 
 - every client shows the **same countdown**, with no drift between machines
-- network latency is absorbed - a client receiving the result late starts playback slightly in,
-  rather than running a full beat behind everyone else
 - a client returning from a backgrounded tab **snaps to the correct time** instead of resuming
   where it left off, and skips animation it missed rather than replaying it
 - the master claims the next deadline the instant it resolves, so it cannot double-resolve in the
   frames before its own broadcast round-trips back
+
+### One latency allowance, budgeted at both ends
+
+A shared absolute deadline keeps everyone in step, and left to itself it pays for that by **eating
+the front of every animation**. A client only learns the turn resolved a hop after it did, and then
+derives a beat that is already that far along — so it does not start the playback late, it starts it
+part-way through. This was written up here as latency being "absorbed", which is a generous word for
+it: on a 1.15s playback a 250ms hop swallowed the first fifth of every turn, and a projectile is
+only drawn between `ResolveT` 0.10 and 0.46. Most of a fireball's flight, gone. At 500ms the mote
+appeared for the last few frames of its arc, after the burst at 0.38 had already started — which
+reads exactly as the blast going off on the target tile with nothing thrown at it.
+
+The same hop was dropping orders in the other direction. Input stayed open until *your* copy of the
+result arrived, while the host stopped listening the instant its own clock hit zero, so an order
+given in the last fraction of a second was accepted locally — confirm sound, order bar locked — and
+then never happened. Worse, the host filed it *after* clearing the table, leaving it in
+`submittedOrders` to fire on the following turn as a move nobody had given.
+
+`latencyAllowanceMs` (default 150) is one Photon hop's worth of slack, spent at both ends of the
+round trip:
+
+| | Before | Now |
+| --- | --- | --- |
+| Host stops accepting orders | at the deadline | one allowance past it |
+| Client stops accepting input | when the result arrives | at the deadline |
+| Playback is scheduled to start | the moment the host resolved | one allowance later |
+
+The two halves are a pair. Input closing exactly when the clock does is what makes the grace window
+a *network* allowance rather than extra thinking time: anything you were allowed to enter has a
+whole hop to reach the host before it stops counting. And leading the playback start gives that same
+hop somewhere to happen — `ResolveT` clamps at 0 until the scheduled moment, so the host holds on
+the pre-turn board while the slowest client catches up, and then everybody moves at once.
+
+Measured against the beat arithmetic, the share of the animation a client never sees:
+
+| One-way hop | Before | Now |
+| --- | --- | --- |
+| 40ms | 3.5% | none |
+| 80ms | 7.0% | none |
+| 120ms | 10.4% | none |
+| 200ms | 17.4% | 4.3% |
+| 350ms | 30.4% | 17.4% |
+
+Orders arriving after the host has resolved are now **dropped** rather than held for the next turn —
+the allowance exists so that this is the case that never happens, rather than the case that happens
+quietly.
+
+The cost is two allowances of dead air a turn: 6.15s becomes 6.45s, a 4.9% longer turn. The playback
+itself is not shortened; only its start moves.
 
 Subtraction against `ServerTimestamp` is deliberately plain `int` arithmetic: the timestamp wraps,
 and two's-complement wrap-around cancels in the difference.
@@ -551,26 +758,152 @@ whatever the cursor is on, so inspecting works without a mouse. It reports:
 - terrain name and its icon, with the full trait list (cover, line of sight, passability)
 - **that it is inside the mists**, when it is — safe ground says nothing at all
 - how many tiles away it is from your unit
-- **what cover would take off a shot at it**, but only while an offensive order is being aimed
 - the occupant, if one is **currently visible**: name, class, HP and what it hits for
 
 The zone line only appears for dead ground. Safe is almost the whole board almost all of the time,
 and a row reading "normal" on nearly every tile teaches a player to stop reading the panel — the
 board already carries three separate cues for where the ring is.
 
-The cover line reads *"Clear shot"*, *"-30% damage through cover"* or *"No shot - cover in the way"*,
-and for a cover-piercing skill simply *"Ignores cover"*. It exists because cover is a property of a
-**line** rather than of a tile, so unlike every other row it cannot be read off the tile you are
-pointing at — and a rule that quietly eats a third of your damage for reasons spread across four
-squares is one players learn to resent rather than to use. It appears only while an attack or a
-damaging skill is actually being aimed; a reduction figure sitting there while you choose where to
-walk would be answering a question nobody asked.
+**Cover reads amber** in the trait list, not the green-good / red-bad the rest of it uses. The same
+30% is help when you are behind it and an obstacle when you are shooting through it, so it has no
+fixed side — `Ink.Warn` already means "worth noticing before it costs you". The list also gives a
+**crag** a cover line despite it being ground nobody can stand on, which would have been noise before
+and is now the most important thing about it.
 
-**Cover reads amber**, not the green-good / red-bad the rest of the trait list uses. The same 30% is
-help when you are behind it and an obstacle when you are shooting through it, so it has no fixed
-side — `Ink.Warn` already means "worth noticing before it costs you", which is the reading wanted.
-The trait list also gives a **crag** a cover line despite it being ground nobody can stand on, which
-would have been noise before and is now the most important thing about it.
+What the panel does *not* carry is the cover on the shot you are lining up. That reads on the board
+instead — see [Aiming reads on the board](#aiming-reads-on-the-board).
+
+### Aiming reads on the board
+
+Four cues, all anchored on the tile being aimed at rather than in a panel, all drawn by
+`BattleView.RenderAim`:
+
+| Cue | Where | Says |
+|---|---|---|
+| A white dotted line from your fighter | along the shot | which of the highlighted tiles you are actually pointing at |
+| An open white cross | the middle of the tile | this is the one |
+| The skill's own art, or the order's glyph | bottom-right corner | what you are about to do there |
+| A red figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when there is anything to say |
+
+The line is the one cue that is not always drawn: a `CoverRule.FromAbove` skill has no line, because
+nothing travels along one — see [Not everything travels along the ground](#not-everything-travels-along-the-ground).
+
+**The badge shows the skill's own illustration where it has one.** `icon_skill` is a sparkle: it says
+"a skill", which the lit button already said, where the skill's art says *which* skill — and both
+skill slots share that one glyph, so without this a Mage aiming Fireball and a Mage aiming Wayward
+Bolt drew the same badge. The per-order array is the fallback, and all Move and Attack ever have.
+
+That art is hand-drawn and authored at whatever size it was drawn at, which surfaced a latent bug:
+`PaintAt` takes a *localScale*, and a localScale only means "this fraction of a tile" for a sprite
+whose bounds are exactly one unit. Every generated sprite is — they are painted at a
+pixels-per-unit equal to their pixel size — so passing `tileSize * scale` straight through worked
+for as long as the badge only ever showed one of those. The first skill illustration to reach it
+rendered about three tiles wide. `BattleView.FitBox` now normalises by the sprite's own bounds, so
+the scale means the same thing for any sprite.
+
+None of it tells a careful player something they could not work out. That is the point: at a
+five-second turn there is no time to work anything out. A wash of highlighted tiles says where you
+*could* aim, and finding the one-tile-brighter square among forty of them is a job the line does
+instantly. The glyph answers "with what", which until now lived only on a button at the other end of
+the screen.
+
+**The middle of the tile belongs to the cross, and the two badges are pushed into the corners.** The
+glyph used to sit in the middle at nearly half a tile across, on top of whoever was standing there;
+you aim at a tile in order to read it, and an annotation that covers the thing being read defeats
+itself. The cross is drawn **above the units** for the opposite reason — it sat below them at first
+and disappeared behind exactly the tiles worth aiming at — and its **middle is left open** so the
+fighter shows through it. Both corner badges sit one diagonal offset out, so they stay a matched
+pair rather than drifting apart as they are tuned.
+
+The cross is **diagonal, not upright**: `icon_move` is a four-way arrow on the vertical and
+horizontal, and while a move is being aimed the two are within a tile of each other.
+
+The cover figure used to be a line in the tile inspector, which sits in the bottom-left corner — so
+reading what a shot would cost meant looking away from the shot to find out. Cover is a property of
+the **line** between two tiles rather than of either end, and the number belongs where that line
+lands.
+
+**It only ever says what you lose, and only when there is something to say.** Three cases draw
+nothing at all:
+
+- a clear shot, because a *"-0%"* over every tile you point at is noise that teaches you to stop
+  reading it;
+- a `CoverRule.Ignored` skill, because nothing takes cover off it — and *"ignores cover"* is a fact
+  about the skill rather than about the tile, true of every square you could point it at. A label
+  that never varies is a label nobody reads. The skill's entry in the unit panel says it once,
+  where there is room to say it properly;
+- a tile whose terrain the player has not explored — see below.
+
+A fully covered tile reads **"blocked"** rather than *"-100%"* — the arithmetic is not the point, the
+consequence is — but only ever on ground you have already scouted. A crag you have never seen says
+nothing here and stops the shot when you fire it.
+
+It is **red**, through `Ink.Bad`: this is damage coming off your own blow, which is the same thing
+the log paints red when it comes off your health. The cover *trait* in the tile inspector stays
+amber, because there the same terrain is equally a thing to stand behind — it is only once you are
+pointing through it that it is unambiguously against you.
+
+#### The figure obeys the fog
+
+The figure is derived from terrain, so printing it over ground nobody has been to hands the terrain
+out for free: *"-50%"* on an unexplored tile says **ruins** as plainly as drawing them would.
+
+Wayward Bolt makes that unmissable — it can be aimed at any tile on the map, including ground the
+caster has never seen — but an ordinary shot has the same leak, because its range reaches past its
+sight and cover accumulates over tiles on the way that may be unexplored too. So
+`BattleView.KnowsTheGround` checks **every tile the figure is summed from**, not just the target: it
+asks `BattleMap.LineBetween` for exactly the tiles `CoverBetween` would add up, and withholds the
+figure unless all of them are explored. A blow from above sums one tile, so it checks one.
+
+That is `LineBetween`'s reason to exist. The line is now walked in **one** place and both the sum and
+the fog check read it, so the board can never quote a number worked out from tiles it had decided
+not to admit to. Extracting it left `CoverBetween` byte-identical — checked over all 2,621,440
+cell-to-cell pairs across 40 seeds, zero mismatches against the walk it replaced.
+
+All four read from **`MatchController.AimedCell`**, one answer shared between them so they cannot
+disagree about what you are pointing at. It is deliberately stricter than `InspectCell`: that
+describes whatever the pointer is over, including ground you could never reach, and drawing a line to
+an illegal tile would be promising a shot that is not on offer.
+
+The line is **dashes, not a bar**, and **white, not the order's colour**. A solid bar between two
+tiles reads as a wall or a beam — something the board *contains* — where a dotted one reads as an
+annotation drawn over it, and it stays legible across the range wash that a solid line of the same
+colour sinks into. The colour is left alone for the same reason: the order's tint already covers
+every highlighted tile and the badge on the target, and a third copy of it competes with the one cue
+that has to win, which is where the line ends. Dash length, gap, thickness and opacity are all
+Inspector fields.
+
+Each dash is its own sprite, `ui_aim_dot` — rounded, soft-edged, and drawn at 40% opacity. A
+hard-edged rectangle laid end to end reads as a dashed *rule*, a piece of diagram; the rounding and
+the falloff turn each one back into a mark, and the opacity keeps it an annotation rather than
+something the board contains.
+
+The corner radius stops just short of the half-width, which is where the dash would become a
+capsule: a row of lozenges reads as beads on a thread — a thing in the world again, just a
+friendlier one — and leaving a flat side down the middle keeps the row reading as a line. The
+feather is deliberately most of the sprite's width before it is stretched, because nothing about
+the mark should have a hard edge.
+
+It is painted square and stretched into the dash's aspect by the view, so the rounding and the
+falloff come out wider along the line than across it. That works in its favour — the stretch is
+along the direction of travel, so the ends soften more than the sides and each dash tapers toward
+the next — and it saves writing a non-square encoder for one sprite.
+
+The figure is **not part of the overlay pool**, and that mattered. Pooled overlays are swept by the
+disable loop at the end of `RenderOverlays`, so anything not drawn this frame turns itself off; a
+kept GameObject has to be put away by hand on every path that draws nothing. `RenderAim` returned
+early without doing that, so the last figure you aimed at stayed on the board through the whole
+resolution and into the next turn — a number describing a shot that had already happened. Every
+early exit hides it now.
+
+The figure is world-space TextMeshPro made on demand and kept, the way the overlay pool is, rather
+than a canvas element — it has to sit on a tile, and the camera is a fixed orthographic size so it
+never has to fight a projection to stay legible. Its rect is pivoted on its **left edge** so the
+transform position is the corner the text grows out of, rather than its middle sitting on that
+corner and half the figure spreading back across the reticle. Its font, the dash and cross sprites (`ui_aim_dot` and
+`ui_aim_cross`, each painted at a pixels-per-unit equal to its size and therefore exactly one tile)
+and the order glyphs are wired by `Rewire UI References`; **without that pass they are null and none
+of this draws.**
 
 Fog is respected in both directions. A tile you have never scouted reads *"Unscouted"* and nothing
 more. A tile you have explored but cannot presently see reads *"Out of sight - anything could be
@@ -638,8 +971,9 @@ mismatched-version bug this whole arrangement exists to prevent, arriving throug
 
 ## Match summary
 
-The result screen ends with a plain-text account of the match, and `MatchController` logs the same
-string - the player log on a desktop build, the browser console on WebGL:
+The result screen carries a plain-text account of the match in its **bottom-left corner**, and
+`MatchController` logs the same string - the player log on a desktop build, the browser console on
+WebGL:
 
 ```
 TilesSkirmish 0.1.0 - 4 players, 23 turns (~2m21s)
@@ -667,6 +1001,13 @@ from `OnPlayerLeftRoom` - so the summary added nothing to the wire.
 
 A WebGL build cannot put it on the clipboard without a user gesture and the sandbox will not let the
 page hand over a file, so being legible enough to screenshot is the whole of the design.
+
+It sits in the corner rather than under the result because it started out inside the result text,
+which put four lines of turn counts directly beneath the word *"Victory."* — the two things on that
+screen with the least in common, competing for the same centre. One is the answer to the match and
+wants to land on its own; the other is a record to be read at leisure. The `ResultCard` and both
+buttons are centred, so the entire left edge of that screen was empty anyway. Built by
+`TilesSkirmish/Rebuild Result Summary`.
 
 **Region.** With `FixedRegion` blank each client pings and picks its own lowest-latency region, and
 rooms do not span regions - two players in different parts of the world both "join GREAT_HALL" and
@@ -891,3 +1232,26 @@ Inferring it locally therefore worked on every client except the host, where `fr
 teleported with no walk, no blink puff at the origin, and no death sound. The start-of-turn cells and
 alive flags now travel in the turn payload, so every client - master included - plays back from the
 same authoritative snapshot instead of guessing from local state.
+
+### And why the host applies its own result rather than receiving it
+
+The same mutation left a second, narrower hole, and it survived the snapshot fix because it happens
+*before* playback rather than during it.
+
+`BroadcastTurn` used to raise the result to `ReceiverGroup.All` and let the host pick up its own
+message off the network like everybody else. But `ResolveTurn` has already moved `Units` to where
+they ended up, and the phase does not become `Resolving` until that message lands. So for every frame
+of the round-trip the host rendered with the new cells in `Units` and the phase still `Planning` -
+and `Planning` means `PositionFor` returns the destination outright, with nothing to interpolate
+from. The host, and only the host, watched its own piece blink onto the target tile, snap back, and
+then walk there properly once its message arrived.
+
+It now raises to `ReceiverGroup.Others` and calls `ApplyTurnResult` on the payload directly, putting
+the mutation and the phase change in the same frame. Playback stays in step with everyone else
+because the beat is driven by the absolute deadline carried *in* the payload rather than by when the
+apply ran - the host simply starts its beat with no latency to absorb, which is what it should
+always have done.
+
+The ordering around it is unchanged and slightly safer: `CheckForWinner` still runs after the
+broadcast, and now finds the phase already `Resolving`, so a win still defers to the end of playback
+rather than racing it.

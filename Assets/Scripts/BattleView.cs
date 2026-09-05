@@ -64,6 +64,13 @@ namespace TilesSkirmish
         public Color previewHighlight = new Color(0.78f, 0.52f, 0.95f, 0.22f);
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
+        [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
+                 "range highlight has already outlined, so it has to read as brighter, not fainter.")]
+        [Range(0f, 1f)] public float blastPreviewLift = 0.5f;
+
+        [Tooltip("Multiplier on the range highlight's opacity for the blast footprint.")]
+        [Range(1f, 2f)] public float blastPreviewBoost = 1.7f;
+
         [Header("Aim line")]
         [Tooltip("One dash of the line from your fighter to the tile being aimed at. Soft-edged and " +
                  "slightly rounded, stretched into the dash's shape by aimDashLength and aimLineWidth.")]
@@ -307,6 +314,7 @@ namespace TilesSkirmish
                     previewHighlight, 2, 1f);
 
             RenderCleavePreview(match, ref used);
+            RenderBlastPreview(match, ref used);
 
             // A faint outline under the mouse, so hovering to inspect gives feedback even when
             // no order is being aimed.
@@ -704,6 +712,59 @@ namespace TilesSkirmish
                 if (cell >= 0) Paint(overlayRoot, highlightSprite, ref used, cell, pale, 3, 1f);
             }
         }
+
+        /// <summary>
+        /// The square a blast will land on, washed in while you are still choosing where to put it.
+        ///
+        /// The range highlight answers "where may I place this", which for Fireball is 80 tiles; it
+        /// says nothing at all about the eight neighbours that come with whichever one you pick. A
+        /// 3x3 is easy enough to count off in your head and impossible to count off in five seconds
+        /// while also reading the board, and the difference between catching two enemies and one is
+        /// usually a single tile of placement.
+        ///
+        /// **Lighter, not fainter.** The obvious move is the one the cleave preview makes - take the
+        /// order's tint and drop its alpha - and here it produces nothing you can see. The range
+        /// highlight is an *outline* rather than a fill, and every tile of the footprint already has
+        /// one, so a dimmer ring drawn on top of a brighter ring is invisible. The footprint is a
+        /// subset of the range that matters more than the rest of it, so it has to read as more:
+        /// the tint lifted toward white and drawn at full strength.
+        ///
+        /// All of the square, the middle included. Nine tiles will not be mistaken for nine choices
+        /// the way the cleave's two flanks were, a ring of eight with a hole in it reads as a donut
+        /// rather than as a 3x3, and every one of them takes the same damage - which is what the
+        /// preview is for. The reticle on top is what says which tile is the one you placed.
+        ///
+        /// The footprint comes from <see cref="MatchController.BlastCells"/>, the same call the
+        /// resolver strikes through - a preview that worked the square out for itself would drift
+        /// from what actually lands, and drift in *this* is the one thing it must not do.
+        /// </summary>
+        void RenderBlastPreview(MatchController match, ref int used)
+        {
+            SkillDef skill = match.PendingSkill;
+            if (skill == null || skill.Kind != SkillKind.AreaBlast || match.Map == null) return;
+
+            UnitState me = match.LocalUnit();
+            if (me == null || !me.Alive) return;
+
+            // While aiming, whatever the cursor is on; once committed, the tile actually chosen.
+            // The same two cases the cleave preview takes, and for the same reason: the footprint
+            // should stay up while the clock runs on an order you have already given.
+            int at = match.OrderLocked ? match.PendingTarget : match.InspectCell;
+            if (at < 0) return;
+            if (!match.OrderLocked && !match.HighlightCells.Contains(at)) return;
+
+            Color tint = HighlightColorFor(match.PendingType);
+            var lit = Color.Lerp(tint, Color.white, blastPreviewLift);
+            lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
+
+            match.BlastCells(skill, at, blastPreview);
+
+            for (int i = 0; i < blastPreview.Count; i++)
+                Paint(overlayRoot, highlightSprite, ref used, blastPreview[i], lit, 3, 1f);
+        }
+
+        /// <summary>The view's own list, so it never shares the resolver's mid-walk.</summary>
+        readonly List<int> blastPreview = new List<int>();
 
         /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.

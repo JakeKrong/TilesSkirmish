@@ -1526,18 +1526,42 @@ namespace TilesSkirmish
                 Reveal(i, log);
                 log.AppendLine(Units[i].Nick + " looses " + skill.Name + ".");
 
-                for (int dy = -skill.Radius; dy <= skill.Radius; dy++)
-                {
-                    for (int dx = -skill.Radius; dx <= skill.Radius; dx++)
-                    {
-                        int x = Map.X(center) + dx, y = Map.Y(center) + dy;
-                        if (!Map.InBounds(x, y)) continue;
-
-                        Strike(i, Map.Index(x, y), skill.Damage, skill.Cover, hits, damage, log, "scorches");
-                    }
-                }
+                BlastCells(skill, center, blastScratch);
+                for (int c = 0; c < blastScratch.Count; c++)
+                    Strike(i, blastScratch[c], skill.Damage, skill.Cover, hits, damage, log, "scorches");
             }
 
+        }
+
+        /// <summary>Resolution's own list. Never reentrant - one blast resolves at a time.</summary>
+        readonly List<int> blastScratch = new List<int>();
+
+        /// <summary>
+        /// Every tile a blast centred on <paramref name="center"/> lands on: the square of
+        /// <see cref="SkillDef.Radius"/> around it, clipped to the board.
+        ///
+        /// Shared with the view, which washes these tiles while you are still aiming, for the same
+        /// reason <see cref="CellsForOrder"/> is shared: two versions of "what does this hit" would
+        /// eventually disagree, and the preview would start lying about the thing it exists to show.
+        /// Returns nothing for a skill that is not a blast, so callers do not have to ask twice.
+        /// </summary>
+        public void BlastCells(SkillDef skill, int center, List<int> into)
+        {
+            into.Clear();
+            if (skill == null || Map == null || center < 0) return;
+            if (skill.Kind != SkillKind.AreaBlast) return;
+
+            int cx = Map.X(center), cy = Map.Y(center);
+
+            for (int dy = -skill.Radius; dy <= skill.Radius; dy++)
+            {
+                for (int dx = -skill.Radius; dx <= skill.Radius; dx++)
+                {
+                    int x = cx + dx, y = cy + dy;
+                    if (!Map.InBounds(x, y)) continue;
+                    into.Add(Map.Index(x, y));
+                }
+            }
         }
 
         /// <summary>

@@ -109,6 +109,32 @@ Aiming shows it too. While a cleaving class is choosing an attack, the two flank
 washed in a **paler** version of the attack highlight — struck, but not the tile you picked.
 Colouring all three identically made them read as three separate choices.
 
+### Aiming a blast shows the square it lands on
+
+The same idea, for the skills with a `Radius`. The range highlight answers *"where may I place
+this"* — for Fireball that is eighty tiles — and says nothing at all about the eight neighbours that
+come with whichever one you pick. A 3×3 is easy enough to count off in your head and impossible to
+count off in five seconds while also reading the board, and the difference between catching two
+enemies and one is usually a single tile of placement.
+
+So the whole footprint lights up as you move the cursor, and stays lit once the order is in.
+
+**It is lighter, not fainter — and that distinction is the whole trick.** The obvious move is the
+one the cleave preview makes, dropping the tint's alpha, and here it produces nothing you can see:
+`ui_highlight` is an *outline*, not a fill, and every tile of the footprint already has one from the
+range wash, so a dimmer ring drawn over a brighter ring is invisible. The footprint is the subset of
+the range that matters most, so it has to read as *more* — the tint lifted halfway to white and
+drawn at nearly full opacity (`blastPreviewLift`, `blastPreviewBoost`).
+
+The middle tile is included, unlike the cleave's. Nine tiles will not be mistaken for nine choices
+the way two flanks were, a ring of eight with a hole in it reads as a donut rather than as a square,
+and all nine take the same damage. The reticle on top is what says which one you placed.
+
+The footprint comes from **`MatchController.BlastCells`**, the same call the resolver strikes
+through — for the reason `CellsForOrder` is shared, and more so: a preview that worked the square out
+for itself would drift from what actually lands, and drift in *this* is the one thing it must not
+do.
+
 ### Hiding
 
 **Shadowstep** takes the Rogue out of sight and moves them one tile — or none, since aiming your
@@ -418,6 +444,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - Aim line thickness and opacity, reticle size, and the size and corner offset of the two badges →
   the **Board** object (`aimLineWidth`, `aimLineAlpha`, `aimCrossScale`, `aimIconScale`,
   `aimBadgeOffset`, `aimLabelScale`)
+- How far the blast footprint outshines the range wash it sits on → the **Board** object
+  (`blastPreviewLift`, `blastPreviewBoost`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneWallColor`, `zoneDoomedColor`).
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).

@@ -236,16 +236,28 @@ namespace TilesSkirmish
             return TerrainLibrary.CoverPercent(cells[cell]);
         }
 
-        public int CoverBetween(int from, int to)
+        /// <summary>
+        /// Every tile a shot from <paramref name="from"/> to <paramref name="to"/> passes through -
+        /// the shooter's own square excluded, the target's own included.
+        ///
+        /// The one place the line is walked. <see cref="CoverBetween"/> sums this, and the view asks
+        /// it which tiles a cover figure depends on before deciding whether the player is allowed to
+        /// be told the figure at all. Two walks would eventually disagree, and then the board would
+        /// be quoting a number worked out from tiles it had decided not to admit to.
+        /// </summary>
+        public void LineBetween(int from, int to, List<int> result)
         {
-            if (from == to) return CoverAt(to);
+            result.Clear();
+
+            // Aiming your own tile is legal - Shadowstep and Hold both do it - and it is the one
+            // case where the shooter's square is also the target's.
+            if (from == to) { result.Add(to); return; }
 
             int x0 = X(from), y0 = Y(from);
             int x1 = X(to), y1 = Y(to);
             int dx = Mathf.Abs(x1 - x0), dy = Mathf.Abs(y1 - y0);
             int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
             int err = dx - dy;
-            int total = 0;
 
             while (true)
             {
@@ -253,10 +265,29 @@ namespace TilesSkirmish
                 if (e2 > -dy) { err -= dy; x0 += sx; }
                 if (e2 < dx) { err += dx; y0 += sy; }
 
-                total += TerrainLibrary.CoverPercent(cells[Index(x0, y0)]);
-                if (total >= 100) return 100;
-                if (x0 == x1 && y0 == y1) return total;
+                result.Add(Index(x0, y0));
+                if (x0 == x1 && y0 == y1) return;
             }
+        }
+
+        /// <summary>
+        /// Reuses one list rather than allocating per call. CoverBetween is asked about every cell
+        /// of a square when targeting, so this runs hundreds of times a frame; it is never
+        /// reentrant, and nothing here is touched off the main thread.
+        /// </summary>
+        readonly List<int> lineScratch = new List<int>();
+
+        public int CoverBetween(int from, int to)
+        {
+            LineBetween(from, to, lineScratch);
+
+            int total = 0;
+            for (int i = 0; i < lineScratch.Count; i++)
+            {
+                total += CoverAt(lineScratch[i]);
+                if (total >= 100) return 100;
+            }
+            return total;
         }
 
         /// <summary>

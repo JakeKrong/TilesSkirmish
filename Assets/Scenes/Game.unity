@@ -10073,7 +10073,7 @@ MonoBehaviour:
   aimDashLength: 0.16
   aimDashGap: 0.13
   aimLineAlpha: 0.4
-  aimCrossScale: 0.72
+  aimCrossScale: 0.56
   aimIconScale: 0.64
   aimBadgeOffset: 0.42
   aimFont: {fileID: 11400000, guid: 713dffbd653548947882159e906b954b, type: 2}

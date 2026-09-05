@@ -92,7 +92,7 @@ namespace TilesSkirmish
         [Range(0.1f, 1f)] public float aimLineAlpha = 0.4f;
 
         [Tooltip("Size of the reticle on the aimed tile, as a fraction of a tile.")]
-        [Range(0.2f, 1.2f)] public float aimCrossScale = 0.72f;
+        [Range(0.2f, 1.2f)] public float aimCrossScale = 0.56f;
 
         [Tooltip("Size of the order or skill glyph badged into the aimed tile's corner, as a fraction " +
                  "of a tile. Big enough to tell two of a class's skills apart at a glance.")]
@@ -325,7 +325,7 @@ namespace TilesSkirmish
             if (match.OrderLocked && match.Phase == MatchPhase.Planning && match.PendingType != OrderType.Wait)
                 Paint(overlayRoot, highlightSprite, ref used, match.PendingTarget, confirmedHighlight, 3, 1f);
 
-            RenderAim(match, ref used);
+            RenderAim(match, fog, ref used);
 
             if (match.Phase == MatchPhase.Resolving && match.ResolveT >= hitFlashStart)
             {
@@ -366,7 +366,7 @@ namespace TilesSkirmish
         /// the tile is a legal target - a line reaching ground you cannot actually hit would be a
         /// promise the rules do not keep.
         /// </summary>
-        void RenderAim(MatchController match, ref int used)
+        void RenderAim(MatchController match, FogOfWar fog, ref int used)
         {
             // The cover figure is a kept GameObject rather than a pooled overlay, so it is not
             // swept by the disable loop at the end of RenderOverlays - it has to be put away by
@@ -452,7 +452,7 @@ namespace TilesSkirmish
                 PaintAt(overlayRoot, icon, ref used, to + new Vector3(badge, -badge, 0f),
                     new Color(1f, 1f, 1f, 0.92f), AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
 
-            RenderAimCover(match, me, cell, to + new Vector3(badge, badge, 0f));
+            RenderAimCover(match, fog, me, cell, to + new Vector3(badge, badge, 0f));
         }
 
         /// <summary>
@@ -468,11 +468,17 @@ namespace TilesSkirmish
         /// inspector stays amber, because there the same terrain is equally a thing to stand behind -
         /// it is only once you are pointing through it that it is unambiguously against you.
         ///
-        /// Only ever a reduction. A clear shot is left unannotated on purpose: a "-0%" over every
-        /// tile you point at is noise that teaches you to stop reading the thing. And a fully covered
-        /// tile cannot appear here at all, because CellsInReach refuses to offer one as a target.
+        /// **It only ever says what you lose, and it only appears when there is something to say.**
+        /// A clear shot is left unannotated on purpose: a "-0%" over every tile you point at is noise
+        /// that teaches you to stop reading the thing. A cover-piercing skill is unannotated for the
+        /// same reason - "ignores cover" is a fact about the skill, true of every tile you could
+        /// point it at, and repeating it on each one is a label that never varies. The skill's own
+        /// entry in the unit panel says it once, where there is room to say it properly.
+        ///
+        /// And a fully covered tile cannot appear here at all, because CellsInReach refuses to offer
+        /// one as a target.
         /// </summary>
-        void RenderAimCover(MatchController match, UnitState me, int cell, Vector3 at)
+        void RenderAimCover(MatchController match, FogOfWar fog, UnitState me, int cell, Vector3 at)
         {
             if (aimFont == null) { HideAimCover(); return; }
 
@@ -480,26 +486,23 @@ namespace TilesSkirmish
             bool damaging = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
             if (!damaging || match.Map == null) { HideAimCover(); return; }
 
-            string text;
+            // Nothing takes cover off a blow that pierces it, so there is no reduction to report.
+            if (skill != null && skill.Cover == CoverRule.Ignored) { HideAimCover(); return; }
 
-            if (skill != null && skill.Cover == CoverRule.Ignored)
-            {
-                // Not a reduction, so not red. The one case where the badge is good news.
-                text = Ink.Loud(Ink.Warn, "ignores cover");
-            }
-            else
-            {
-                // The same two branches the resolver takes in ApplyCover. They have to be the same
-                // question asked twice, not two questions - a badge promising -30% on a blow that
-                // lands for -50% is worse than no badge.
-                int cover = skill != null && skill.Cover == CoverRule.FromAbove
-                    ? match.Map.CoverAt(cell)
-                    : match.Map.CoverBetween(me.Cell, cell);
+            // The same two branches the resolver takes in ApplyCover. They have to be the same
+            // question asked twice, not two questions - a badge promising -30% on a blow that
+            // lands for -50% is worse than no badge.
+            bool fromAbove = skill != null && skill.Cover == CoverRule.FromAbove;
 
-                if (cover <= 0) { HideAimCover(); return; }
+            if (!KnowsTheGround(match, fog, me.Cell, cell, fromAbove)) { HideAimCover(); return; }
 
-                text = Ink.Loud(Ink.Bad, "-" + cover + "%");
-            }
+            int cover = fromAbove
+                ? match.Map.CoverAt(cell)
+                : match.Map.CoverBetween(me.Cell, cell);
+
+            if (cover <= 0) { HideAimCover(); return; }
+
+            string text = Ink.Loud(Ink.Bad, "-" + cover + "%");
 
             TMPro.TextMeshPro label = EnsureAimCover();
             label.gameObject.SetActive(true);
@@ -507,6 +510,38 @@ namespace TilesSkirmish
             label.transform.position = at;
             label.transform.localScale = Vector3.one * aimLabelScale;
         }
+
+        /// <summary>
+        /// Whether the player has already explored every tile the cover figure is worked out from.
+        ///
+        /// The figure is derived from terrain, so printing it over ground nobody has been to hands
+        /// out the terrain for free - *"-50%"* on an unexplored tile says "ruins" as plainly as
+        /// drawing them would. Wayward Bolt makes that unmissable, since it can be aimed at any tile
+        /// on the map including ground the caster has never seen, but an ordinary shot has the same
+        /// leak: its range reaches past its sight, and cover accumulates over tiles on the way that
+        /// may be unexplored too.
+        ///
+        /// So the whole line is checked, not just the target - <see cref="BattleMap.LineBetween"/>
+        /// is asked for exactly the tiles <see cref="BattleMap.CoverBetween"/> would have summed. A
+        /// blow from above sums one tile, so it checks one.
+        ///
+        /// This is the fog rule, not a nicety: what the fog hides, hiding hides too, and a readout
+        /// worked out from hidden tiles is a readout of hidden tiles.
+        /// </summary>
+        bool KnowsTheGround(MatchController match, FogOfWar fog, int from, int to, bool fromAbove)
+        {
+            if (fog == null) return true;
+            if (fromAbove) return fog.IsExplored(to);
+
+            match.Map.LineBetween(from, to, coverLine);
+            for (int i = 0; i < coverLine.Count; i++)
+                if (!fog.IsExplored(coverLine[i])) return false;
+
+            return true;
+        }
+
+        /// <summary>The view's own list, so it never shares BattleMap's scratch mid-walk.</summary>
+        readonly List<int> coverLine = new List<int>();
 
         void HideAimCover()
         {

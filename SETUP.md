@@ -634,7 +634,7 @@ Four cues, all anchored on the tile being aimed at rather than in a panel, all d
 | A white dotted line from your fighter | along the shot | which of the highlighted tiles you are actually pointing at |
 | An open white cross | the middle of the tile | this is the one |
 | The skill's own art, or the order's glyph | bottom-right corner | what you are about to do there |
-| A red figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when cover takes anything |
+| A red figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when there is anything to say |
 
 The line is the one cue that is not always drawn: a `CoverRule.FromAbove` skill has no line, because
 nothing travels along one — see [Not everything travels along the ground](#not-everything-travels-along-the-ground).
@@ -672,16 +672,43 @@ horizontal, and while a move is being aimed the two are within a tile of each ot
 The cover figure used to be a line in the tile inspector, which sits in the bottom-left corner — so
 reading what a shot would cost meant looking away from the shot to find out. Cover is a property of
 the **line** between two tiles rather than of either end, and the number belongs where that line
-lands. It is only ever a reduction: a clear shot is left unannotated, because a *"-0%"* over every
-tile you point at is noise that teaches you to stop reading it, and a fully covered tile cannot
-appear at all since `CellsInReach` refuses to offer one as a target.
+lands.
+
+**It only ever says what you lose, and only when there is something to say.** Three cases draw
+nothing at all:
+
+- a clear shot, because a *"-0%"* over every tile you point at is noise that teaches you to stop
+  reading it;
+- a `CoverRule.Ignored` skill, because nothing takes cover off it — and *"ignores cover"* is a fact
+  about the skill rather than about the tile, true of every square you could point it at. A label
+  that never varies is a label nobody reads. The skill's entry in the unit panel says it once,
+  where there is room to say it properly;
+- a tile whose terrain the player has not explored — see below.
+
+A fully covered tile cannot appear here at all, because `CellsInReach` refuses to offer one as a
+target.
 
 It is **red**, through `Ink.Bad`: this is damage coming off your own blow, which is the same thing
 the log paints red when it comes off your health. The cover *trait* in the tile inspector stays
 amber, because there the same terrain is equally a thing to stand behind — it is only once you are
-pointing through it that it is unambiguously against you. The one exception is a cover-piercing
-skill, which reads *"ignores cover"* in amber: not a reduction, and the only time the badge is good
-news.
+pointing through it that it is unambiguously against you.
+
+#### The figure obeys the fog
+
+The figure is derived from terrain, so printing it over ground nobody has been to hands the terrain
+out for free: *"-50%"* on an unexplored tile says **ruins** as plainly as drawing them would.
+
+Wayward Bolt makes that unmissable — it can be aimed at any tile on the map, including ground the
+caster has never seen — but an ordinary shot has the same leak, because its range reaches past its
+sight and cover accumulates over tiles on the way that may be unexplored too. So
+`BattleView.KnowsTheGround` checks **every tile the figure is summed from**, not just the target: it
+asks `BattleMap.LineBetween` for exactly the tiles `CoverBetween` would add up, and withholds the
+figure unless all of them are explored. A blow from above sums one tile, so it checks one.
+
+That is `LineBetween`'s reason to exist. The line is now walked in **one** place and both the sum and
+the fog check read it, so the board can never quote a number worked out from tiles it had decided
+not to admit to. Extracting it left `CoverBetween` byte-identical — checked over all 2,621,440
+cell-to-cell pairs across 40 seeds, zero mismatches against the walk it replaced.
 
 All four read from **`MatchController.AimedCell`**, one answer shared between them so they cannot
 disagree about what you are pointing at. It is deliberately stricter than `InspectCell`: that
@@ -722,8 +749,8 @@ early exit hides it now.
 The figure is world-space TextMeshPro made on demand and kept, the way the overlay pool is, rather
 than a canvas element — it has to sit on a tile, and the camera is a fixed orthographic size so it
 never has to fight a projection to stay legible. Its rect is pivoted on its **left edge** so the
-transform position is the corner the text grows out of; centred, *"ignores cover"* would spread back
-across the reticle it is annotating. Its font, the dash and cross sprites (`ui_aim_dot` and
+transform position is the corner the text grows out of, rather than its middle sitting on that
+corner and half the figure spreading back across the reticle. Its font, the dash and cross sprites (`ui_aim_dot` and
 `ui_aim_cross`, each painted at a pixels-per-unit equal to its size and therefore exactly one tile)
 and the order glyphs are wired by `Rewire UI References`; **without that pass they are null and none
 of this draws.**

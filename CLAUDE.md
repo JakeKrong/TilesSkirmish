@@ -94,7 +94,12 @@ predicate, and both surfaces ask it. A readout that treats "hidden" and "empty" 
 position as surely as drawing the unit would. **So does an effect**: `DrawVanish` played its arrival
 puff to the whole room for a while, which put a marker on the tile the Rogue had just hidden on. An
 effect is not exempt for being decoration — ask who is allowed to see it before drawing it anywhere
-but the caster's own screen.
+but the caster's own screen. **And a number computed from hidden ground is a readout of that
+ground**: the aim overlay's cover figure is derived from terrain, so `-50%` over an unexplored tile
+said "ruins" as plainly as drawing them. `BattleView.KnowsTheGround` checks every tile the figure is
+summed from, which is why `BattleMap.LineBetween` exists — one walk, so the sum and the fog check
+cannot disagree about which tiles were involved. Before showing any derived figure, ask what it is
+derived *from*.
 
 **A client taking the room over proposes itself, never a neighbour.** `WatchTheHost` exists because
 a host that stopped running frames cannot resolve turns — so the replacement has to be a client that

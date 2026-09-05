@@ -1525,7 +1525,7 @@ namespace TilesSkirmish
                     if (Map.CoverBetween(Units[i].Cell, target) >= 100)
                     {
                         Reveal(i, log);
-                        log.AppendLine(Units[i].Nick + "'s shot is blocked.");
+                        log.AppendLine(Units[i].Nick + "'s attack is blocked.");
                         continue;
                     }
 

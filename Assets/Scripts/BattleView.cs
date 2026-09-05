@@ -848,6 +848,9 @@ namespace TilesSkirmish
                 Vector3 origin = CellToWorld(from);
                 Vector3 destination = CellToWorld(target);
 
+                Sprite bolt = def.Projectile != null ? def.Projectile : arrowSprite;
+                Color boltTint = def.Projectile != null ? def.ProjectileTint : Color.white;
+
                 if (action == OrderType.Attack)
                 {
                     if (def.Passive == PassiveKind.Cleave)
@@ -855,7 +858,8 @@ namespace TilesSkirmish
                     else if (def.AttackRange <= 1)
                         DrawSlash(ref used, origin, destination, t);
                     else
-                        DrawProjectile(ref used, origin, destination, t, arrowSprite, Color.white);
+                        DrawProjectile(ref used, origin, StoppedAt(match, from, target, false),
+                            t, bolt, boltTint, BasicBoltScale);
                     continue;
                 }
 
@@ -868,13 +872,18 @@ namespace TilesSkirmish
                 }
                 else if (skill.Kind == SkillKind.AreaBlast)
                 {
-                    // A fireball travels as a glowing mote; a volley travels as an arrow.
-                    bool fiery = match.Units[i].Class == UnitClass.Mage;
-                    Color ember = fiery ? new Color(1f, 0.62f, 0.30f) : Color.white;
+                    // What the class throws, whatever it is throwing. This used to be a
+                    // Class == Mage test right here, which meant a second spellcaster needed
+                    // another branch in the renderer rather than a sprite in the Inspector.
+                    bool fromAbove = skill.Cover == CoverRule.FromAbove;
+                    Vector3 lands = StoppedAt(match, from, target, fromAbove);
 
-                    DrawProjectile(ref used, origin, destination, t,
-                        fiery ? puffSprite : arrowSprite, ember);
-                    DrawBurst(ref used, destination, skill.Radius, t, ember);
+                    DrawProjectile(ref used, origin, lands, t, bolt, boltTint, SkillBoltScale);
+
+                    // No burst where it never arrived. A blast that flew into a crag and then went
+                    // off on the far side would be the animation contradicting the log.
+                    if (fromAbove || match.Map == null || match.Map.BlockedAt(from, target) < 0)
+                        DrawBurst(ref used, destination, skill.Radius, t, boltTint);
                 }
                 else if (skill.Kind == SkillKind.Teleport)
                 {
@@ -942,7 +951,35 @@ namespace TilesSkirmish
                 new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * 3f, facing + swing);
         }
 
-        void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite, Color color)
+        /// <summary>
+        /// Where a thrown thing actually gets to: the tile that stopped it, or the tile it was
+        /// aimed at when nothing did.
+        ///
+        /// A projectile that flew the whole way and then failed to go off reads as a miss, which is
+        /// a different fact from being stopped - and the log says "blocked", so the two would be
+        /// telling the player different stories. Dying on the crag says it without words.
+        ///
+        /// A blow that arcs over the ground is never stopped on the way, so it is never shortened.
+        /// </summary>
+        Vector3 StoppedAt(MatchController match, int from, int target, bool fromAbove)
+        {
+            if (fromAbove || match.Map == null) return CellToWorld(target);
+
+            int blocked = match.Map.BlockedAt(from, target);
+            return CellToWorld(blocked >= 0 ? blocked : target);
+        }
+
+        /// <summary>
+        /// Sizes for the two things a class throws. A skill is drawn bigger than the basic attack
+        /// on purpose: a Mage's firebolt and their Fireball are now the same mote, and an incoming
+        /// one you cannot size up is one you cannot decide whether to run from. Same for the
+        /// Archer's arrow against their Volley.
+        /// </summary>
+        const float BasicBoltScale = 0.48f;
+        const float SkillBoltScale = 0.62f;
+
+        void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite,
+            Color color, float scale)
         {
             if (t < 0.10f || t > 0.46f) return;
 
@@ -951,7 +988,8 @@ namespace TilesSkirmish
             if (direction.sqrMagnitude < 0.0001f) return;
 
             float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
-            PaintAt(overlayRoot, sprite, ref used, Vector3.Lerp(from, to, k), color, 7, tileSize * 0.62f, angle);
+            PaintAt(overlayRoot, sprite, ref used, Vector3.Lerp(from, to, k), color, 7,
+                tileSize * scale, angle);
         }
 
         /// <summary>

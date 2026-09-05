@@ -300,5 +300,27 @@ namespace TilesSkirmish
             return total;
         }
 
+        /// <summary>
+        /// The tile a shot from <paramref name="from"/> to <paramref name="to"/> is stopped on, or
+        /// -1 if it gets all the way there.
+        ///
+        /// The same running total <see cref="CoverBetween"/> keeps, returning *where* it crossed a
+        /// hundred rather than that it did. The view needs the tile because a blocked projectile
+        /// has to die on the thing that stopped it - flying the whole way and then quietly not
+        /// exploding says the shot missed, which is a different fact.
+        /// </summary>
+        public int BlockedAt(int from, int to)
+        {
+            LineBetween(from, to, lineScratch);
+
+            int total = 0;
+            for (int i = 0; i < lineScratch.Count; i++)
+            {
+                total += CoverAt(lineScratch[i]);
+                if (total >= 100) return lineScratch[i];
+            }
+            return -1;
+        }
+
     }
 }

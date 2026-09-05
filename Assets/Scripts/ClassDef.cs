@@ -58,6 +58,14 @@ namespace TilesSkirmish
         public Sprite AttackPose;
         public Sprite GuardPose;
 
+        [Tooltip("What this class throws: drawn for its ranged basic attack and for a skill it " +
+                 "hurls across the ground. Leave empty for an arrow. A field rather than a test on " +
+                 "the class in the view, so a second spellcaster is an Inspector change.")]
+        public Sprite Projectile;
+
+        [Tooltip("Tint for the projectile above. Ignored while Projectile is empty.")]
+        public Color ProjectileTint = Color.white;
+
         [Tooltip("Authored but currently unread - unit rings colour by actor number, not by class.")]
         public Color Tint = Color.white;
 

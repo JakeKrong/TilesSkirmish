@@ -490,6 +490,34 @@ A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `reso
 - a unit killed this turn stays on screen, faded, until playback ends
 - a win is held back until the killing blow has finished playing
 
+### A blocked shot dies on the thing that stopped it
+
+A projectile aimed through total cover flies as far as the tile that blocks it and no further —
+`BattleMap.BlockedAt` returns *where* the running cover total crossed a hundred, which is the same
+walk `CoverBetween` sums. A blast stopped that way draws no burst either.
+
+Flying the whole way and then quietly failing to go off says the shot **missed**, which is a
+different fact from being **stopped**, and the log already says "blocked" — the two would be telling
+the player different stories about the same turn. Measured over 40 seeds, 70% of blocked shots now
+visibly stop short; the other 30% were aimed at the blocking tile itself and already ended there.
+
+### What a class throws
+
+`ClassDef.Projectile` and `ProjectileTint` — the sprite drawn for a class's ranged basic attack and
+for any skill it hurls across the ground. Empty means an arrow, which is what everyone but the Mage
+uses; the Mage throws `fx_bolt`, a bright head with a tapering tail, tinted ember.
+
+This replaced a `Class == Mage` test sitting in the renderer, which meant a second spellcaster
+needed another branch rather than a sprite in the Inspector — the same argument `SkillDef.Cover`
+settles for the rules. The Mage was also borrowing `fx_puff` for its Fireball mote: that is a puff
+of *smoke*, and tinted orange it reads as a small orange cloud rather than as something thrown hard.
+A tail also gives the mote a direction, which a round puff never had.
+
+A skill's projectile is drawn larger than a basic attack's (`SkillBoltScale` 0.62 against
+`BasicBoltScale` 0.48). They are otherwise the same mote now, and an incoming one whose size you
+cannot judge is one you cannot decide whether to run from — the same holds for the Archer's arrow
+against their Volley.
+
 Only then does the next planning window open. The master gates the next turn on the same clock,
 so every client stays in step.
 

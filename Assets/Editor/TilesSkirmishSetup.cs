@@ -77,6 +77,7 @@ public static class TilesSkirmishSetup
         PaintRing("ui_marker");
         PaintBurst("ui_hit");
         PaintAimDot("ui_aim_dot");
+        PaintBolt("fx_bolt");
         PaintAimCross("ui_aim_cross");
         PaintEffects();
         PaintBird();
@@ -1613,6 +1614,34 @@ public static class TilesSkirmishSetup
 
             return new Color(1f, 1f, 1f, Mathf.Clamp01(0.5f - d / feather));
         });
+    }
+
+    /// <summary>
+    /// A bolt in flight: a bright head with a tapering tail behind it.
+    ///
+    /// Painted white with the tail carried at part alpha, so whatever tint the class puts on it
+    /// gives the fire its colour rather than the sprite deciding. Drawn pointing along +X because
+    /// DrawProjectile rotates it into its flight, the same as the arrow.
+    ///
+    /// It exists because the Mage was borrowing <c>fx_puff</c>, which is a puff of smoke - tinted
+    /// orange it reads as a small orange cloud rather than as something thrown hard. A tail also
+    /// gives the mote a direction, which a round puff never had.
+    /// </summary>
+    static Sprite PaintBolt(string name)
+    {
+        var c = new Canvas2D(TileSize);
+        Color w = Color.white;
+
+        // Tail first, so the head blends over it rather than the other way round.
+        c.Tri(new Vector2(-0.92f, 0f), new Vector2(0.10f, 0.24f), new Vector2(0.10f, -0.24f),
+            new Color(1f, 1f, 1f, 0.42f));
+        c.Tri(new Vector2(-0.58f, 0f), new Vector2(0.20f, 0.20f), new Vector2(0.20f, -0.20f),
+            new Color(1f, 1f, 1f, 0.62f));
+
+        c.Ellipse(0.30f, 0f, 0.44f, 0.38f, new Color(1f, 1f, 1f, 0.85f));
+        c.Ellipse(0.38f, 0f, 0.24f, 0.22f, w);
+
+        return Encode(name, TileSize, c.Pixels, TileSize);
     }
 
     /// <summary>

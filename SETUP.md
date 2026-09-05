@@ -696,13 +696,21 @@ every highlighted tile and the badge on the target, and a third copy of it compe
 that has to win, which is where the line ends. Dash length, gap, thickness and opacity are all
 Inspector fields.
 
-Each dash is its own sprite, `ui_aim_dot` — slightly rounded and soft-edged, drawn at just over half
-opacity. A hard-edged rectangle laid end to end reads as a dashed *rule*, a piece of diagram; the
-rounding and the falloff turn each one back into a mark. The rounding is deliberately slight: taken
-further the dash becomes a lozenge, and a row of lozenges reads as beads on a thread — a thing in
-the world again, just a friendlier one. It is painted square and stretched into the dash's aspect by
-the view, so the rounding comes out marginally wider along the line than across it, which at this
-radius is invisible and saves writing a non-square encoder for one sprite.
+Each dash is its own sprite, `ui_aim_dot` — rounded, soft-edged, and drawn at 40% opacity. A
+hard-edged rectangle laid end to end reads as a dashed *rule*, a piece of diagram; the rounding and
+the falloff turn each one back into a mark, and the opacity keeps it an annotation rather than
+something the board contains.
+
+The corner radius stops just short of the half-width, which is where the dash would become a
+capsule: a row of lozenges reads as beads on a thread — a thing in the world again, just a
+friendlier one — and leaving a flat side down the middle keeps the row reading as a line. The
+feather is deliberately most of the sprite's width before it is stretched, because nothing about
+the mark should have a hard edge.
+
+It is painted square and stretched into the dash's aspect by the view, so the rounding and the
+falloff come out wider along the line than across it. That works in its favour — the stretch is
+along the direction of travel, so the ends soften more than the sides and each dash tapers toward
+the next — and it saves writing a non-square encoder for one sprite.
 
 The figure is **not part of the overlay pool**, and that mattered. Pooled overlays are swept by the
 disable loop at the end of `RenderOverlays`, so anything not drawn this frame turns itself off; a

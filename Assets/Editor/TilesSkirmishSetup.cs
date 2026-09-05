@@ -1583,22 +1583,26 @@ public static class TilesSkirmishSetup
     /// pixels turns each one back into a mark, which is what it should be: the line is annotation,
     /// and the tile it lands on is the thing being looked at.
     ///
-    /// The rounding is deliberately slight. Take it much further and the dash becomes a lozenge,
-    /// and a row of lozenges reads as beads on a thread - a thing in the world again, just a
-    /// friendlier one. The feather does the softening; the corners only stop it looking cut.
+    /// The rounding stops short of a capsule on purpose. At the full half-width the dash is a
+    /// lozenge, and a row of lozenges reads as beads on a thread - a thing in the world again,
+    /// just a friendlier one. Just under half keeps a flat side down the middle of each dash, so
+    /// the row still reads as a line rather than as a string of objects.
     ///
     /// Painted square and stretched into the dash's aspect by the view, so the rounding and the
-    /// feather come out slightly wider along the line than across it. At this radius that is
-    /// invisible, and the alternative is a non-square encoder for one sprite.
+    /// feather come out wider along the line than across it. That works in the line's favour: the
+    /// stretch is along the direction of travel, so the ends soften more than the sides and each
+    /// dash tapers into the next.
     /// </summary>
     static Sprite PaintAimDot(string name)
     {
         const int size = 24;
-        const float round = 0.24f;
+        const float round = 0.42f;
         const float extent = 0.90f;
 
-        // Two pixels of ramp, in the -1..1 space the painter works in.
-        const float feather = 4f / size;
+        // Two and a half pixels of ramp, in the -1..1 space the painter works in. The dash is only
+        // a few pixels across before it is stretched, so this is most of its width - which is the
+        // point. Nothing about the mark should have a hard edge.
+        const float feather = 5f / size;
 
         return Paint(name, size, size, (u, v, step) =>
         {

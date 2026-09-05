@@ -10072,7 +10072,7 @@ MonoBehaviour:
   aimLineWidth: 0.07
   aimDashLength: 0.16
   aimDashGap: 0.13
-  aimLineAlpha: 0.55
+  aimLineAlpha: 0.4
   aimCrossScale: 0.72
   aimIconScale: 0.64
   aimBadgeOffset: 0.42

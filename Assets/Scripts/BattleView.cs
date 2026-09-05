@@ -89,7 +89,7 @@ namespace TilesSkirmish
 
         [Tooltip("Opacity of the dashes. They are white, so this is the only thing keeping them " +
                  "from shouting over the board.")]
-        [Range(0.1f, 1f)] public float aimLineAlpha = 0.55f;
+        [Range(0.1f, 1f)] public float aimLineAlpha = 0.4f;
 
         [Tooltip("Size of the reticle on the aimed tile, as a fraction of a tile.")]
         [Range(0.2f, 1.2f)] public float aimCrossScale = 0.72f;

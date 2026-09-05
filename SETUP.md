@@ -324,8 +324,9 @@ So the offer is the reach, and **whether the shot arrives is settled where it is
 - firing still costs the turn, still breaks your hiding, and the throw still plays out — the view
   animates the recorded action, not whether it landed. **A blast still spends its cooldown**: you
   threw it, and a crag stopping it in mid-air does not un-throw it;
-- the cursor badge says *"blocked"* when the crag is on ground you have scouted, and stays quiet when
-  it is not.
+- the cursor badge says *"blocked"* as soon as ground you have already scouted adds up to a hundred,
+  wherever the tile you are pointing at happens to be, and stays quiet only when the answer would
+  depend on ground you have not seen.
 
 Which gives the intended shape: you can shoot into the dark, and what you learn is worth what you
 paid for it.
@@ -799,7 +800,7 @@ Four cues, all anchored on the tile being aimed at rather than in a panel, all d
 | A white dotted line from your fighter | along the shot | which of the highlighted tiles you are actually pointing at |
 | An open white cross | the middle of the tile | this is the one |
 | The skill's own art, or the order's glyph | bottom-right corner | what you are about to do there |
-| A red figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when there is anything to say |
+| A dark orange figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when there is anything to say |
 
 The line is the one cue that is not always drawn: a `CoverRule.FromAbove` skill has no line, because
 nothing travels along one — see [Not everything travels along the ground](#not-everything-travels-along-the-ground).
@@ -851,15 +852,17 @@ nothing at all:
 - a tile whose terrain the player has not explored — see below.
 
 A fully covered tile reads **"blocked"** rather than *"-100%"* — the arithmetic is not the point, the
-consequence is — but only ever on ground you have already scouted. A crag you have never seen says
-nothing here and stops the shot when you fire it.
+consequence is.
 
-It is **red**, through `Ink.Bad`: this is damage coming off your own blow, which is the same thing
-the log paints red when it comes off your health. The cover *trait* in the tile inspector stays
-amber, because there the same terrain is equally a thing to stand behind — it is only once you are
-pointing through it that it is unambiguously against you.
+It is **dark orange**, through `Ink.Cover`. It was `Ink.Bad` red on the reasoning that this is damage
+coming off your own blow, which is what the log paints red when it comes off your health — and that
+ignored where it is read. The badge sits on the board, on a tile already outlined in the attack tint,
+which is a salmon red: a red figure on it was a red mark on a red mark. Orange separates from both
+that outline and the green under it. The cover *trait* in the tile inspector stays amber, because
+there the same terrain is equally a thing to stand behind; it is only once you are pointing through
+it that it is unambiguously against you.
 
-#### The figure obeys the fog
+#### The figure obeys the fog, but not further than it has to
 
 The figure is derived from terrain, so printing it over ground nobody has been to hands the terrain
 out for free: *"-50%"* on an unexplored tile says **ruins** as plainly as drawing them would.
@@ -867,14 +870,25 @@ out for free: *"-50%"* on an unexplored tile says **ruins** as plainly as drawin
 Wayward Bolt makes that unmissable — it can be aimed at any tile on the map, including ground the
 caster has never seen — but an ordinary shot has the same leak, because its range reaches past its
 sight and cover accumulates over tiles on the way that may be unexplored too. So
-`BattleView.KnowsTheGround` checks **every tile the figure is summed from**, not just the target: it
-asks `BattleMap.LineBetween` for exactly the tiles `CoverBetween` would add up, and withholds the
-figure unless all of them are explored. A blow from above sums one tile, so it checks one.
+`BattleView.KnownCover` reasons about **every tile the figure is summed from**, not just the target,
+asking `BattleMap.LineBetween` for exactly the tiles `CoverBetween` would add up.
 
-That is `LineBetween`'s reason to exist. The line is now walked in **one** place and both the sum and
-the fog check read it, so the board can never quote a number worked out from tiles it had decided
-not to admit to. Extracting it left `CoverBetween` byte-identical — checked over all 2,621,440
-cell-to-cell pairs across 40 seeds, zero mismatches against the walk it replaced.
+It **walks** that line rather than demanding the whole of it be known, because a total reached on
+ground you have already seen is yours. Cover only ever accumulates, so if the explored part of the
+line alone comes to a hundred the shot is stopped and nothing beyond can undo it — saying *"blocked"*
+there owes the unexplored tiles nothing, and the player can see the crag doing it. Anything short of
+a hundred when the known ground runs out genuinely is a question about what lies past it, and stays
+unanswered.
+
+Measured across 556,877 Archer shots over 40 seeds: the badge could answer 97.6% of them under the
+all-or-nothing rule and answers 98.2% now, the extra 3,598 all being *"blocked"* settled by ground
+already seen. Zero figures drawn from unexplored ground, and zero verdicts contradicting what the
+resolver goes on to do.
+
+That is `LineBetween`'s reason to exist. The line is walked in **one** place and both the sum and the
+fog check read it, so the board can never quote a number worked out from tiles it had decided not to
+admit to. Extracting it left `CoverBetween` byte-identical — checked over all 2,621,440 cell-to-cell
+pairs across 40 seeds, zero mismatches against the walk it replaced.
 
 All four read from **`MatchController.AimedCell`**, one answer shared between them so they cannot
 disagree about what you are pointing at. It is deliberately stricter than `InspectCell`: that

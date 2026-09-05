@@ -514,6 +514,22 @@ different fact from being **stopped**, and the log already says "blocked" — th
 the player different stories about the same turn. Measured over 40 seeds, 70% of blocked shots now
 visibly stop short; the other 30% were aimed at the blocking tile itself and already ended there.
 
+**The flight is cut, never re-aimed.** The obvious implementation — hand the draw call the blocking
+tile as its endpoint — is wrong twice, and shipped that way first:
+
+- **It bends the shot.** Cover is found by a Bresenham walk, and those cells do not all sit on the
+  straight line between the two tiles. Aiming at the blocker instead of the target visibly veered
+  the projectile toward it: **50.1% of blocked shots were off their true line**, by up to 26.6°.
+- **It slows it down.** The flight window is a fixed slice of the beat, so a shorter trip over the
+  same window is a slower projectile. A third of blocked shots stop before halfway, and all of them
+  crawled.
+
+`BattleView.FlightCutoff` returns *how far along* the flight the shot gets — the blocking tile
+projected onto the line, so a blocker sitting off to one side still gives the right moment — and
+`DrawProjectile` stops drawing past it. The projectile flies its own line at its own speed and
+stops existing where it is stopped, which is what being stopped looks like. The same cutoff decides
+whether the burst plays, so the two cannot disagree.
+
 ### What a class throws
 
 `ClassDef.Projectile` and `ProjectileTint` — the sprite drawn for a class's ranged basic attack and

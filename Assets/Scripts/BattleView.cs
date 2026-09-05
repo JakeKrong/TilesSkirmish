@@ -858,8 +858,8 @@ namespace TilesSkirmish
                     else if (def.AttackRange <= 1)
                         DrawSlash(ref used, origin, destination, t);
                     else
-                        DrawProjectile(ref used, origin, StoppedAt(match, from, target, false),
-                            t, bolt, boltTint, BasicBoltScale);
+                        DrawProjectile(ref used, origin, destination, t, bolt, boltTint,
+                            BasicBoltScale, FlightCutoff(match, from, target, false));
                     continue;
                 }
 
@@ -876,13 +876,15 @@ namespace TilesSkirmish
                     // Class == Mage test right here, which meant a second spellcaster needed
                     // another branch in the renderer rather than a sprite in the Inspector.
                     bool fromAbove = skill.Cover == CoverRule.FromAbove;
-                    Vector3 lands = StoppedAt(match, from, target, fromAbove);
+                    float cutoff = FlightCutoff(match, from, target, fromAbove);
 
-                    DrawProjectile(ref used, origin, lands, t, bolt, boltTint, SkillBoltScale);
+                    DrawProjectile(ref used, origin, destination, t, bolt, boltTint,
+                        SkillBoltScale, cutoff);
 
                     // No burst where it never arrived. A blast that flew into a crag and then went
-                    // off on the far side would be the animation contradicting the log.
-                    if (fromAbove || match.Map == null || match.Map.BlockedAt(from, target) < 0)
+                    // off on the far side would be the animation contradicting the log. The cutoff
+                    // answers both questions, so the two cannot end up disagreeing.
+                    if (cutoff >= 1f)
                         DrawBurst(ref used, destination, skill.Radius, t, boltTint);
                 }
                 else if (skill.Kind == SkillKind.Teleport)
@@ -972,21 +974,35 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Where a thrown thing actually gets to: the tile that stopped it, or the tile it was
-        /// aimed at when nothing did.
+        /// How far along its flight a thrown thing gets before something stops it, as a fraction of
+        /// the whole trip. 1 when nothing does.
         ///
-        /// A projectile that flew the whole way and then failed to go off reads as a miss, which is
-        /// a different fact from being stopped - and the log says "blocked", so the two would be
-        /// telling the player different stories. Dying on the crag says it without words.
+        /// **The flight is never re-aimed.** Handing DrawProjectile the blocking tile as its
+        /// endpoint instead of the target was wrong twice over. Cover is found by a Bresenham walk,
+        /// and its cells do not all sit on the straight line between the two tiles - so a shot
+        /// blocked on a stepped diagonal visibly *bent* toward the blocker rather than flying its
+        /// own line. And shortening the trip while leaving the 0.10-0.46 window alone slowed it
+        /// down: a shot stopped one tile out crawled there over the same beat a five-tile shot took.
         ///
-        /// A blow that arcs over the ground is never stopped on the way, so it is never shortened.
+        /// It flies its own line at its own speed, and stops existing at the point where it draws
+        /// level with the thing that stops it - which is what being stopped looks like.
+        ///
+        /// A blow that arcs over the ground is never stopped on the way, so it is never cut short.
         /// </summary>
-        Vector3 StoppedAt(MatchController match, int from, int target, bool fromAbove)
+        float FlightCutoff(MatchController match, int from, int target, bool fromAbove)
         {
-            if (fromAbove || match.Map == null) return CellToWorld(target);
+            if (fromAbove || match.Map == null) return 1f;
 
             int blocked = match.Map.BlockedAt(from, target);
-            return CellToWorld(blocked >= 0 ? blocked : target);
+            if (blocked < 0) return 1f;
+
+            Vector3 origin = CellToWorld(from);
+            Vector3 span = CellToWorld(target) - origin;
+            if (span.sqrMagnitude < 0.0001f) return 1f;
+
+            // Projected onto the flight rather than measured as a distance, because the blocking
+            // cell can sit off to one side of it.
+            return Mathf.Clamp01(Vector3.Dot(CellToWorld(blocked) - origin, span) / span.sqrMagnitude);
         }
 
         /// <summary>
@@ -999,11 +1015,16 @@ namespace TilesSkirmish
         const float SkillBoltScale = 0.62f;
 
         void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite,
-            Color color, float scale)
+            Color color, float scale, float cutoff)
         {
             if (t < 0.10f || t > 0.46f) return;
 
             float k = Mathf.InverseLerp(0.10f, 0.46f, t);
+
+            // Past the thing that stopped it, so there is nothing left to draw. Not held at the
+            // blocker and not slowed on the way to it - it simply is not there any more.
+            if (k > cutoff) return;
+
             Vector3 direction = to - from;
             if (direction.sqrMagnitude < 0.0001f) return;
 

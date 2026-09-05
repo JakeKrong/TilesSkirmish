@@ -483,8 +483,9 @@ namespace TilesSkirmish
         /// point it at, and repeating it on each one is a label that never varies. The skill's own
         /// entry in the unit panel says it once, where there is room to say it properly.
         ///
-        /// And a fully covered tile cannot appear here at all, because CellsInReach refuses to offer
-        /// one as a target.
+        /// A fully covered tile reads *"blocked"* rather than "-100%", and it is reachable now that
+        /// targeting offers every tile in range - but only ever on ground you have already scouted.
+        /// A crag you have never seen says nothing here and stops the shot when you fire it.
         /// </summary>
         void RenderAimCover(MatchController match, FogOfWar fog, UnitState me, int cell, Vector3 at)
         {
@@ -510,7 +511,13 @@ namespace TilesSkirmish
 
             if (cover <= 0) { HideAimCover(); return; }
 
-            string text = Ink.Loud(Ink.Bad, "-" + cover + "%");
+            // Targeting offers tiles with a crag in the way now, so this end of the scale is
+            // reachable. "-100%" is arithmetic; "blocked" is what it means, and the difference
+            // matters at a five-second turn. Only ever seen on ground you have already scouted -
+            // on unexplored ground the badge stays quiet and you find out by firing.
+            string text = cover >= 100
+                ? Ink.Loud(Ink.Bad, "blocked")
+                : Ink.Loud(Ink.Bad, "-" + cover + "%");
 
             TMPro.TextMeshPro label = EnsureAimCover();
             label.gameObject.SetActive(true);

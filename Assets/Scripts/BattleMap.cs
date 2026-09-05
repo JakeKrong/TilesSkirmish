@@ -194,8 +194,18 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Cells within range regardless of what is in the way. A scouting bird is sent over the
-        /// crag rather than around it, so line of sight is exactly what it must not be limited by.
+        /// Cells within range, regardless of what is in the way. **What every targeting surface
+        /// offers**, and the only shape a range highlight is allowed to have.
+        ///
+        /// There used to be a second version of this, `CellsInReach`, that dropped any tile with a
+        /// hundred percent of cover on the line - a crag between you and it. It looked like the
+        /// careful answer and it was a fog leak: the tiles it dropped went missing from the range
+        /// wash, so a hole in your own highlight told you a crag was there on ground you had never
+        /// scouted. It also meant you could not even try, which is not how not-knowing should feel.
+        ///
+        /// So the offer is geometry and nothing else, and whether the shot arrives is settled where
+        /// it is thrown. You can fire at anything in reach; you find out what was in the way by
+        /// firing at it.
         /// </summary>
         public void CellsInRange(int origin, int range, List<int> result)
         {
@@ -290,30 +300,5 @@ namespace TilesSkirmish
             return total;
         }
 
-        /// <summary>
-        /// Cells within range a shot can actually reach - used for attack and skill targeting.
-        ///
-        /// This was a line-of-sight test, which meant terrain that hid a tile also made it
-        /// unshootable, and the two are not the same question. Cover answers the second one now: a
-        /// crag is 100% and stops a shot outright, while woods and ruins only make it worse until
-        /// enough of them add up. Seeing what is there is still line of sight's job, and still the
-        /// fog's - you can now fire into ground you cannot see, you just will not know what is on it.
-        /// </summary>
-        public void CellsInReach(int origin, int range, List<int> result)
-        {
-            result.Clear();
-            int ox = X(origin), oy = Y(origin);
-
-            for (int y = oy - range; y <= oy + range; y++)
-            {
-                for (int x = ox - range; x <= ox + range; x++)
-                {
-                    if (!InBounds(x, y)) continue;
-                    int cell = Index(x, y);
-                    if (cell == origin) continue;
-                    if (CoverBetween(origin, cell) < 100) result.Add(cell);
-                }
-            }
-        }
     }
 }

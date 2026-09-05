@@ -832,7 +832,7 @@ namespace TilesSkirmish
             }
             if (type == OrderType.Attack)
             {
-                Map.CellsInReach(me.Cell, def.AttackRange, into);
+                Map.CellsInRange(me.Cell, def.AttackRange, into);
                 return;
             }
 
@@ -846,7 +846,7 @@ namespace TilesSkirmish
                     break;
 
                 case SkillKind.Teleport:
-                    Map.CellsInReach(me.Cell, skill.Range, scratch);
+                    Map.CellsInRange(me.Cell, skill.Range, scratch);
                     for (int i = 0; i < scratch.Count; i++)
                         if (Map.IsPassable(scratch[i])) into.Add(scratch[i]);
                     break;
@@ -874,13 +874,10 @@ namespace TilesSkirmish
                     break;
 
                 default:
-                    // A blow that arcs over the ground is placed by range alone - a crag between
-                    // the two of you is not in its way, so it must not be allowed to shorten the
-                    // reach either. Everything else still has to get a line through.
-                    if (skill.Cover == CoverRule.FromAbove)
-                        Map.CellsInRange(me.Cell, skill.Range, into);
-                    else
-                        Map.CellsInReach(me.Cell, skill.Range, into);
+                    // Range alone, like everything else. What a blow from above ignores and what
+                    // an ordinary one is stopped by is settled when it is thrown, not when it is
+                    // offered - see BattleMap.CellsInRange.
+                    Map.CellsInRange(me.Cell, skill.Range, into);
                     break;
             }
         }
@@ -1519,7 +1516,18 @@ namespace TilesSkirmish
 
                     // Cover, not sight, is what stops a shot. Anything short of total only takes a
                     // bite out of the damage, and ApplyCover does that where the blow lands.
-                    if (Map.CoverBetween(Units[i].Cell, target) >= 100) continue;
+                    //
+                    // Said out loud. Targeting offers every tile in range now, including ones with
+                    // a crag in the way you may never have seen, so this is a thing a player can
+                    // deliberately do - and an order that resolves into complete silence reads as
+                    // the order having been dropped, which is a bug we have already had once.
+                    // Firing still costs the turn and still gives away that you fired.
+                    if (Map.CoverBetween(Units[i].Cell, target) >= 100)
+                    {
+                        Reveal(i, log);
+                        log.AppendLine(Units[i].Nick + "'s shot is blocked.");
+                        continue;
+                    }
 
                     Reveal(i, log);
                     Strike(i, target, def.AttackDamage, CoverRule.AlongTheLine, hits, damage, log, "hits");
@@ -1552,22 +1560,28 @@ namespace TilesSkirmish
                 int center = acting[i].TargetCell;
                 if (Map.Distance(Units[i].Cell, center) > skill.Range) continue;
 
-                // Where the blast can be *placed*. Each cell it then covers works out its own cover
-                // from the caster inside Strike, so a unit sheltering at the edge of the blast is
-                // spared even though the centre was reachable.
-                //
-                // A crag still stops the placement of anything thrown across the ground, and that
-                // includes a cover-piercing one: ignoring cover means piercing what is sheltering
-                // the target, not lobbing a fireball through a mountain. Only a blow that arcs over
-                // the top is exempt. This has to match what CellsForOrder offers while aiming, or
-                // the highlight promises a tile the resolver then silently refuses.
-                if (skill.Cover != CoverRule.FromAbove
-                    && Map.CoverBetween(Units[i].Cell, center) >= 100) continue;
-
+                // The cast happens either way: cooldown spent, hiding broken, and the throw played
+                // out by the view, which reads the recorded action rather than whether it landed.
+                // You threw it. A crag stopping it in mid-air does not un-throw it, and a cast that
+                // silently cost nothing would read as the order having been dropped.
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
                 Reveal(i, log);
                 log.AppendLine(Units[i].Nick + " looses " + skill.Name + ".");
+
+                // Where the blast can *land*. Each cell it then covers works out its own cover from
+                // the caster inside Strike, so a unit sheltering at the edge of the blast is spared
+                // even though the centre was reachable.
+                //
+                // A crag stops anything thrown across the ground, a cover-piercing one included:
+                // ignoring cover means piercing what is sheltering the target, not lobbing a
+                // fireball through a mountain. Only a blow that arcs over the top is exempt.
+                if (skill.Cover != CoverRule.FromAbove
+                    && Map.CoverBetween(Units[i].Cell, center) >= 100)
+                {
+                    log.AppendLine("It is blocked.");
+                    continue;
+                }
 
                 BlastCells(skill, center, blastScratch);
                 for (int c = 0; c < blastScratch.Count; c++)

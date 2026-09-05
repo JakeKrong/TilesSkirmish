@@ -290,6 +290,33 @@ edit here: at one tile the only thing on the line is the target's own square, so
 reduce to what the old rule already did. If that row ever moves, the walk is counting the wrong
 tiles.
 
+### Aim at anything in range; find out by firing
+
+**Targeting is geometry and nothing else.** Every surface that offers tiles offers `CellsInRange` —
+the square of the reach, clipped to the board, and no test of what is in the way.
+
+There used to be a second version, `CellsInReach`, that dropped any tile with a hundred percent of
+cover on the line. It looked like the careful answer and it was **a fog leak**: the tiles it dropped
+went missing from the range wash, so a hole in your own highlight told you a crag was there on ground
+you had never scouted. Measured over 40 seeds, an Archer standing anywhere passable had 11.2% of its
+in-range tiles withheld, and 5.0% of those holes pointed at cover the archer had never seen — enough
+that 13.5% of standing positions leaked at least one crag they had no business knowing about. It
+also meant you could not even *try*, which is not how not-knowing should feel.
+
+So the offer is the reach, and **whether the shot arrives is settled where it is thrown**:
+
+- a fully covered line deals no damage and **says so in the log** — *"X's shot is blocked."* An order
+  that resolves into silence reads as the order having been dropped, which is a bug this project has
+  already had once;
+- firing still costs the turn, still breaks your hiding, and the throw still plays out — the view
+  animates the recorded action, not whether it landed. **A blast still spends its cooldown**: you
+  threw it, and a crag stopping it in mid-air does not un-throw it;
+- the cursor badge says *"blocked"* when the crag is on ground you have scouted, and stays quiet when
+  it is not.
+
+Which gives the intended shape: you can shoot into the dark, and what you learn is worth what you
+paid for it.
+
 ### Not everything travels along the ground
 
 Cover along the line is the rule for anything *thrown across* the board. Some things are not, and
@@ -308,14 +335,15 @@ another branch in the resolver.
 
 **`FromAbove` is one fiction with three consequences**, which is the reason it is one field. An
 archer's volley goes up and comes down, and a wayward bolt is called down out of the sky — so the
-crag halfway there was never in the way. That means: nothing on the line taxes the damage; the crag
-does not shorten the reach either, so targeting offers every tile in range (`CellsInRange`, not
-`CellsInReach`); and **no aim line is drawn**, because drawing one would claim the ground between
-had something to do with it.
+crag halfway there was never in the way. That means: nothing on the line taxes the damage, and
+**no aim line is drawn**, because drawing one would claim the ground between had something to do
+with it.
 
 `Ignored` is narrower than it sounds: it pierces what is *sheltering the target*, not the mountain
-in between. A crag still stops a fireball being placed past it. The targeting and the resolver check
-the same thing, or the highlight would offer a tile the resolver then silently refused.
+in between. A crag still stops a fireball landing past it.
+
+Neither of those changes what you may **aim at** — every targeting surface offers range and nothing
+else. See [Aim at anything in range; find out by firing](#aim-at-anything-in-range-find-out-by-firing).
 
 #### What this fixed
 
@@ -765,8 +793,9 @@ nothing at all:
   where there is room to say it properly;
 - a tile whose terrain the player has not explored — see below.
 
-A fully covered tile cannot appear here at all, because `CellsInReach` refuses to offer one as a
-target.
+A fully covered tile reads **"blocked"** rather than *"-100%"* — the arithmetic is not the point, the
+consequence is — but only ever on ground you have already scouted. A crag you have never seen says
+nothing here and stops the shot when you fire it.
 
 It is **red**, through `Ink.Bad`: this is damage coming off your own blow, which is the same thing
 the log paints red when it comes off your health. The cover *trait* in the tile inspector stays

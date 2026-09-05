@@ -66,8 +66,8 @@ it starts with.
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6 (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
-| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, and lights it (cd 4) |
+| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
+| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 5)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
@@ -153,9 +153,15 @@ the shadows whether or not the blow was aimed at something the caster could see.
 the whole board in a much fainter highlight than an ordinary range — at that size the usual wash is
 a sheet of colour rather than a range, and the point being made is "anywhere".
 
+It is **called down from above** — `CoverRule.FromAbove` — so only what the target is standing in
+takes anything off it, and no aim line is drawn while you point at a tile, because nothing travels
+there. That is a correction as much as a design choice: see
+[Not everything travels along the ground](#not-everything-travels-along-the-ground) for how badly the
+line rule was blanking it.
+
 Note that *"seen or not"* stopped being what makes it special once cover replaced line of sight as
 what stops a shot — every attack can now be aimed at ground its owner cannot see. What is left is
-unlimited range, ignoring cover entirely, and the reveal, which is still a real ability but a
+unlimited range, near-immunity to cover, and the reveal, which is still a real ability but a
 narrower one than it was. Worth watching in a playtest rather than pre-emptively rebalancing.
 
 ### Scouting birds
@@ -258,10 +264,52 @@ edit here: at one tile the only thing on the line is the target's own square, so
 reduce to what the old rule already did. If that row ever moves, the walk is counting the wrong
 tiles.
 
-A skill can punch through all of it — `SkillDef.IgnoresCover`, a tick on the skill itself rather than
-a rule about the class carrying it, so giving a second skill the same bite is an asset edit and not
-another branch in the resolver. Fireball is the one that has it today, and note that it now means
-**through solid crag** as well as through woods, since cover is what stopping consists of.
+### Not everything travels along the ground
+
+Cover along the line is the rule for anything *thrown across* the board. Some things are not, and
+`SkillDef.Cover` — a `CoverRule` on the skill itself rather than a rule about the class carrying it —
+says which of three ways a blow meets terrain:
+
+| `CoverRule` | Cover counted | Aim line drawn | Who has it |
+| --- | --- | --- | --- |
+| `AlongTheLine` | every tile from the caster to the target, the target's own included | yes | basic attacks, and every skill not listed below |
+| `FromAbove` | the target's own tile and nothing else | **no** | Volley, Wayward Bolt |
+| `Ignored` | none at all | yes | Fireball |
+
+One field rather than a pair of flags, because the three are mutually exclusive and two booleans can
+be set to a combination that means nothing. Giving a second skill any of these is an asset edit, not
+another branch in the resolver.
+
+**`FromAbove` is one fiction with three consequences**, which is the reason it is one field. An
+archer's volley goes up and comes down, and a wayward bolt is called down out of the sky — so the
+crag halfway there was never in the way. That means: nothing on the line taxes the damage; the crag
+does not shorten the reach either, so targeting offers every tile in range (`CellsInRange`, not
+`CellsInReach`); and **no aim line is drawn**, because drawing one would claim the ground between
+had something to do with it.
+
+`Ignored` is narrower than it sounds: it pierces what is *sheltering the target*, not the mountain
+in between. A crag still stops a fireball being placed past it. The targeting and the resolver check
+the same thing, or the highlight would offer a tile the resolver then silently refused.
+
+#### What this fixed
+
+Wayward Bolt has no range limit, so its Bresenham line crosses most of the board — and under
+`AlongTheLine` those lines routinely summed past 100%. Measured over 40 seeds of a 16×16 board,
+every passable tile to every other:
+
+| | Old (`AlongTheLine`) | Now (`FromAbove`) |
+| --- | --- | --- |
+| Average damage kept | 56.7% | 95.5% |
+| Dealt **zero** | 26.3% of shots | never — a unit cannot stand on a 100% crag |
+
+Broken out by distance, the share of bolts that landed for nothing was 4.4% at 1–3 tiles, 16.1% at
+4–6, 30.3% at 7–10 and **47.0% at 11 or more** — that is, the skill failed most often at exactly the
+range that is its whole reason to exist, and said so with *"is shielded from"* as though it were
+working as designed. The doc used to claim the bolt ignored cover; it never did.
+
+Across the 715,988 shot pairs within 5 tiles, the new rule is never *harsher* than the old one — it
+is unchanged in 70% of them and takes less off in the other 30% — so nothing on the board became a
+worse place to stand.
 
 Woods and crags are still the ambush terrain, but for a sharper reason: they hide you outright while
 only taxing what shoots back.
@@ -585,8 +633,24 @@ Four cues, all anchored on the tile being aimed at rather than in a panel, all d
 |---|---|---|
 | A white dotted line from your fighter | along the shot | which of the highlighted tiles you are actually pointing at |
 | An open white cross | the middle of the tile | this is the one |
-| The order's glyph | bottom-right corner | what you are about to do there — move, attack or a skill |
+| The skill's own art, or the order's glyph | bottom-right corner | what you are about to do there |
 | A red figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when cover takes anything |
+
+The line is the one cue that is not always drawn: a `CoverRule.FromAbove` skill has no line, because
+nothing travels along one — see [Not everything travels along the ground](#not-everything-travels-along-the-ground).
+
+**The badge shows the skill's own illustration where it has one.** `icon_skill` is a sparkle: it says
+"a skill", which the lit button already said, where the skill's art says *which* skill — and both
+skill slots share that one glyph, so without this a Mage aiming Fireball and a Mage aiming Wayward
+Bolt drew the same badge. The per-order array is the fallback, and all Move and Attack ever have.
+
+That art is hand-drawn and authored at whatever size it was drawn at, which surfaced a latent bug:
+`PaintAt` takes a *localScale*, and a localScale only means "this fraction of a tile" for a sprite
+whose bounds are exactly one unit. Every generated sprite is — they are painted at a
+pixels-per-unit equal to their pixel size — so passing `tileSize * scale` straight through worked
+for as long as the badge only ever showed one of those. The first skill illustration to reach it
+rendered about three tiles wide. `BattleView.FitBox` now normalises by the sprite's own bounds, so
+the scale means the same thing for any sprite.
 
 None of it tells a careful player something they could not work out. That is the point: at a
 five-second turn there is no time to work anything out. A wash of highlighted tiles says where you
@@ -639,6 +703,13 @@ further the dash becomes a lozenge, and a row of lozenges reads as beads on a th
 the world again, just a friendlier one. It is painted square and stretched into the dash's aspect by
 the view, so the rounding comes out marginally wider along the line than across it, which at this
 radius is invisible and saves writing a non-square encoder for one sprite.
+
+The figure is **not part of the overlay pool**, and that mattered. Pooled overlays are swept by the
+disable loop at the end of `RenderOverlays`, so anything not drawn this frame turns itself off; a
+kept GameObject has to be put away by hand on every path that draws nothing. `RenderAim` returned
+early without doing that, so the last figure you aimed at stayed on the board through the whole
+resolution and into the next turn — a number describing a shot that had already happened. Every
+early exit hides it now.
 
 The figure is world-space TextMeshPro made on demand and kept, the way the overlay pool is, rather
 than a canvas element — it has to sit on a tile, and the camera is a fixed orthographic size so it

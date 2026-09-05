@@ -113,7 +113,12 @@ through `SkillAt`, never by indexing — it returns null for an empty or half-au
 throwing mid-resolution. Each `SkillKind` is handled in exactly one resolve step, named in the
 comment beside the enum member. What a skill does is a field on the skill, never a test on the class
 holding it — cover-piercing used to be `Class == Mage` inside the blast branch, which meant a second
-cover-piercing skill needed resolver surgery instead of a tick in the Inspector. Raising `MaxSkills` widens the order bar and the per-unit cooldown
+cover-piercing skill needed resolver surgery instead of a tick in the Inspector. How terrain meets a
+blow is now one such field, `SkillDef.Cover`, and **one field rather than a pair of flags on
+purpose**: the three answers are mutually exclusive, and two booleans can be set to a combination
+that means nothing. It is also the field the *view* reads to decide whether to draw an aim line at
+all — a blow that arrives from above has no line, and that is the same fact as its ignoring the
+ground in between, not a second one to keep in step. Raising `MaxSkills` widens the order bar and the per-unit cooldown
 array in every turn payload, so it is not a free knob.
 
 ## Architecture notes

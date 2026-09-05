@@ -227,9 +227,18 @@ namespace TilesSkirmish
         /// tile does count, which is what keeps hiding in ruins worth doing; it is simply the last
         /// term in a sum now rather than the only one.
         /// </summary>
+        /// <summary>
+        /// Cover on one tile and nothing else - what a blow arriving from overhead has to get
+        /// through, since it never crossed the ground in between.
+        /// </summary>
+        public int CoverAt(int cell)
+        {
+            return TerrainLibrary.CoverPercent(cells[cell]);
+        }
+
         public int CoverBetween(int from, int to)
         {
-            if (from == to) return TerrainLibrary.CoverPercent(cells[to]);
+            if (from == to) return CoverAt(to);
 
             int x0 = X(from), y0 = Y(from);
             int x1 = X(to), y1 = Y(to);

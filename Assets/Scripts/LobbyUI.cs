@@ -502,12 +502,13 @@ namespace TilesSkirmish
 
         /// <summary>
         /// A skill's row: the authored line, plus the one clause the simulation can contradict.
-        /// Cover-piercing is a field the resolver reads, so it is appended rather than left to the
-        /// prose - the same reason the attack row is generated instead of written.
+        /// How cover works against it is a field the resolver reads, so it is appended rather than
+        /// left to the prose - the same reason the attack row is generated instead of written.
         /// </summary>
         static string SkillText(SkillDef skill)
         {
-            return skill.IgnoresCover ? skill.Text + " " + skill.CoverClause() : skill.Text;
+            string clause = skill.CoverClause();
+            return clause.Length > 0 ? skill.Text + " " + clause : skill.Text;
         }
 
         static string AttackText(ClassDef def)

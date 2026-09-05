@@ -73,8 +73,9 @@ namespace TilesSkirmish
                  "still reads through it.")]
         public Sprite aimCrossSprite;
 
-        [Tooltip("The order being aimed, badged into the bottom-right of the aimed tile. Indexed by " +
-                 "OrderType, so slot 0 (Wait) is left empty and both skill slots point at the same glyph.")]
+        [Tooltip("Fallback glyphs for the badge in the aimed tile's bottom-right, indexed by " +
+                 "OrderType - slot 0 (Wait) is left empty. A skill with its own Icon uses that " +
+                 "instead, so the two skill slots here only matter for one that has none.")]
         public Sprite[] orderIcons;
 
         [Tooltip("Thickness of the aim line, as a fraction of a tile.")]
@@ -93,19 +94,20 @@ namespace TilesSkirmish
         [Tooltip("Size of the reticle on the aimed tile, as a fraction of a tile.")]
         [Range(0.2f, 1.2f)] public float aimCrossScale = 0.72f;
 
-        [Tooltip("Size of the order glyph badged into the aimed tile's corner, as a fraction of a tile.")]
-        [Range(0.1f, 1f)] public float aimIconScale = 0.32f;
+        [Tooltip("Size of the order or skill glyph badged into the aimed tile's corner, as a fraction " +
+                 "of a tile. Big enough to tell two of a class's skills apart at a glance.")]
+        [Range(0.1f, 1f)] public float aimIconScale = 0.64f;
 
         [Tooltip("How far out from the middle of the aimed tile the two badges sit, as a fraction " +
                  "of a tile. One diagonal offset drives both, so they stay a matched pair.")]
-        [Range(0f, 1f)] public float aimBadgeOffset = 0.34f;
+        [Range(0f, 1f)] public float aimBadgeOffset = 0.42f;
 
         [Tooltip("Font for the cover figure badged into the aimed tile's top-right corner.")]
         public TMPro.TMP_FontAsset aimFont;
 
         [Tooltip("Size of the cover figure. World-space text, so this is a transform scale rather " +
                  "than a point size - raise it until the number reads at a glance.")]
-        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.15f;
+        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.19f;
 
         /// <summary>Made on demand by EnsureAimCover and kept, the way the overlay pool is.</summary>
         TMPro.TextMeshPro aimLabel;
@@ -366,16 +368,27 @@ namespace TilesSkirmish
         /// </summary>
         void RenderAim(MatchController match, ref int used)
         {
+            // The cover figure is a kept GameObject rather than a pooled overlay, so it is not
+            // swept by the disable loop at the end of RenderOverlays - it has to be put away by
+            // hand on every path that draws nothing. It was not, and so the last figure you aimed
+            // at stayed on the board through the whole resolution and into the next turn.
             int cell = match.AimedCell;
-            if (cell < 0) return;
+            if (cell < 0) { HideAimCover(); return; }
 
             UnitState me = match.LocalUnit();
-            if (me == null) return;
+            if (me == null) { HideAimCover(); return; }
 
             Vector3 from = CellToWorld(me.Cell);
             Vector3 to = CellToWorld(cell);
 
-            if (aimLineSprite != null)
+            SkillDef pending = match.PendingSkill;
+
+            // Nothing arrives along the ground for a blow that comes down from overhead, so there
+            // is no line to draw. Drawing one would say the crag halfway there had something to do
+            // with it, which is exactly what CoverRule.FromAbove says it did not.
+            bool travels = pending == null || pending.Cover != CoverRule.FromAbove;
+
+            if (aimLineSprite != null && travels)
             {
                 Vector3 delta = to - from;
                 float length = delta.magnitude;
@@ -434,10 +447,10 @@ namespace TilesSkirmish
 
             float badge = tileSize * aimBadgeOffset;
 
-            Sprite icon = OrderIcon(match.PendingType);
+            Sprite icon = OrderIcon(match);
             if (icon != null)
                 PaintAt(overlayRoot, icon, ref used, to + new Vector3(badge, -badge, 0f),
-                    new Color(1f, 1f, 1f, 0.92f), AimOrder, tileSize * aimIconScale, 0f);
+                    new Color(1f, 1f, 1f, 0.92f), AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
 
             RenderAimCover(match, me, cell, to + new Vector3(badge, badge, 0f));
         }
@@ -469,14 +482,20 @@ namespace TilesSkirmish
 
             string text;
 
-            if (skill != null && skill.IgnoresCover)
+            if (skill != null && skill.Cover == CoverRule.Ignored)
             {
                 // Not a reduction, so not red. The one case where the badge is good news.
                 text = Ink.Loud(Ink.Warn, "ignores cover");
             }
             else
             {
-                int cover = match.Map.CoverBetween(me.Cell, cell);
+                // The same two branches the resolver takes in ApplyCover. They have to be the same
+                // question asked twice, not two questions - a badge promising -30% on a blow that
+                // lands for -50% is worse than no badge.
+                int cover = skill != null && skill.Cover == CoverRule.FromAbove
+                    ? match.Map.CoverAt(cell)
+                    : match.Map.CoverBetween(me.Cell, cell);
+
                 if (cover <= 0) { HideAimCover(); return; }
 
                 text = Ink.Loud(Ink.Bad, "-" + cover + "%");
@@ -532,10 +551,43 @@ namespace TilesSkirmish
             return aimLabel;
         }
 
-        /// <summary>The glyph for an order, or null where the array does not reach or is unfilled.</summary>
-        Sprite OrderIcon(OrderType type)
+        /// <summary>
+        /// The uniform scale that fits a sprite's longest side into a box of <paramref name="box"/>
+        /// world units, whatever its own size.
+        ///
+        /// PaintAt takes a localScale, and a localScale only means "this fraction of a tile" for a
+        /// sprite whose bounds happen to be exactly one unit. Every generated sprite is - they are
+        /// painted at a pixels-per-unit equal to their pixel size - so passing tileSize * scale
+        /// straight through worked for as long as the badge only ever showed one of those. The
+        /// hand-drawn skill art in Assets/Art/Skills is authored at whatever size it was drawn at,
+        /// and the first one that reached this badge rendered about three tiles wide.
+        /// </summary>
+        static Vector2 FitBox(Sprite sprite, float box)
         {
-            int index = (int)type;
+            Vector2 span = sprite.bounds.size;
+            float longest = Mathf.Max(span.x, span.y);
+            if (longest <= 0.0001f) return new Vector2(box, box);
+
+            float k = box / longest;
+            return new Vector2(k, k);
+        }
+
+        /// <summary>
+        /// The glyph for the order being aimed.
+        ///
+        /// A skill's own art wins where it has any. `icon_skill` is a sparkle - it says "a skill",
+        /// which the lit button already said; the skill's own illustration says *which* skill, and
+        /// that is the one thing the badge is there for. Both slots share the generic glyph, so
+        /// without this a Mage aiming Fireball and a Mage aiming Wayward Bolt drew the same badge.
+        ///
+        /// Falls back to the per-order array, which is also all Move and Attack ever have.
+        /// </summary>
+        Sprite OrderIcon(MatchController match)
+        {
+            SkillDef skill = match.PendingSkill;
+            if (skill != null && skill.Icon != null) return skill.Icon;
+
+            int index = (int)match.PendingType;
             if (orderIcons == null || index < 0 || index >= orderIcons.Length) return null;
             return orderIcons[index];
         }

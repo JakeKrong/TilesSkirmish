@@ -28,7 +28,7 @@ MonoBehaviour:
     Range: 4
     Radius: 1
     Damage: 11
-    IgnoresCover: 1
+    Cover: 2
     Cooldown: 4
     Icon: {fileID: 21300000, guid: d283aa41dff39c94dbc77b7974bc4fcc, type: 3}
   - Name: Wayward Bolt
@@ -37,7 +37,7 @@ MonoBehaviour:
     Range: 0
     Radius: 0
     Damage: 5
-    IgnoresCover: 0
+    Cover: 1
     Cooldown: 4
     Icon: {fileID: 21300000, guid: 9fd2138735bc2d3469fbf73a24aea24d, type: 3}
   Passive: 0

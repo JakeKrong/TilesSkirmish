@@ -849,7 +849,13 @@ namespace TilesSkirmish
                     break;
 
                 default:
-                    Map.CellsInReach(me.Cell, skill.Range, into);
+                    // A blow that arcs over the ground is placed by range alone - a crag between
+                    // the two of you is not in its way, so it must not be allowed to shorten the
+                    // reach either. Everything else still has to get a line through.
+                    if (skill.Cover == CoverRule.FromAbove)
+                        Map.CellsInRange(me.Cell, skill.Range, into);
+                    else
+                        Map.CellsInReach(me.Cell, skill.Range, into);
                     break;
             }
         }
@@ -1473,7 +1479,7 @@ namespace TilesSkirmish
                     if (Map.CoverBetween(Units[i].Cell, target) >= 100) continue;
 
                     Reveal(i, log);
-                    Strike(i, target, def.AttackDamage, false, hits, damage, log, "hits");
+                    Strike(i, target, def.AttackDamage, CoverRule.AlongTheLine, hits, damage, log, "hits");
                     CleaveFlanks(i, target, def, hits, damage, log);
                     continue;
                 }
@@ -1494,7 +1500,7 @@ namespace TilesSkirmish
 
                     Reveal(i, log);
                     log.AppendLine(Units[i].Nick + " calls down " + skill.Name + ".");
-                    Strike(i, acting[i].TargetCell, skill.Damage, skill.IgnoresCover, hits, damage, log, "strikes");
+                    Strike(i, acting[i].TargetCell, skill.Damage, skill.Cover, hits, damage, log, "strikes");
                     continue;
                 }
 
@@ -1506,7 +1512,14 @@ namespace TilesSkirmish
                 // Where the blast can be *placed*. Each cell it then covers works out its own cover
                 // from the caster inside Strike, so a unit sheltering at the edge of the blast is
                 // spared even though the centre was reachable.
-                if (!skill.IgnoresCover && Map.CoverBetween(Units[i].Cell, center) >= 100) continue;
+                //
+                // A crag still stops the placement of anything thrown across the ground, and that
+                // includes a cover-piercing one: ignoring cover means piercing what is sheltering
+                // the target, not lobbing a fireball through a mountain. Only a blow that arcs over
+                // the top is exempt. This has to match what CellsForOrder offers while aiming, or
+                // the highlight promises a tile the resolver then silently refuses.
+                if (skill.Cover != CoverRule.FromAbove
+                    && Map.CoverBetween(Units[i].Cell, center) >= 100) continue;
 
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
@@ -1520,7 +1533,7 @@ namespace TilesSkirmish
                         int x = Map.X(center) + dx, y = Map.Y(center) + dy;
                         if (!Map.InBounds(x, y)) continue;
 
-                        Strike(i, Map.Index(x, y), skill.Damage, skill.IgnoresCover, hits, damage, log, "scorches");
+                        Strike(i, Map.Index(x, y), skill.Damage, skill.Cover, hits, damage, log, "scorches");
                     }
                 }
             }
@@ -1543,7 +1556,7 @@ namespace TilesSkirmish
         /// One cell taking a blow: records the hit for playback, then hurts whatever hostile thing
         /// is standing on it. Friendly fire does not exist - a blow passes through your own.
         /// </summary>
-        void Strike(int attacker, int cell, int baseDamage, bool ignoresCover,
+        void Strike(int attacker, int cell, int baseDamage, CoverRule cover,
             List<int> hits, int[] damage, StringBuilder log, string verb)
         {
             hits.Add(cell);
@@ -1554,7 +1567,7 @@ namespace TilesSkirmish
             int victim = UnitAt(cell);
             if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return;
 
-            int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], ignoresCover);
+            int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], cover);
 
             // Fully covered: the blow never reached them. Said out loud, because a blast that
             // visibly washed over someone and did nothing otherwise reads as a bug.
@@ -1586,7 +1599,7 @@ namespace TilesSkirmish
             for (int side = -1; side <= 1; side += 2)
             {
                 int cell = Map.RingStep(Units[attacker].Cell, direction + side);
-                if (cell >= 0) Strike(attacker, cell, def.AttackDamage, false, hits, damage, log, "cleaves into");
+                if (cell >= 0) Strike(attacker, cell, def.AttackDamage, CoverRule.AlongTheLine, hits, damage, log, "cleaves into");
             }
         }
 
@@ -1906,13 +1919,21 @@ namespace TilesSkirmish
         /// call answers for a cleave flank and for each cell of a blast without any of them working
         /// it out separately. Total cover returns zero rather than the one-point floor: the floor
         /// exists so a heavily shielded hit still stings, and a shot that never arrived should not.
+        ///
+        /// Which of the three cover rules applies is the blow's own, not the class's - see
+        /// <see cref="CoverRule"/>.
         /// </summary>
-        int ApplyCover(int baseDamage, int fromCell, UnitState victim, bool ignoresCover)
+        int ApplyCover(int baseDamage, int fromCell, UnitState victim, CoverRule rule)
         {
             float dealt = baseDamage;
-            if (!ignoresCover)
+            if (rule != CoverRule.Ignored)
             {
-                int cover = Map.CoverBetween(fromCell, victim.Cell);
+                // A blow from overhead never crossed the ground between the two of them, so nothing
+                // on that ground gets a say. Only what the victim is standing in does.
+                int cover = rule == CoverRule.FromAbove
+                    ? Map.CoverAt(victim.Cell)
+                    : Map.CoverBetween(fromCell, victim.Cell);
+
                 if (cover >= 100) return 0;
                 dealt *= (100 - cover) / 100f;
             }

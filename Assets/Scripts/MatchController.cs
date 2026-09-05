@@ -33,6 +33,13 @@ namespace TilesSkirmish
         public int zoneBaseDamage = 5;
         public int waitHeal = 2;
 
+        [Tooltip("One Photon hop's worth of slack, budgeted at both ends of the round trip: the " +
+                 "host waits this long past the deadline for orders still in flight, and schedules " +
+                 "playback to begin this long in the future so every client starts the animation " +
+                 "together. Raise it for a room spread across regions; it costs twice this much " +
+                 "per turn in dead air.")]
+        public int latencyAllowanceMs = 150;
+
         [Header("Host watchdog")]
         [Tooltip("How far past its own deadline the host may fall before the room takes over from " +
                  "it. Well under Photon's peer timeout, so the room recovers before the server " +
@@ -250,11 +257,25 @@ namespace TilesSkirmish
                 if (me != null && me.Alive && !OrderLocked) AudioBank.PlayTurnWarning();
             }
 
-            HandleKeyboard();
-            HandleClick();
+            // Input closes exactly when the clock does, and the host goes on listening for one
+            // latency allowance afterwards. That pairing is the point: anything you were *allowed*
+            // to enter has a whole hop to reach the host before it stops counting.
+            //
+            // It used to be the other way round. Input stayed open until your own copy of the
+            // result arrived, and the host stopped listening the instant its clock hit zero - so an
+            // order given in the last fraction of a second was accepted locally, played its confirm
+            // sound, locked the order bar, and then simply never happened. Worse, the host filed it
+            // *after* clearing the table, so the straggler sat in submittedOrders and fired on the
+            // following turn as a move nobody had asked for.
+            if (msLeft > 0)
+            {
+                HandleKeyboard();
+                HandleClick();
+            }
+
             Redraw();
 
-            if (PhotonNetwork.IsMasterClient && msLeft <= 0) ResolveTurn();
+            if (PhotonNetwork.IsMasterClient && msLeft <= -latencyAllowanceMs) ResolveTurn();
 
             WatchTheHost();
         }
@@ -270,7 +291,9 @@ namespace TilesSkirmish
                 if (!PhotonNetwork.InRoom || PhotonNetwork.IsMasterClient) return 0;
                 if (Phase != MatchPhase.Planning) return 0;
 
-                int overdue = -MsUntilDeadline();
+                // Net of the allowance, because a host sitting in its own grace window is not late
+                // - it is doing the thing that stops late orders being dropped.
+                int overdue = -MsUntilDeadline() - latencyAllowanceMs;
                 return overdue > 0 ? overdue : 0;
             }
         }
@@ -384,7 +407,9 @@ namespace TilesSkirmish
         {
             var sb = new StringBuilder();
 
-            int seconds = Mathf.RoundToInt(TurnNumber * (planningSeconds + resolveSeconds));
+            // Two allowances a turn: one waiting for stragglers, one leading into playback.
+            float perTurn = planningSeconds + resolveSeconds + latencyAllowanceMs * 2 / 1000f;
+            int seconds = Mathf.RoundToInt(TurnNumber * perTurn);
             sb.Append("TilesSkirmish ").Append(Application.version)
               .Append(" - ").Append(Units.Count).Append(Units.Count == 1 ? " player, " : " players, ")
               .Append(TurnNumber).Append(TurnNumber == 1 ? " turn" : " turns")
@@ -920,7 +945,13 @@ namespace TilesSkirmish
                     break;
 
                 case NetEvent.SubmitOrder:
-                    if (PhotonNetwork.IsMasterClient)
+                    // Planning only. The table is cleared as the turn resolves, so an order that
+                    // arrives after that is not late for this turn - it is early for the next one,
+                    // and it would fire there as an order nobody gave. Better to drop it: the
+                    // sender's own client has already reset its order bar and will not know either
+                    // way, and the latency allowance exists so that this is the case that never
+                    // happens rather than the case that happens quietly.
+                    if (PhotonNetwork.IsMasterClient && Phase == MatchPhase.Planning)
                     {
                         var data = (object[])photonEvent.CustomData;
                         submittedOrders[photonEvent.Sender] = new Order((OrderType)(byte)data[0], (int)data[1]);
@@ -1201,7 +1232,19 @@ namespace TilesSkirmish
         {
             // Claim the next deadline immediately: the master must not resolve again in the
             // frames before its own TurnResult round-trips back to it.
-            nextDeadline = PhotonNetwork.ServerTimestamp + ResolveMs + PlanningMs;
+            //
+            // Playback is scheduled to *start* one latency allowance from now rather than at once,
+            // and that fixes the animations. The beat is derived from this absolute deadline, which
+            // is what keeps every client in step - but it also meant a client only learned the turn
+            // had resolved a hop after it did, and then computed a beat that was already that far
+            // along. It did not play the first slice of the animation late; it skipped it. On a
+            // 1.15s playback a 250ms hop swallows the first fifth of every turn, which is most of a
+            // fireball's flight, so the blast simply appeared on the target tile.
+            //
+            // Leading the start gives that hop somewhere to happen. ResolveT clamps at 0 until the
+            // scheduled moment, so the host holds on the pre-turn board for exactly as long as the
+            // slowest client needs to receive the result, and then everybody moves at once.
+            nextDeadline = PhotonNetwork.ServerTimestamp + latencyAllowanceMs + ResolveMs + PlanningMs;
 
             int count = Units.Count;
 

@@ -144,6 +144,15 @@ involved, which is what lets parts of the scenes be rebuilt from script.
 The subtraction is plain `int` arithmetic on purpose — the timestamp wraps and two's-complement
 wrap-around cancels in the difference. Don't "fix" it with a cast or a long.
 
+A shared deadline keeps clients in step and, left alone, **pays for it by eating the front of every
+animation** — a client learns the turn resolved a hop late and derives a beat already that far
+along, so playback starts part-way through rather than late. `latencyAllowanceMs` is one hop of
+slack spent at both ends of the round trip: the host waits that long past the deadline for orders
+still in flight, and schedules playback to begin that long in the future. The two halves are a pair
+— input closes exactly when the clock does, which is what makes the grace a network allowance
+rather than extra thinking time. Anything scheduled off this deadline has the same trap: ask whether
+the client that has to *receive* the schedule can still act on all of it.
+
 Class stats live in `Assets/Resources/Classes/Class_*.asset`, not in C#, and each client reads its
 own copy — treat a balance change as a version bump. Terrain is rebuilt locally by every client from
 a broadcast seed through an xorshift32 PRNG (**not** `System.Random`, whose output is not guaranteed

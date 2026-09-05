@@ -158,6 +158,7 @@ MonoBehaviour:
   zoneShrinkEveryTurns: 3
   zoneBaseDamage: 5
   waitHeal: 2
+  latencyAllowanceMs: 150
   hostStallMs: 2500
   takeoverStaggerMs: 300
 --- !u!4 &2715735

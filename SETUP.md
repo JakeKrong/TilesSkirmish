@@ -465,6 +465,11 @@ A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `reso
 Only then does the next planning window open. The master gates the next turn on the same clock,
 so every client stays in step.
 
+Playback does not begin the instant the host resolves — it is scheduled one `latencyAllowanceMs`
+into the future so every client can receive the result and start together. See
+[One latency allowance, budgeted at both ends](#one-latency-allowance-budgeted-at-both-ends);
+without it, a client's animations began part-way through rather than late.
+
 ### The board redraws every frame, planning included
 
 Playback obviously has to redraw continuously, but so does planning. The mist breathes, the closing
@@ -578,12 +583,59 @@ TimeLeft     = msLeft / 1000                    // planning window
 The master stamps `nextDeadline` when it resolves and ships it inside the turn result, so:
 
 - every client shows the **same countdown**, with no drift between machines
-- network latency is absorbed - a client receiving the result late starts playback slightly in,
-  rather than running a full beat behind everyone else
 - a client returning from a backgrounded tab **snaps to the correct time** instead of resuming
   where it left off, and skips animation it missed rather than replaying it
 - the master claims the next deadline the instant it resolves, so it cannot double-resolve in the
   frames before its own broadcast round-trips back
+
+### One latency allowance, budgeted at both ends
+
+A shared absolute deadline keeps everyone in step, and left to itself it pays for that by **eating
+the front of every animation**. A client only learns the turn resolved a hop after it did, and then
+derives a beat that is already that far along — so it does not start the playback late, it starts it
+part-way through. This was written up here as latency being "absorbed", which is a generous word for
+it: on a 1.15s playback a 250ms hop swallowed the first fifth of every turn, and a projectile is
+only drawn between `ResolveT` 0.10 and 0.46. Most of a fireball's flight, gone. At 500ms the mote
+appeared for the last few frames of its arc, after the burst at 0.38 had already started — which
+reads exactly as the blast going off on the target tile with nothing thrown at it.
+
+The same hop was dropping orders in the other direction. Input stayed open until *your* copy of the
+result arrived, while the host stopped listening the instant its own clock hit zero, so an order
+given in the last fraction of a second was accepted locally — confirm sound, order bar locked — and
+then never happened. Worse, the host filed it *after* clearing the table, leaving it in
+`submittedOrders` to fire on the following turn as a move nobody had given.
+
+`latencyAllowanceMs` (default 150) is one Photon hop's worth of slack, spent at both ends of the
+round trip:
+
+| | Before | Now |
+| --- | --- | --- |
+| Host stops accepting orders | at the deadline | one allowance past it |
+| Client stops accepting input | when the result arrives | at the deadline |
+| Playback is scheduled to start | the moment the host resolved | one allowance later |
+
+The two halves are a pair. Input closing exactly when the clock does is what makes the grace window
+a *network* allowance rather than extra thinking time: anything you were allowed to enter has a
+whole hop to reach the host before it stops counting. And leading the playback start gives that same
+hop somewhere to happen — `ResolveT` clamps at 0 until the scheduled moment, so the host holds on
+the pre-turn board while the slowest client catches up, and then everybody moves at once.
+
+Measured against the beat arithmetic, the share of the animation a client never sees:
+
+| One-way hop | Before | Now |
+| --- | --- | --- |
+| 40ms | 3.5% | none |
+| 80ms | 7.0% | none |
+| 120ms | 10.4% | none |
+| 200ms | 17.4% | 4.3% |
+| 350ms | 30.4% | 17.4% |
+
+Orders arriving after the host has resolved are now **dropped** rather than held for the next turn —
+the allowance exists so that this is the case that never happens, rather than the case that happens
+quietly.
+
+The cost is two allowances of dead air a turn: 6.15s becomes 6.45s, a 4.9% longer turn. The playback
+itself is not shortened; only its start moves.
 
 Subtraction against `ServerTimestamp` is deliberately plain `int` arithmetic: the timestamp wraps,
 and two's-complement wrap-around cancels in the difference.

@@ -403,6 +403,20 @@ namespace TilesSkirmish
         /// <summary>Against you: damage in either direction, blocked ground, dead ground.</summary>
         public const string Bad = "#E5736A";
 
+        /// <summary>
+        /// Terrain taking the bite out of a blow you are aiming: the figure on the aim badge.
+        ///
+        /// Its own entry rather than <see cref="Bad"/> because of where it is read. The badge sits
+        /// on the board, on a tile already outlined in the attack tint, which is a salmon red - a
+        /// red figure on it was a red mark on a red mark. Dark orange separates from that outline
+        /// and from the green underneath it, which is the whole job.
+        ///
+        /// Distinct from <see cref="Warn"/>, which is the same terrain described *neutrally* in the
+        /// tile inspector, where cover is equally a thing to stand behind. It is only once you are
+        /// pointing through it that it is unambiguously against you.
+        /// </summary>
+        public const string Cover = "#D97828";
+
         /// <summary>A measurement with no good or bad in it: range, sight, distance.</summary>
         public const string Cool = "#7FC7E8";
 

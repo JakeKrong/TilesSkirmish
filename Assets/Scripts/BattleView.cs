@@ -498,26 +498,17 @@ namespace TilesSkirmish
             // Nothing takes cover off a blow that pierces it, so there is no reduction to report.
             if (skill != null && skill.Cover == CoverRule.Ignored) { HideAimCover(); return; }
 
-            // The same two branches the resolver takes in ApplyCover. They have to be the same
-            // question asked twice, not two questions - a badge promising -30% on a blow that
-            // lands for -50% is worse than no badge.
             bool fromAbove = skill != null && skill.Cover == CoverRule.FromAbove;
 
-            if (!KnowsTheGround(match, fog, me.Cell, cell, fromAbove)) { HideAimCover(); return; }
-
-            int cover = fromAbove
-                ? match.Map.CoverAt(cell)
-                : match.Map.CoverBetween(me.Cell, cell);
-
+            int cover = KnownCover(match, fog, me.Cell, cell, fromAbove);
             if (cover <= 0) { HideAimCover(); return; }
 
-            // Targeting offers tiles with a crag in the way now, so this end of the scale is
-            // reachable. "-100%" is arithmetic; "blocked" is what it means, and the difference
-            // matters at a five-second turn. Only ever seen on ground you have already scouted -
-            // on unexplored ground the badge stays quiet and you find out by firing.
+            // Targeting offers tiles with a crag in the way, so this end of the scale is reachable.
+            // "-100%" is arithmetic; "blocked" is what it means, and the difference matters at a
+            // five-second turn.
             string text = cover >= 100
-                ? Ink.Loud(Ink.Bad, "blocked")
-                : Ink.Loud(Ink.Bad, "-" + cover + "%");
+                ? Ink.Loud(Ink.Cover, "blocked")
+                : Ink.Loud(Ink.Cover, "-" + cover + "%");
 
             TMPro.TextMeshPro label = EnsureAimCover();
             label.gameObject.SetActive(true);
@@ -527,32 +518,51 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Whether the player has already explored every tile the cover figure is worked out from.
+        /// The cover figure the player has actually earned the right to be told, or -1 for "say
+        /// nothing". 100 means the shot is stopped.
         ///
         /// The figure is derived from terrain, so printing it over ground nobody has been to hands
         /// out the terrain for free - *"-50%"* on an unexplored tile says "ruins" as plainly as
         /// drawing them would. Wayward Bolt makes that unmissable, since it can be aimed at any tile
         /// on the map including ground the caster has never seen, but an ordinary shot has the same
         /// leak: its range reaches past its sight, and cover accumulates over tiles on the way that
-        /// may be unexplored too.
+        /// may be unexplored too. This is the fog rule, not a nicety - what the fog hides, hiding
+        /// hides too, and a readout worked out from hidden tiles is a readout of hidden tiles.
         ///
-        /// So the whole line is checked, not just the target - <see cref="BattleMap.LineBetween"/>
-        /// is asked for exactly the tiles <see cref="BattleMap.CoverBetween"/> would have summed. A
-        /// blow from above sums one tile, so it checks one.
+        /// But it walks the line rather than demanding the whole of it be known, because **a total
+        /// reached on ground you have already seen is yours**. If the explored part of the line
+        /// alone comes to a hundred, the shot is stopped and nothing further along can undo it -
+        /// cover only ever accumulates - so saying "blocked" there owes the unexplored tiles
+        /// nothing. Refusing to say it was over-cautious: the player could see the crag.
         ///
-        /// This is the fog rule, not a nicety: what the fog hides, hiding hides too, and a readout
-        /// worked out from hidden tiles is a readout of hidden tiles.
+        /// Anything short of a hundred when the known ground runs out *is* a question about the
+        /// tiles beyond, so that stays unanswered.
+        ///
+        /// The walk is <see cref="BattleMap.LineBetween"/>, which is the same one
+        /// <see cref="BattleMap.CoverBetween"/> sums, so the figure and the fog check cannot
+        /// disagree about which tiles were involved. A blow from above sums one tile, so it asks
+        /// about one.
         /// </summary>
-        bool KnowsTheGround(MatchController match, FogOfWar fog, int from, int to, bool fromAbove)
+        int KnownCover(MatchController match, FogOfWar fog, int from, int to, bool fromAbove)
         {
-            if (fog == null) return true;
-            if (fromAbove) return fog.IsExplored(to);
+            if (fromAbove)
+            {
+                if (fog != null && !fog.IsExplored(to)) return -1;
+                return match.Map.CoverAt(to);
+            }
 
             match.Map.LineBetween(from, to, coverLine);
-            for (int i = 0; i < coverLine.Count; i++)
-                if (!fog.IsExplored(coverLine[i])) return false;
 
-            return true;
+            int total = 0;
+            for (int i = 0; i < coverLine.Count; i++)
+            {
+                if (fog != null && !fog.IsExplored(coverLine[i])) return -1;
+
+                total += match.Map.CoverAt(coverLine[i]);
+                if (total >= 100) return 100;
+            }
+
+            return total;
         }
 
         /// <summary>The view's own list, so it never shares BattleMap's scratch mid-walk.</summary>

@@ -134,6 +134,21 @@ namespace TilesSkirmish
         public float lungeDistance = 0.42f;
         public float hitFlashStart = 0.42f;
 
+        [Tooltip("How far a fighter who loses a contested tile gets before being thrown off it, as " +
+                 "a fraction of the way there. Just over half, which puts him a foot onto the tile " +
+                 "and shoulder to shoulder with the winner: a loser who stops short never looks like " +
+                 "he was touched, and one who goes further is drawn on top of the winner rather " +
+                 "than against him.")]
+        [Range(0.2f, 0.9f)] public float shoveReach = 0.52f;
+
+        [Tooltip("How far past his own tile the loser is thrown, in tiles, before stepping back onto " +
+                 "it. This is the whole difference between being shoved off and thinking better of it.")]
+        [Range(0f, 0.5f)] public float shoveRecoil = 0.2f;
+
+        [Tooltip("Share of the beat after the collision spent being thrown back, the rest recovering. " +
+                 "The throw is the fast half, so most of it wants to be over early.")]
+        [Range(0.3f, 0.95f)] public float shoveThrow = 0.72f;
+
         [Header("Concealment")]
         [Tooltip("Opacity of a unit standing in the woods. Cover is worth 30% there and the tile " +
                  "blocks line of sight, but nothing on the board said so until you opened the " +
@@ -1686,25 +1701,14 @@ namespace TilesSkirmish
 
                 UnitState unit = match.Units[i];
                 bool isLocal = i == localIndex;
-
-                // A unit that dies this turn stays on screen until the playback finishes.
-                bool existed = playing && match.PrevCells != null && i < match.PrevCells.Length;
-                bool alive = unit.Alive || (playing && existed);
-                bool anchoredAt = fog.IsVisible(unit.Cell)
-                                  || (existed && fog.IsVisible(match.PrevCells[i]));
-
-                // Hiding beats line of sight: a vanished enemy is not drawn even standing in the
-                // open next to you. Your own is always drawn - you need to see the piece you are
-                // giving orders to - just faded, so you can tell you are hidden.
-                bool hiddenFromMe = match.IsHiddenFrom(unit, match.LocalActorNumber);
-                bool show = alive && !hiddenFromMe && (isLocal || anchoredAt);
+                bool show = Drawn(match, fog, i, playing);
 
                 OrderType action = ActionFor(match, i);
 
                 // Turned by the last thing that had a side to it, and left there. Kept up to date
                 // even for a figure that is not drawn, so one that struck west behind the fog is
                 // already facing west the turn it walks back into sight.
-                float turned = FacingFor(match, i, action);
+                float turned = FacingFor(match, fog, i, action, playing);
                 if (turned != 0f) facings[i] = turned;
 
                 units[i].enabled = show;
@@ -1726,7 +1730,7 @@ namespace TilesSkirmish
                 units[i].color = new Color(1f, 1f, 1f,
                     (unit.Alive ? hidden : hidden * 0.35f) * vanished);
 
-                Vector3 position = PositionFor(match, i, action, t, playing);
+                Vector3 position = PositionFor(match, fog, i, action, t, playing);
                 units[i].transform.position = position;
 
                 // The facing is held between turns, not just while the blow plays. A unit that
@@ -1743,6 +1747,108 @@ namespace TilesSkirmish
                 ring.a *= hidden * vanished;
                 rings[i].color = ring;
             }
+        }
+
+        /// <summary>
+        /// Whether this figure is on screen at all for the player sitting here.
+        ///
+        /// Pulled out of the draw loop because the contest animation has to ask it about a unit
+        /// other than the one being drawn - see <see cref="ContestSeen"/> - and two copies of this
+        /// test drifting apart is how the fog gets leaked.
+        /// </summary>
+        static bool Drawn(MatchController match, FogOfWar fog, int index, bool playing)
+        {
+            UnitState unit = match.Units[index];
+
+            // A unit that dies this turn stays on screen until the playback finishes.
+            bool existed = playing && match.PrevCells != null && index < match.PrevCells.Length;
+            if (!unit.Alive && !existed) return false;
+
+            // Hiding beats line of sight: a vanished enemy is not drawn even standing in the open
+            // next to you. Your own is always drawn - you need to see the piece you are giving
+            // orders to - just faded, so you can tell you are hidden.
+            if (match.IsHiddenFrom(unit, match.LocalActorNumber)) return false;
+            if (index == match.LocalUnitIndex()) return true;
+
+            return fog.IsVisible(unit.Cell)
+                   || (existed && fog.IsVisible(match.PrevCells[index]));
+        }
+
+        /// <summary>
+        /// The tile this unit was shouldered off this turn, or -1 - and -1 as well when this player
+        /// is not entitled to know a tile was fought over.
+        ///
+        /// A figure bouncing off a tile says somebody was there to bounce it, which is a readout of
+        /// that somebody's position exactly the way drawing them would be. So the collision is only
+        /// played when the *other* side of it is on screen: if the winner is behind the mist or
+        /// vanished, the loser goes on standing still, which is what the board showed before any of
+        /// this and gives nothing away.
+        ///
+        /// Your own fighter is the exception, and only looks like one. The log already names you as
+        /// having been shouldered off, and the tile is the one you aimed at yourself, so watching
+        /// your own move be refused tells you nothing you did not submit.
+        /// </summary>
+        static int ShoveTarget(MatchController match, FogOfWar fog, int index, bool playing)
+        {
+            if (!playing || match.ShovedOff == null || index >= match.ShovedOff.Length) return -1;
+
+            int cell = match.ShovedOff[index];
+            if (cell < 0) return -1;
+            if (index == match.LocalUnitIndex()) return cell;
+
+            return ContestSeen(match, fog, index, cell, playing) ? cell : -1;
+        }
+
+        /// <summary>
+        /// Whether anyone else in the fight for <paramref name="cell"/> is on screen: the unit that
+        /// took it, or another unit shouldered off it in a deadlock. Without one of them drawn the
+        /// collision has nothing to collide with, and playing it anyway would put a marker on a tile
+        /// the fog is holding.
+        /// </summary>
+        static bool ContestSeen(MatchController match, FogOfWar fog, int index, int cell, bool playing)
+        {
+            for (int j = 0; j < match.Units.Count; j++)
+            {
+                if (j == index) continue;
+
+                bool took = Walked(match, j) && match.Units[j].Cell == cell;
+                bool alsoShoved = j < match.ShovedOff.Length && match.ShovedOff[j] == cell;
+                if (!took && !alsoShoved) continue;
+
+                if (Drawn(match, fog, j, playing)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Whether this unit ended the turn somewhere other than where it began.</summary>
+        static bool Walked(MatchController match, int index)
+        {
+            return match.PrevCells != null && index < match.PrevCells.Length
+                   && match.PrevCells[index] != match.Units[index].Cell;
+        }
+
+        /// <summary>
+        /// Whether this unit is the one that won a contested tile, and so should get there first.
+        ///
+        /// Derived rather than sent: the winner is whoever is standing on a tile somebody else was
+        /// shouldered off, and having walked there rules out the case where the pair were both
+        /// refused a tile a third unit was holding all along.
+        ///
+        /// Gated on the loser being drawn for the same reason the loser's own bounce is. Arriving
+        /// early is only legible as *barging in*, so on its own it would say a fighter you cannot
+        /// see was reaching for that tile.
+        /// </summary>
+        static bool BargedIn(MatchController match, FogOfWar fog, int index, bool playing)
+        {
+            if (!playing || match.ShovedOff == null || !Walked(match, index)) return false;
+
+            int cell = match.Units[index].Cell;
+            for (int j = 0; j < match.ShovedOff.Length && j < match.Units.Count; j++)
+            {
+                if (j == index || match.ShovedOff[j] != cell) continue;
+                if (Drawn(match, fog, j, playing)) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -1773,18 +1879,33 @@ namespace TilesSkirmish
             return (OrderType)match.TurnActions[index];
         }
 
-        Vector3 PositionFor(MatchController match, int index, OrderType action, float t, bool playing)
+        Vector3 PositionFor(MatchController match, FogOfWar fog, int index, OrderType action,
+            float t, bool playing)
         {
             Vector3 target = CellToWorld(match.Units[index].Cell);
             if (!playing || match.PrevCells == null || index >= match.PrevCells.Length) return target;
 
             Vector3 from = CellToWorld(match.PrevCells[index]);
 
+            // Shouldered off: it walks onto the tile like anyone else and is thrown back off it.
+            // The unit ends where it began, so this is drawn from its own tile out and back rather
+            // than between two of them - which is why it has to come before the walk below, whose
+            // whole span would be a cell to itself.
+            int contested = ShoveTarget(match, fog, index, playing);
+            if (contested >= 0)
+                return from + (CellToWorld(contested) - from) * ShoveCurve(t);
+
             // Everything except an attack that stays put walks to where it ended: an ordinary move,
             // a dash, a blink. A skill that does not move at all lerps from a cell to itself.
             if (action == OrderType.Move || ClassLibrary.SkillSlot(action) >= 0)
             {
-                float eased = t * t * (3f - 2f * t);
+                // Winning a contested tile means getting there first, so the walk is compressed into
+                // the run-up to the collision instead of filling the beat. An uncontested walk keeps
+                // the whole beat: arriving early is the thing that reads as barging in, and spending
+                // it on every move would spend it on nothing.
+                float span = BargedIn(match, fog, index, playing) ? MatchController.ShoveAt : 1f;
+                float m = Mathf.Clamp01(t / span);
+                float eased = m * m * (3f - 2f * m);
                 return Vector3.Lerp(from, target, eased);
             }
 
@@ -1803,6 +1924,41 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// Where a shouldered-off fighter is along the line to the tile it lost, as a fraction of
+        /// the way there: it walks on, is thrown back past its own ground, and steps onto it.
+        ///
+        /// Three beats rather than one curve, because the middle one is the whole point. A single
+        /// ease back to zero reads as a fighter changing its mind; being hurled past the tile it
+        /// started on and having to walk back reads as having been hit. The recovery is the short
+        /// tail on the end so the figure is standing still, on its own tile, before the beat ends
+        /// and the board snaps to the resolved state.
+        /// </summary>
+        float ShoveCurve(float t)
+        {
+            const float clash = MatchController.ShoveAt;
+
+            if (t <= clash)
+            {
+                float k = Mathf.Clamp01(t / clash);
+                return shoveReach * k * k * (3f - 2f * k);
+            }
+
+            float after = Mathf.Clamp01((t - clash) / (1f - clash));
+
+            if (after < shoveThrow)
+            {
+                // Hurled, and decelerating the whole way: nearly all of the ground is given up in
+                // the first instant, which is what separates a shove from a retreat.
+                float a = after / shoveThrow;
+                float thrown = 1f - (1f - a) * (1f - a) * (1f - a);
+                return Mathf.Lerp(shoveReach, -shoveRecoil, thrown);
+            }
+
+            float b = (after - shoveThrow) / (1f - shoveThrow);
+            return Mathf.Lerp(-shoveRecoil, 0f, b * b * (3f - 2f * b));
+        }
+
+        /// <summary>
         /// Which way this turn asks a figure to face: -1 for left, +1 for right, and **0 for no
         /// opinion**.
         ///
@@ -1816,7 +1972,8 @@ namespace TilesSkirmish
         /// that remembers, so a unit that turned west and then waited goes on facing west instead of
         /// snapping back to the side the art happens to be drawn on.
         /// </summary>
-        static float FacingFor(MatchController match, int index, OrderType action)
+        static float FacingFor(MatchController match, FogOfWar fog, int index, OrderType action,
+            bool playing)
         {
             if (match.Map == null || match.PrevCells == null || index >= match.PrevCells.Length) return 0f;
 
@@ -1827,6 +1984,11 @@ namespace TilesSkirmish
             // blinking clear still faces the tile it named.
             if (action != OrderType.Move && match.TurnTargets != null && index < match.TurnTargets.Length)
                 to = match.TurnTargets[index];
+
+            // A fighter being shoved off a tile is turned towards it, not towards wherever it is
+            // standing - which, having lost, is where it started, and so no direction at all.
+            int contested = ShoveTarget(match, fog, index, playing);
+            if (contested >= 0) to = contested;
 
             if (from < 0 || to < 0) return 0f;
 

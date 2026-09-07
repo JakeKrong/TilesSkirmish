@@ -57,6 +57,9 @@ tile is mine* is a plan, and *I probably get it* is not. Ties are usually two of
 anyway, where a standoff reads as fair. `ResolveMovement` is the one place to change if you would
 rather roll for it.
 
+The contest is played out rather than merely settled — see
+[Two fighters, one tile](#two-fighters-one-tile).
+
 Nothing else reads Strength. It is not damage and not a carry limit.
 
 ## Classes
@@ -493,6 +496,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
   (`blastPreviewLift`, `blastPreviewBoost`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneWallColor`, `zoneDoomedColor`).
+- How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`).
+  The beat they meet on is `MatchController.ShoveAt`, shared with the thud rather than duplicated.
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
 
 ## Turn playback
@@ -502,10 +507,47 @@ A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `reso
 
 - movers walk from their old tile to the new one on a smoothstep curve
 - attackers lunge toward their target and settle back
+- two fighters who wanted one tile collide on it, and the loser is thrown back off
 - units switch to their **attack** or **guard** artwork for the beat
 - hit bursts flash at 42% through, so the blow lands after the swing
 - a unit killed this turn stays on screen, faded, until playback ends
 - a win is held back until the killing blow has finished playing
+
+### Two fighters, one tile
+
+Losing a contested tile used to be silent. The rules settle it — the stronger fighter takes the
+ground and the weaker stays put — but *staying put* is what Hold looks like, so a move that was
+made, fought for and lost was drawn as no move at all. The only word for it was a line in the log,
+and the board contradicted it.
+
+Both of them now walk onto the tile. The winner's walk is **compressed into the run-up** so it
+arrives at `MatchController.ShoveAt` (55% through the beat) instead of filling it, because getting
+there first is what winning the tile means. The loser reaches `shoveReach` — just over half way,
+far enough to put a foot on the tile and stand shoulder to shoulder — and is thrown back from
+exactly that moment: hard and decelerating for `shoveThrow` of what is left, out past its own
+ground by `shoveRecoil`, then a short step back onto the tile it started on. An uncontested walk is
+untouched and still spends the whole beat.
+
+The overshoot is the part that carries it. A single ease back to the starting tile reads as a
+fighter *thinking better of it*; being hurled past your own ground and having to walk back is what
+being hit looks like. A deadlock — equal Strength, so neither takes the tile — plays as both of
+them doing this at once, which is exactly the fact the rules are stating.
+
+`ShovedOff` carries the contested tile per unit in the turn payload. It is there for the view alone:
+by the time the turn is resolved a fighter that lost a tile and one that never moved are the same
+unit standing on the same cell, and only one of them was shoved.
+
+**The collision is only drawn when its other half is on screen.** A figure bouncing off a tile says
+somebody was standing there to bounce it, which is a readout of that somebody's position exactly the
+way drawing them would be — the same rule that keeps the Rogue's arrival puff off everyone else's
+screen and cover figures off unexplored ground. So if the winner is behind the mist or vanished, the
+loser goes on standing still, the way the board always showed it. Your own fighter is the one
+exception and only looks like one: the log already names you as having been shouldered off, and the
+tile is the one you aimed at yourself.
+
+The thud is the impact clip a fourth lower and softer, played once for the whole turn's shoving on
+the same beat. A shove is a collision and not a wound, and at its own pitch that clip is the sound
+of a blow landing.
 
 ### A blocked shot dies on the thing that stopped it
 
@@ -713,6 +755,7 @@ gets a blast in its own colour without another branch in the renderer.
 | Bird launch | flies straight to the scouted tile over t 0.08 - 0.68, mirrored to its heading but never rotated - a banking bird flying west would be upside down |
 | Blast | a white core snapping open at t 0.42, two shockwaves out to t 0.86, embers thrown clear, and fire on every covered tile burning down to smoke by t 0.94 |
 | Volley | the shot climbs away over t 0.04 - 0.20, then one arrow falls on each struck tile, landing over t 0.32 - 0.46 and standing in the ground until t 0.68 |
+| Shove | both fighters converge on the contested tile by t 0.55, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |
 | Vanish shroud | a cloud and a ring closing *in* on the caster to t 0.45, then a puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |

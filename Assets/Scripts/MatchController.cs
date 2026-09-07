@@ -126,12 +126,25 @@ namespace TilesSkirmish
         public byte[] TurnActions { get; private set; }
         public int[] TurnTargets { get; private set; }
 
+        /// <summary>
+        /// For each unit, the tile it was shouldered off this turn, or -1. Set only where another
+        /// mover wanted the same ground: a walk refused because someone was already standing there
+        /// is not a contest and stays -1.
+        ///
+        /// It exists purely so the view can play the contest out, and the simulation has no use for
+        /// it once <see cref="ResolveMovement"/> has returned - a unit that lost a tile simply did
+        /// not move, and its cell in the payload already says that. Without it the refusal was
+        /// silent, and a tile fought for and lost looked exactly like Hold.
+        /// </summary>
+        public int[] ShovedOff { get; private set; }
+
         bool pendingFinish;
         int pendingWinner = -1;
         bool[] prevAlive;
         bool warned;
         bool swingPlayed;
         bool impactPlayed;
+        bool shovePlayed;
 
         /// <summary>Absolute Photon ServerTimestamp (ms) at which the next turn resolves.</summary>
         int nextDeadline;
@@ -156,6 +169,15 @@ namespace TilesSkirmish
 
         const float SwingAt = 0.15f;
         const float ImpactAt = 0.42f;
+
+        /// <summary>
+        /// The beat on which two units contesting one tile meet. The winner's walk is compressed to
+        /// arrive here and the loser is thrown back from here, so this is the instant of the shove -
+        /// and the instant its thud has to sound. Shared with the view rather than kept as a second
+        /// number in <see cref="BattleView"/>, because a sound drifting off the frame it belongs to
+        /// is the one thing everybody notices.
+        /// </summary>
+        public const float ShoveAt = 0.55f;
 
         /// <summary>
         /// Both counters tick down on the turn they are set, so the number is inclusive of the cast
@@ -239,6 +261,7 @@ namespace TilesSkirmish
 
                 if (!swingPlayed && ResolveT >= SwingAt) { swingPlayed = true; PlaySwingSounds(); }
                 if (!impactPlayed && ResolveT >= ImpactAt) { impactPlayed = true; PlayImpactSounds(); }
+                if (!shovePlayed && ResolveT >= ShoveAt) { shovePlayed = true; PlayShoveSounds(); }
 
                 RenderNow();
 
@@ -483,6 +506,26 @@ namespace TilesSkirmish
             if (blast) AudioBank.PlayFire();
             if (blink) AudioBank.PlayTeleport();
             if (guard) AudioBank.PlayShield();
+        }
+
+        /// <summary>
+        /// One thud for all the shoving in a turn, on the beat the figures meet.
+        ///
+        /// It is the impact clip dropped a fourth and played softly: a body-check is a collision,
+        /// not a wound, and at its own pitch that clip is the sound of a blow landing. Gated on
+        /// hearing the unit that was shoved, like every other sound - the clip is not positional,
+        /// so it gives away no more than the log line naming them already does.
+        /// </summary>
+        void PlayShoveSounds()
+        {
+            if (ShovedOff == null) return;
+
+            for (int i = 0; i < Units.Count && i < ShovedOff.Length; i++)
+            {
+                if (ShovedOff[i] < 0 || !AudibleAt(i)) continue;
+                AudioBank.PlayShove();
+                break;
+            }
         }
 
         void PlayImpactSounds()
@@ -1136,9 +1179,11 @@ namespace TilesSkirmish
             warned = false;
             swingPlayed = false;
             impactPlayed = false;
+            shovePlayed = false;
             CursorCell = -1;
             CursorShown = false;
             PrevCells = null;
+            ShovedOff = null;
             TurnActions = null;
             TurnTargets = null;
             ResolveT = 1f;
@@ -1281,6 +1326,10 @@ namespace TilesSkirmish
             // so one slot at most - which is why this is an index rather than a flag per slot.
             var usedSlot = new int[count];
 
+            // The tile each unit was shouldered off, or -1. Filled by ResolveMovement and read by
+            // nothing here - it travels in the payload for the view to animate.
+            var shoved = new int[count];
+
             DropDepartedPlayers(log);
 
             for (int i = 0; i < count; i++)
@@ -1291,10 +1340,11 @@ namespace TilesSkirmish
                     : new Order(OrderType.Wait, Units[i].Cell);
                 Units[i].Guarding = false;
                 usedSlot[i] = -1;
+                shoved[i] = -1;
             }
 
             ResolveGuards(acting, usedSlot, log);
-            ResolveMovement(acting, usedSlot, log);
+            ResolveMovement(acting, usedSlot, shoved, log);
             ResolveOffence(acting, usedSlot, damage, hits, log);
             ResolveZone(damage, log);
             ApplyDamage(acting, damage, log);
@@ -1323,7 +1373,7 @@ namespace TilesSkirmish
                 log.AppendLine(Ink.Tint(Ink.ZoneWarn,
                     "The mists stir. Safe ground shrinks at the end of this turn."));
 
-            BroadcastTurn(acting, hits, log.ToString(), startCells, startAlive);
+            BroadcastTurn(acting, hits, log.ToString(), startCells, startAlive, shoved);
             CheckForWinner();
         }
 
@@ -1371,8 +1421,11 @@ namespace TilesSkirmish
         /// <summary>
         /// Moves are simultaneous: two units that want the same tile both stay put, and a unit
         /// cannot walk into a tile whose occupant is not leaving.
+        ///
+        /// <paramref name="shoved"/> comes back holding the contested tile for everyone who lost
+        /// one, so the view can play the collision rather than leaving the loser standing still.
         /// </summary>
-        void ResolveMovement(Order[] acting, int[] usedSlot, StringBuilder log)
+        void ResolveMovement(Order[] acting, int[] usedSlot, int[] shoved, StringBuilder log)
         {
             int count = Units.Count;
             var destination = new int[count];
@@ -1477,6 +1530,12 @@ namespace TilesSkirmish
             {
                 if (!blocked[i]) continue;
                 moving[i] = false;
+
+                // Kept for the view, which walks the loser onto the tile and throws it back off.
+                // Recorded here rather than derived later: once the loop below has run, a unit that
+                // lost a contest and one that walked into an occupied tile are both just a unit
+                // standing where it started, and only one of them was shoved.
+                shoved[i] = destination[i];
 
                 log.AppendLine(Ink.Tint(Ink.Mute, outmuscled[i]
                     ? Units[i].Nick + " is shouldered off the tile."
@@ -1820,7 +1879,8 @@ namespace TilesSkirmish
             }
         }
 
-        void BroadcastTurn(Order[] acting, List<int> hits, string log, int[] startCells, byte[] startAlive)
+        void BroadcastTurn(Order[] acting, List<int> hits, string log, int[] startCells,
+            byte[] startAlive, int[] shoved)
         {
             int count = Units.Count;
             var cells = new int[count];
@@ -1846,7 +1906,7 @@ namespace TilesSkirmish
             var payload = new object[]
             {
                 TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
-                nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks()
+                nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks(), shoved
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -1904,6 +1964,10 @@ namespace TilesSkirmish
             PrevCells = (int[])d[11];
             var startAlive = (byte[])d[12];
 
+            // Same reason as PrevCells: the master has already thrown away the fact that anybody
+            // was refused a tile, so it comes back off its own wire like everyone else's.
+            ShovedOff = (int[])d[16];
+
             prevAlive = new bool[startAlive.Length];
             for (int i = 0; i < startAlive.Length; i++) prevAlive[i] = startAlive[i] != 0;
 
@@ -1939,6 +2003,7 @@ namespace TilesSkirmish
             ResolveT = 0f;
             swingPlayed = false;
             impactPlayed = false;
+            shovePlayed = false;
 
             hud.Refresh();
             RenderNow();

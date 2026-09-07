@@ -10240,6 +10240,9 @@ MonoBehaviour:
   aimLabelScale: 0.19
   lungeDistance: 0.42
   hitFlashStart: 0.42
+  shoveReach: 0.52
+  shoveRecoil: 0.2
+  shoveThrow: 0.72
   concealedAlpha: 0.55
   vanishedAlpha: 0.42
 --- !u!4 &1804913124

@@ -30,7 +30,8 @@ in `Assets/Art/Skills` is external and never painted over; that pass only enforc
 Each turn you choose exactly one order, then click a highlighted tile to commit it. The three orders
 every class always has hold the number row — `1` Move, `2` Attack, `3` Hold — and skills sit on the
 letters beside them, `Q` then `W`. Split that way, nothing you have learned moves when you change
-class, and the order bar reads left to right in the same order as the keyboard.
+class, and the order bar carries only those three - the skills are cast from their own tiles in the
+unit panel, which already show the art, the cooldown and the key.
 
 | Order | Effect |
 | --- | --- |
@@ -79,8 +80,10 @@ running the same build. Treat a balance change as a version bump.
 
 A class fills up to `ClassLibrary.MaxSkills` skill slots (currently two) and one `PassiveKind`.
 Slot 0 is the signature skill: it is the one the unit panel shows the art for, and the one a class
-with a single ability fills. Raising the slot count widens the order bar and the per-unit cooldown
-array inside every turn payload, so it is a deliberate cost rather than a free knob.
+with a single ability fills. Raising the slot count adds a tile to the unit panel and widens the
+per-unit cooldown array inside every turn payload, so it is a deliberate cost rather than a free
+knob. It no longer widens the order bar: that was the other half of the cost until the skills
+moved off it.
 
 ### Sword Cleave
 
@@ -579,6 +582,49 @@ ellipse at its feet, derived from the actor number, with the local player's in g
 Note that only the Knight has a self-guard skill, so the archer / mage / rogue guard poses are
 generated but currently unused - they are there for whenever those classes get a defensive ability.
 
+A weapon is laid out by one routine rather than per pose. `Sword` walks an axis from the hand -
+pommel, dark leather grip, crossguard, then a blade that tapers to a point - so the three Knight
+poses cannot disagree about where the hilt ends. They used to: the idle sword was a single steel
+capsule with the guard crossing its middle, which read as a blade pointing both ways, and the guard
+pose's was a bare stick with no hilt and nothing joining it to the arm, so it read as a sword lying
+on the tile behind him. A fist drawn last, over the grip, is what makes the weapon held rather than
+merely adjacent.
+
+In the guard pose both hands are on the shield, so the sword hangs point-down behind it, high
+enough that its crossguard clears the rim - the whole hilt is hidden and only blade and point show
+below. That is why the guard's stance is wider than the idle's: the gap between the boots is what
+the blade is read against, and squeezed between idle-width legs it read as a third leg. The shield
+carries its gold cross in every pose, not just this one - the side-on shield's cross keeps a
+legible bar weight rather than being scaled straight down from the front-on one, which would put it
+under a pixel wide.
+
+Every figure is painted facing right, and `BattleView` mirrors it to face left. `FacingFor` reads
+the turn being played - the target cell for anything aimed, the destination for a plain walk - and
+turns the sprite towards it, so a Knight swinging west swings at what he is hitting rather than away
+from it.
+
+It answers three things, not two: left, right, or **nothing**. A Wait, or a blow struck straight up
+the board, has no side to it and does not turn anyone - the figure holds the way it was last turned,
+through that wait and through every beat after playback ends. A unit that spun back to face right
+the moment its swing finished read as the animation being over rather than as the unit standing
+where it left off.
+
+Holding it means remembering it, and `BattleView.facings` is the one thing the view keeps about a
+unit rather than reading off the match. It has to be: the turn payload carries the turn being played
+and nothing before it, so a unit that struck west three turns ago and has waited since has no
+direction left in the state to derive one from. It is cosmetic and it costs nothing on the wire -
+every figure starts facing right, so a client that joins late simply agrees a little later. The
+scouting bird needs no memory at all: it is turned away from the archer who sent it, which is the
+direction it flew in on, and it never moves once placed.
+
+Mirroring gives left and right, not up and down, so the Knight's attack pose is still a whole body
+rather than the idle with the sword moved: a blow struck north cannot point at anything and has to
+read as a swing on its own terms - a stride, the weight forward, the plume trailing behind the helm,
+and the blade swept out into empty canvas where nothing else in the figure competes with it. The
+legs are the rear one braced under the hip and the front one bent at the knee onto a planted foot -
+two thin capsules thrown out at opposite angles, which is what the stride was first drawn as, read
+as flailing under a torso this wide.
+
 Three more, `unit_bird_0..2`, are the Archer's scout - one wingbeat, cycled 0-1-2-1 so no frame of
 the loop shows it holding still. The wings carry the whole read at the size it is drawn, so they
 are painted large and the body small; a bird in true proportion just looks like a dart.
@@ -637,17 +683,54 @@ order is not cancelled** - pick another action to replace it.
 
 Effect sprites are single frames placed and scaled against the playback clock, not sprite sheets:
 
+Which one a skill gets is decided by its `SkillDef` fields, never by the class holding it. A blast
+whose `Cover` is `FromAbove` is drawn as a volley rather than as a throw - the same field that tells
+the aim overlay to withhold its line, because a blow that never crossed the ground should not be
+drawn crossing it either. The Mage's Fireball ignores cover rather than arcing over it, so it keeps
+the mote and the burst ring; give a second class a lobbed blast and it gets the arrows for free.
+
+Both blast effects put something on every tile they cover, and both take those tiles from
+`MatchController.BlastCells` - the call the resolver strikes through - so what is drawn on is what
+took damage, the same argument as the cleave arc. The volley drops an arrow on each; the Fireball
+sets each alight. Each is placed and staggered by a hash of its own cell, so every client sees the
+same patter with nothing sent to arrange it, and **each is withheld on a tile the viewer cannot
+see**: fire or an arrow on unexplored ground reports that ground as plainly as drawing what stands
+on it. The volley's shot leaving is withheld the same way unless the Archer's own tile is visible.
+A projectile crossing the board is meant to be seen coming; an arrow springing out of nothing and
+vanishing is only a marker on the tile it sprang from.
+
+The Fireball was one ring expanding and fading, which is a fine shape for a shockwave and no shape
+at all for an explosion - it read as a bubble being blown. What carries it now is the core: it snaps
+to full in a couple of frames and decays, where the ring it replaced eased open over half the beat.
+Everything in it is tinted from what the class throws, so a second thrower with a different mote
+gets a blast in its own colour without another branch in the renderer.
+
 | Effect | Timing |
 | --- | --- |
 | Arrow / mote | crosses from shooter to target over t 0.10 - 0.46 |
 | Slash | sweeps through 64 degrees at the target over t 0.32 - 0.72 |
 | Cleave arc | a tapered blade swept 90 degrees across the three struck tiles, t 0.18 - 0.78 |
-| Bird launch | flies straight to the scouted tile over t 0.08 - 0.68, unrotated - a banking bird flying west would be upside down |
-| Blast ring | expands and fades from t 0.38 |
+| Bird launch | flies straight to the scouted tile over t 0.08 - 0.68, mirrored to its heading but never rotated - a banking bird flying west would be upside down |
+| Blast | a white core snapping open at t 0.42, two shockwaves out to t 0.86, embers thrown clear, and fire on every covered tile burning down to smoke by t 0.94 |
+| Volley | the shot climbs away over t 0.04 - 0.20, then one arrow falls on each struck tile, landing over t 0.32 - 0.46 and standing in the ground until t 0.68 |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |
-| Vanish shroud | closes *in* on the caster to t 0.45, then a fainter puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
-| Bolt strike | a ring collapsing onto the struck tile over t 0.20 - 0.80, with no travel to draw |
+| Vanish shroud | a cloud and a ring closing *in* on the caster to t 0.45, then a puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
+| Wayward Bolt | gathers on the caster's staff to t 0.24 and is let go upward by t 0.36; over the target, a ring collapses to t 0.38 and lightning falls - three strokes flashed hard, dim, hard, out by t 0.56 |
+
+The Bolt is the one effect with two ends and nothing in between, and they are **gated separately**:
+the wind-up needs the caster's tile to be visible, the strike needs the struck tile, and neither
+stands in for the other. That is the skill working as designed rather than an edge case - it is cast
+without range or line of sight, so from the target's end it should be a stroke out of a clear sky,
+and from the caster's end a spark going up over a board where nothing happens that you can see.
+
+`fx_lightning_0..2` are three separate strokes rather than one flashed on and off. The channel is
+redrawn between flashes instead of re-lit, because a single frame brightening and dimming reads as
+a light being switched rather than as a strike; every path ends near the middle of the sprite so the
+point of contact does not wander off the tile from one frame to the next. Each is drawn far wider
+than it looks in the file - stood on the struck tile it is stretched about three times taller than
+it is wide, which flattens every kink towards vertical, so the zigzag is authored at the shape it is
+*displayed* at, the same argument as the 9-sliced frames being drawn at the size they are shown.
 
 Fifteen sound effects are synthesised by the setup script into `Assets/Audio` - additive tones plus
 filtered noise written straight to WAV, no external assets. `AudioBank` plays them through a
@@ -775,7 +858,10 @@ whatever the cursor is on, so inspecting works without a mouse. It reports:
 - terrain name and its icon, with the full trait list (cover, line of sight, passability)
 - **that it is inside the mists**, when it is — safe ground says nothing at all
 - how many tiles away it is from your unit
-- the occupant, if one is **currently visible**: name, class, HP and what it hits for
+- the occupant, if one is **currently visible**: name and class, then a row of icons carrying
+  health, strength, and its attack's damage and range - the last two set close together with a gap
+  before them, because they are one fact about one attack rather than two loose numbers, and reading
+  them as a pair is what tells you whether you are standing inside its reach
 
 The zone line only appears for dead ground. Safe is almost the whole board almost all of the time,
 and a row reading "normal" on nearly every tile teaches a player to stop reading the panel — the
@@ -786,6 +872,11 @@ board already carries three separate cues for where the ring is.
 fixed side — `Ink.Warn` already means "worth noticing before it costs you". The list also gives a
 **crag** a cover line despite it being ground nobody can stand on, which would have been noise before
 and is now the most important thing about it.
+
+The line is the figure and nothing else - "30% cover". It used to read "30% cover, crossed or
+stood in", which is the rule stated correctly and four extra words on a line you read on every
+tile you point at. That the figure counts both ways is what the amber is already saying, and it
+is written out once here rather than on every hover.
 
 What the panel does *not* carry is the cover on the shot you are lining up. That reads on the board
 instead — see [Aiming reads on the board](#aiming-reads-on-the-board).
@@ -1160,8 +1251,8 @@ that matter back under version control as intent rather than coordinates, behind
 | Menu item | Does |
 | --- | --- |
 | `Rebuild Lobby Layout` | The two-column lobby and the character sheet |
-| `Rebuild Order Bar` | The five order buttons, cloning the second skill button from the first |
-| `Rebuild Unit Panel` | The in-battle unit panel and its row of skill tiles |
+| `Rebuild Order Bar` | The three order buttons |
+| `Rebuild Unit Panel` | The in-battle unit panel, its row of skill tiles, and the tile inspector's stat row |
 | `Build Backdrops` | Backdrop + scrim behind the Great Hall |
 | `Convert UI to TextMeshPro` | One-shot migration; a no-op once there is no legacy `Text` left |
 | `Rewire UI References` | Reconnects `LobbyUI` / `BattleHUD` fields by path |
@@ -1209,19 +1300,36 @@ sits still.
 
 ### The unit panel in battle
 
-Not the same panel, and deliberately shorter: class, name, **health, damage, sight**, then a row of
-skill art with the turns left painted over anything still recharging.
+Not the same panel, and deliberately shorter: class, name, **health, strength, sight**, then a row
+of skill art with the turns left painted over anything still recharging.
 
-Attack range and move range are not here either, for the same reasons as above. The skill row used
+Attack range and move range are not here, for the reasons above, and neither is the attack's damage
+any more - it is a property of the attack, said on the attack's own row in the lobby, and it never
+moves during a match. Strength took the slot because it is said nowhere else in battle and it
+settles every tile two people step into at once, which is a thing you decide moves on. The skill row used
 to be one picture beside a stack of *"Shadowstep — ready in 2"* lines, which spent the panel's whole
 width restating what a number on the icon says. Hovering a tile is what gets you the words, in the
 [tile inspector](#it-doubles-as-the-skill-inspector) below.
 
+The tiles sit **beside** the three stats rather than under them. Three short numbers left a
+panel width of nothing to their right, and the 88px that buys goes to the inspector below, which
+is the panel that actually runs out of room - it carries a whole skill description when you rest
+on one of these tiles.
+
+Each tile carries its key in the bottom-right corner and its cooldown **across the middle of the
+art**, under a scrim. The number used to be a chip in the same corner the key is in now, which is
+where you put something a player is allowed to miss - and the turns left on a skill is the one
+thing about a recharging one you have to read. The tile is also the button: clicking it casts,
+because the order bar no longer has anything to click.
+
 ### Layout budget
 
 The left column is derived, not eyeballed: 720 reference height, minus the 68px top bar, 10px timer
-rail and 104px order bar, leaves 538px. That carries the 292px unit panel, a 12px gap and the 228px
-tile inspector; the log matches the same span on the right. The board is 15 world units tall, so the
+rail and 104px order bar, leaves 538px. That carries the 204px unit panel, a 12px gap and the
+tile inspector, which starts at 228px and grows downward into the 94px still under it; the log
+matches the same span on the right. The unit panel was 292px until its skill tiles came up
+beside its stats, and every one of those 88px went to the inspector, which had 6px of slack
+before and now has room for the longest skill description a class can hold. The board is 15 world units tall, so the
 game camera runs at orthographic size 10.2 centred at y -0.37 to sit inside that column without the
 top row slipping under the timer rail.
 

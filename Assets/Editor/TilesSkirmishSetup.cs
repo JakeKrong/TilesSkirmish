@@ -441,48 +441,159 @@ public static class TilesSkirmishSetup
         return Over(body, ground.Pixels);
     }
 
+    /// <summary>
+    /// Lays a sword out along an axis: pommel, dark grip, crossguard, then a blade that comes to a
+    /// point. One routine because the three poses kept disagreeing about where the hilt ended - the
+    /// idle sword was a single steel capsule with the guard crossing its middle, which read as a
+    /// blade pointing both ways. The grip is leather rather than steel for the same reason: at 96px
+    /// a same-coloured grip is just more blade.
+    /// </summary>
+    static void Sword(Canvas2D c, float handX, float handY, float degrees, float length,
+        float width, float guardHalf, bool fist)
+    {
+        const float grip = 0.17f;
+
+        float radians = degrees * Mathf.Deg2Rad;
+        float dx = Mathf.Cos(radians), dy = Mathf.Sin(radians);
+        float px = -dy, py = dx;
+
+        // Distance measured along the blade from the hand, offset sideways for the crossguard.
+        Vector2 At(float along, float across)
+        {
+            return new Vector2(handX + dx * along + px * across, handY + dy * along + py * across);
+        }
+
+        Vector2 pommel = At(-grip * 0.62f, 0f);
+        Vector2 gripBase = At(-grip * 0.5f, 0f);
+        Vector2 gripTop = At(grip * 0.5f, 0f);
+        Vector2 guardA = At(grip * 0.55f, guardHalf);
+        Vector2 guardB = At(grip * 0.55f, -guardHalf);
+        Vector2 bladeBase = At(grip * 0.55f + 0.05f, 0f);
+        Vector2 bladeTaper = At(grip * 0.55f + length - 0.16f, 0f);
+        Vector2 tip = At(grip * 0.55f + length, 0f);
+
+        c.Ellipse(pommel.x, pommel.y, 0.045f, 0.045f, Gold);
+        c.Capsule(gripBase.x, gripBase.y, gripTop.x, gripTop.y, 0.035f, LeatherDark);
+        c.Capsule(guardA.x, guardA.y, guardB.x, guardB.y, 0.030f, Gold);
+        c.Capsule(bladeBase.x, bladeBase.y, bladeTaper.x, bladeTaper.y, width, Steel);
+        c.Tri(new Vector2(bladeTaper.x + px * width, bladeTaper.y + py * width),
+              new Vector2(bladeTaper.x - px * width, bladeTaper.y - py * width), tip, Steel);
+
+        // The fist last, over the grip, so the sword is held rather than merely adjacent to the arm.
+        if (fist) c.Ellipse(handX, handY, 0.058f, 0.058f, SteelDark);
+    }
+
+    /// <summary>
+    /// The Knight's shield: steel rim, blue field, gold cross. The cross is not scaled straight down
+    /// from the guard pose's - a bar that thin stops reading at 96px - so it keeps a legible weight
+    /// and gives up length instead.
+    /// </summary>
+    static void KnightShield(Canvas2D c, float cx, float cy)
+    {
+        c.Box(cx, cy, 0.15f, 0.27f, 0.07f, SteelDark);
+        c.Box(cx, cy, 0.10f, 0.22f, 0.05f, KnightBlue);
+        c.Box(cx, cy, 0.032f, 0.15f, 0.02f, Gold);
+        c.Box(cx, cy + 0.063f, 0.080f, 0.032f, 0.02f, Gold);
+    }
+
     static void DrawKnight(Canvas2D c, UnitPose pose)
     {
-        float lean = pose == UnitPose.Attack ? 0.08f : 0f;
-        float drop = pose == UnitPose.Guard ? -0.07f : 0f;
-
-        c.Capsule(lean - 0.14f, -0.76f + drop, lean - 0.12f, -0.34f + drop, 0.085f, SteelDark);
-        c.Capsule(lean + 0.14f, -0.76f + drop, lean + 0.12f, -0.34f + drop, 0.085f, SteelDark);
-
-        c.Box(lean, -0.08f + drop, 0.25f, 0.29f, 0.09f, Steel);
-        c.Box(lean, -0.12f + drop, 0.11f, 0.25f, 0.03f, KnightBlue);
-        c.Ellipse(lean - 0.27f, 0.13f + drop, 0.13f, 0.10f, Steel);
-        c.Ellipse(lean + 0.27f, 0.13f + drop, 0.13f, 0.10f, Steel);
-
-        c.Ellipse(lean, 0.38f + drop, 0.19f, 0.20f, Steel);
-        c.Box(lean, 0.36f + drop, 0.17f, 0.045f, 0.02f, new Color(0.13f, 0.14f, 0.18f));
-        c.Box(lean, 0.61f + drop, 0.035f, 0.11f, 0.02f, Crimson);
-
-        if (pose == UnitPose.Guard)
+        if (pose == UnitPose.Attack)
         {
-            c.Capsule(lean + 0.30f, -0.42f + drop, lean + 0.44f, 0.05f + drop, 0.04f, Steel);
-            c.Box(lean, -0.06f + drop, 0.30f, 0.34f, 0.09f, SteelDark);
-            c.Box(lean, -0.06f + drop, 0.24f, 0.28f, 0.07f, KnightBlue);
-            c.Box(lean, -0.06f + drop, 0.045f, 0.24f, 0.02f, Gold);
-            c.Box(lean, 0.02f + drop, 0.20f, 0.045f, 0.02f, Gold);
+            DrawKnightAttack(c);
             return;
         }
 
-        float shieldX = pose == UnitPose.Attack ? -0.34f : -0.40f;
-        c.Box(lean + shieldX, -0.05f + drop, 0.15f, 0.27f, 0.07f, SteelDark);
-        c.Box(lean + shieldX, -0.05f + drop, 0.10f, 0.22f, 0.05f, KnightBlue);
+        if (pose == UnitPose.Guard)
+        {
+            DrawKnightGuard(c);
+            return;
+        }
 
-        if (pose == UnitPose.Attack)
-        {
-            c.Capsule(lean + 0.26f, 0.14f, lean + 0.76f, 0.72f, 0.05f, Steel);
-            c.Capsule(lean + 0.18f, 0.28f, lean + 0.38f, 0.06f, 0.038f, Gold);
-        }
-        else
-        {
-            c.Capsule(lean + 0.40f, -0.30f, lean + 0.40f, 0.56f, 0.045f, Steel);
-            c.Capsule(lean + 0.28f, 0.16f, lean + 0.52f, 0.16f, 0.038f, Gold);
-            c.Ellipse(lean + 0.40f, -0.36f, 0.06f, 0.06f, Gold);
-        }
+        c.Capsule(-0.14f, -0.76f, -0.12f, -0.34f, 0.085f, SteelDark);
+        c.Capsule(0.14f, -0.76f, 0.12f, -0.34f, 0.085f, SteelDark);
+
+        c.Box(0f, -0.08f, 0.25f, 0.29f, 0.09f, Steel);
+        c.Box(0f, -0.12f, 0.11f, 0.25f, 0.03f, KnightBlue);
+        c.Ellipse(-0.27f, 0.13f, 0.13f, 0.10f, Steel);
+        c.Ellipse(0.27f, 0.13f, 0.13f, 0.10f, Steel);
+
+        c.Ellipse(0f, 0.38f, 0.19f, 0.20f, Steel);
+        c.Box(0f, 0.36f, 0.17f, 0.045f, 0.02f, new Color(0.13f, 0.14f, 0.18f));
+        c.Box(0f, 0.61f, 0.035f, 0.11f, 0.02f, Crimson);
+
+        KnightShield(c, -0.40f, -0.05f);
+
+        c.Capsule(0.30f, 0.09f, 0.42f, -0.02f, 0.05f, Steel);
+        Sword(c, 0.42f, -0.02f, 90f, 0.62f, 0.045f, 0.125f, true);
+    }
+
+    /// <summary>
+    /// The guard pose. Both hands are on the shield, so the sword hangs point-down behind it and
+    /// only the crossguard and blade show below the rim - which means the feet have to make room:
+    /// the stance is wider than the idle's, and the gap between the boots is what the blade is
+    /// read against. Squeezed between idle-width legs it read as a third leg instead.
+    /// </summary>
+    static void DrawKnightGuard(Canvas2D c)
+    {
+        const float drop = -0.07f;
+
+        c.Capsule(-0.18f, -0.41f + drop, -0.20f, -0.76f, 0.085f, SteelDark);
+        c.Capsule(0.18f, -0.41f + drop, 0.20f, -0.76f, 0.085f, SteelDark);
+
+        c.Box(0f, -0.08f + drop, 0.25f, 0.29f, 0.09f, Steel);
+        c.Box(0f, -0.12f + drop, 0.11f, 0.25f, 0.03f, KnightBlue);
+        c.Ellipse(-0.27f, 0.13f + drop, 0.13f, 0.10f, Steel);
+        c.Ellipse(0.27f, 0.13f + drop, 0.13f, 0.10f, Steel);
+
+        c.Ellipse(0f, 0.38f + drop, 0.19f, 0.20f, Steel);
+        c.Box(0f, 0.36f + drop, 0.17f, 0.045f, 0.02f, new Color(0.13f, 0.14f, 0.18f));
+        c.Box(0f, 0.61f + drop, 0.035f, 0.11f, 0.02f, Crimson);
+
+        // Before the shield, and hung high enough that the crossguard clears its rim: the whole
+        // hilt is behind the shield, and only blade and point show below.
+        Sword(c, 0f, -0.30f, -90f, 0.43f, 0.050f, 0.130f, false);
+
+        c.Box(0f, -0.04f + drop, 0.30f, 0.33f, 0.09f, SteelDark);
+        c.Box(0f, -0.04f + drop, 0.24f, 0.27f, 0.07f, KnightBlue);
+        c.Box(0f, -0.04f + drop, 0.045f, 0.23f, 0.02f, Gold);
+        c.Box(0f, 0.04f + drop, 0.20f, 0.045f, 0.02f, Gold);
+    }
+
+    /// <summary>
+    /// The attack pose, which is a whole body rather than the idle with the sword moved. BattleView
+    /// mirrors the sprite to face left or right but never rotates it, so a blow struck up or down
+    /// the board still cannot point at anything and has to read as a swing on its own terms: a
+    /// stride, the weight forward, the plume trailing behind the helm, and the blade swept out into
+    /// empty canvas where nothing else in the figure competes with it. Everything here faces right,
+    /// which is the direction the mirror is measured from.
+    /// </summary>
+    static void DrawKnightAttack(Canvas2D c)
+    {
+        const float lean = 0.10f;
+        const float drop = -0.03f;
+
+        // Rear leg braced under the hip, front leg bent at the knee onto a planted foot. Two thin
+        // capsules thrown out at opposite angles read as flailing under a torso this wide - the
+        // weight has to land somewhere, and the bend is where it lands.
+        c.Capsule(-0.08f, -0.32f + drop, -0.19f, -0.75f, 0.10f, SteelDark);
+        c.Capsule(0.13f, -0.32f + drop, 0.29f, -0.53f, 0.10f, SteelDark);
+        c.Capsule(0.29f, -0.53f, 0.30f, -0.76f, 0.095f, SteelDark);
+
+        c.Box(lean, -0.08f + drop, 0.25f, 0.27f, 0.09f, Steel);
+        c.Box(lean, -0.12f + drop, 0.11f, 0.23f, 0.03f, KnightBlue);
+        c.Ellipse(lean - 0.26f, 0.12f + drop, 0.13f, 0.10f, Steel);
+        c.Ellipse(lean + 0.26f, 0.12f + drop, 0.13f, 0.10f, Steel);
+
+        float headX = lean + 0.05f;
+        c.Ellipse(headX, 0.38f + drop, 0.19f, 0.20f, Steel);
+        c.Box(headX, 0.36f + drop, 0.17f, 0.045f, 0.02f, new Color(0.13f, 0.14f, 0.18f));
+        c.Capsule(headX, 0.52f + drop, headX - 0.10f, 0.70f + drop, 0.035f, Crimson);
+
+        KnightShield(c, lean - 0.44f, -0.02f + drop);
+
+        c.Capsule(lean + 0.28f, 0.12f + drop, 0.46f, 0.06f + drop, 0.05f, Steel);
+        Sword(c, 0.46f, 0.06f + drop, 56f, 0.68f, 0.045f, 0.115f, true);
     }
 
     static void DrawArcher(Canvas2D c, UnitPose pose)
@@ -598,7 +709,10 @@ public static class TilesSkirmishSetup
 
     // ================================================================ effect sprites
 
-    /// <summary>Order: slash, arrow, burst, puff, ward, cleave.</summary>
+    /// <summary>How many strokes of lightning are painted. Must match UiBuilder's own count.</summary>
+    public const int LightningFrames = 3;
+
+    /// <summary>Order: slash, arrow, burst, puff, ward, cleave, then the lightning frames.</summary>
     static Sprite[] PaintEffects()
     {
         var slash = new Canvas2D(CharacterSize);
@@ -609,6 +723,75 @@ public static class TilesSkirmishSetup
         arrow.Capsule(-0.58f, 0f, 0.30f, 0f, 0.045f, Wood);
         arrow.Tri(new Vector2(0.24f, -0.17f), new Vector2(0.24f, 0.17f), new Vector2(0.72f, 0f), Steel);
         arrow.Tri(new Vector2(-0.62f, -0.20f), new Vector2(-0.62f, 0.20f), new Vector2(-0.30f, 0f), Parchment);
+
+        // Lightning, drawn top to bottom so BattleView can stand it on the tile it hits and
+        // stretch it as tall as that tile is far below the sky. White with a soft flank rather than
+        // a coloured core, for the same reason the mote is: the colour belongs to whatever called
+        // it down, and is put on at draw time.
+        //
+        // Three strokes, not one. BattleView flashes them in turn, so the channel changes shape
+        // between flashes the way lightning does - one frame brightening and dimming reads as a
+        // light being switched rather than as a strike. Every path ends near x = 0 so the point of
+        // contact does not wander off the tile from one frame to the next.
+        //
+        // The zigzags are drawn far wider than they look here, because they are not shown at this
+        // aspect: BattleView stands them up about three times taller than they are wide, which
+        // flattens every kink towards vertical. Authored at the shape they are displayed at, the
+        // same argument as the 9-sliced frames being drawn at the size they are shown.
+        Vector2[][] strokes =
+        {
+            new[]
+            {
+                new Vector2(0.30f, 0.96f), new Vector2(-0.42f, 0.46f), new Vector2(0.44f, 0.14f),
+                new Vector2(-0.30f, -0.30f), new Vector2(0.34f, -0.58f), new Vector2(-0.06f, -0.96f),
+            },
+            new[]
+            {
+                new Vector2(-0.22f, 0.96f), new Vector2(0.46f, 0.52f), new Vector2(-0.38f, 0.10f),
+                new Vector2(0.34f, -0.26f), new Vector2(-0.28f, -0.60f), new Vector2(0.08f, -0.96f),
+            },
+            new[]
+            {
+                new Vector2(0.10f, 0.96f), new Vector2(-0.50f, 0.54f), new Vector2(0.32f, 0.06f),
+                new Vector2(-0.22f, -0.34f), new Vector2(0.40f, -0.62f), new Vector2(-0.02f, -0.96f),
+            },
+        };
+
+        // Where each frame branches, and where the branch goes. A single stroke reads as a line
+        // someone drew; the fork is what says lightning.
+        Vector2[][] forks =
+        {
+            new[] { new Vector2(0.44f, 0.14f), new Vector2(0.86f, -0.16f), new Vector2(0.66f, -0.46f) },
+            new[] { new Vector2(-0.38f, 0.10f), new Vector2(-0.84f, -0.20f), new Vector2(-0.62f, -0.52f) },
+            new[] { new Vector2(0.32f, 0.06f), new Vector2(0.78f, -0.24f), new Vector2(0.58f, -0.54f) },
+        };
+
+        var lightning = new Canvas2D[LightningFrames];
+        var fork = new Color(1f, 1f, 1f, 0.72f);
+
+        for (int f = 0; f < LightningFrames; f++)
+        {
+            lightning[f] = new Canvas2D(CharacterSize);
+            Vector2[] stroke = strokes[f];
+
+            // Two passes down one path - a wide soft flank, then a hard core inside it - narrowing
+            // as it goes, so the stroke reads as arriving somewhere rather than as a bent stick.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float width = pass == 0 ? 0.075f : 0.034f;
+                Color ink = pass == 0 ? new Color(1f, 1f, 1f, 0.40f) : Color.white;
+
+                for (int i = 1; i < stroke.Length; i++)
+                {
+                    float taper = Mathf.Lerp(1f, 0.45f, (i - 1) / (float)(stroke.Length - 2));
+                    lightning[f].Capsule(stroke[i - 1].x, stroke[i - 1].y, stroke[i].x, stroke[i].y,
+                        width * taper, ink);
+                }
+            }
+
+            lightning[f].Capsule(forks[f][0].x, forks[f][0].y, forks[f][1].x, forks[f][1].y, 0.026f, fork);
+            lightning[f].Capsule(forks[f][1].x, forks[f][1].y, forks[f][2].x, forks[f][2].y, 0.016f, fork);
+        }
 
         var burst = new Canvas2D(CharacterSize);
         Arc(burst, 0f, 0f, 0.66f, 0f, 360f, 0.11f, new Color(1f, 1f, 1f, 0.95f), 26);
@@ -669,6 +852,9 @@ public static class TilesSkirmishSetup
             Encode("fx_puff", CharacterSize, puff.Pixels, CharacterSize),
             Encode("fx_ward", CharacterSize, ward.Pixels, CharacterSize),
             Encode("fx_cleave", CharacterSize, cleave.Pixels, CharacterSize),
+            Encode("fx_lightning_0", CharacterSize, lightning[0].Pixels, CharacterSize),
+            Encode("fx_lightning_1", CharacterSize, lightning[1].Pixels, CharacterSize),
+            Encode("fx_lightning_2", CharacterSize, lightning[2].Pixels, CharacterSize),
         };
     }
 

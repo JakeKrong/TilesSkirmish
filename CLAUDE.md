@@ -40,7 +40,7 @@ always safe:
 | `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
 | `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet |
 | `Rebuild Order Bar` | `UiBuilder.cs` | The five order buttons |
-| `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel and its skill tiles |
+| `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel, its skill tiles, and the tile inspector's stat row |
 | `Rebuild How To Play` | `UiBuilder.cs` | The rules overlay and the lobby button that raises it |
 | `Rebuild Result Summary` | `UiBuilder.cs` | The match record in the result screen's corner |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |

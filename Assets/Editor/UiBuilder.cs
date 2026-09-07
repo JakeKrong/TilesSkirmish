@@ -410,56 +410,194 @@ public static class UiBuilder
         Remove(panel, "SkillArt");
         Remove(panel, "Skill");
 
-        // Sight closes the gap the range row left behind.
-        Place(panel, "SightIcon", 18f, -165f, 22f, 22f, topLeft, topLeft);
-        Place(panel, "SightValue", 48f, -166f, 234f, 24f, topLeft, topLeft);
+        // The basic attack's damage goes the way its range went, and for the same reason: it is a
+        // property of the attack, said on the attack's own row in the lobby, and it never changes
+        // during a match. Strength does not appear anywhere else in battle and settles every tile
+        // two people step into at once, which is a thing you decide moves on.
+        Remove(panel, "DamageIcon");
+        Remove(panel, "DamageValue");
 
-        Rule(panel, canvas, "SkillRule", -195f);
+        RectTransform strengthIcon = Place(panel, "StrengthIcon", 18f, -135f, 22f, 22f, topLeft, topLeft);
+        Sprite(strengthIcon, canvas, "icon_strength");
+        RectTransform strengthValue = Place(panel, "StrengthValue", 48f, -136f, 120f, 24f, topLeft, topLeft);
+        Label(strengthValue, body, 19, "", TextAlignmentOptions.Left, StatInk);
+
+        Place(panel, "SightIcon", 18f, -165f, 22f, 22f, topLeft, topLeft);
+        Place(panel, "SightValue", 48f, -166f, 120f, 24f, topLeft, topLeft);
+
+        // The stat values used to run the panel's width. They stop at 168 now, because the skill
+        // tiles sit beside them rather than under them.
+        Narrow(panel, "HpValue", 120f);
+        Narrow(panel, "SightValue", 120f);
+
+        BuildInspectStats(canvas, body);
+
+        // The skills come up beside the three stats instead of sitting under a rule of their own.
+        // Three short numbers left a panel's width of nothing to their right, and the 88px that
+        // buys goes to the inspector below - which is the panel that actually runs out of room,
+        // since it carries a skill's whole description when you rest on one of these tiles.
+        Remove(panel, "SkillRule");
 
         for (int slot = 0; slot < TilesSkirmish.ClassLibrary.MaxSkills; slot++)
         {
             RectTransform tile = Place(panel, "SkillTile" + slot,
-                16f + slot * 56f, -207f, 48f, 48f, topLeft, topLeft);
+                180f + slot * 54f, -122f, 48f, 48f, topLeft, topLeft);
 
             var art = Ensure<Image>(tile.gameObject);
             art.preserveAspect = true;
-            art.raycastTarget = false;
 
-            // Anchored to the tile's own bottom-right corner rather than stretched across it. On a
-            // stretched axis sizeDelta is an inset from the parent's edges, not a width - a "48"
-            // there made the box 96 wide and threw the number three quarters of a tile clear of the
-            // art it was meant to be sitting on.
-            var corner = new Vector2(1f, 0f);
-            RectTransform badge = Place(tile, "CooldownBadge", -3f, 3f, 26f, 22f, corner, corner);
+            // The tile is how a mouse casts a skill now that the order bar has no button for one,
+            // so unlike every other image in these panels it has to be hit-testable. Board clicks
+            // are already gated on IsPointerOverGameObject, so this takes nothing from the map.
+            art.raycastTarget = true;
+            Ensure<Button>(tile.gameObject).targetGraphic = art;
 
-            // A chip behind it. The skill art is photographic, and a bare glyph over a lightning
-            // bolt is not a number anyone can read at 26 pixels.
-            var chip = Ensure<Image>(badge.gameObject);
-            chip.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
-            chip.type = Image.Type.Sliced;
-            chip.color = new Color(0.08f, 0.08f, 0.11f, 0.88f);
-            chip.raycastTarget = false;
+            // The cooldown covers the whole tile and prints down the middle of it. It used to be a
+            // chip in the corner, which is where you put something a player is allowed to miss -
+            // and the turns left on a skill is the one thing about a recharging one you must read.
+            RectTransform badge = Place(tile, "CooldownBadge", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+
+            var scrim = Ensure<Image>(badge.gameObject);
+            scrim.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+            scrim.type = Image.Type.Sliced;
+            scrim.color = new Color(0.06f, 0.06f, 0.09f, 0.72f);
+            scrim.raycastTarget = false;
 
             RectTransform count = Place(badge, "Cooldown", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
-            Label(count, body, 17, "", TextAlignmentOptions.Center, Color.white);
+            Label(count, body, 26, "", TextAlignmentOptions.Center, Color.white);
 
             badge.gameObject.SetActive(false);
+
+            // The key, in the corner the cooldown left. It is what the order bar's caption used to
+            // say, and the only thing on the tile that never changes.
+            var corner = new Vector2(1f, 0f);
+            RectTransform key = Place(tile, "KeyBadge", -2f, 2f, 20f, 18f, corner, corner);
+
+            var chip = Ensure<Image>(key.gameObject);
+            chip.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+            chip.type = Image.Type.Sliced;
+            chip.color = new Color(0.08f, 0.08f, 0.11f, 0.85f);
+            chip.raycastTarget = false;
+
+            RectTransform keyText = Place(key, "KeyLabel", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+            Label(keyText, body, 13, "", TextAlignmentOptions.Center, KeyInk);
         }
+
+        Resize(panel, 204f);
+        RaiseInspector(canvas);
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-        Debug.Log("Rebuilt the unit panel.");
+        Debug.Log("Rebuilt the unit panel and the inspector's stat row.");
+    }
+
+    /// <summary>The parchment the panels write their numbers in.</summary>
+    static readonly Color StatInk = new Color(0.91f, 0.89f, 0.83f);
+
+    /// <summary>Ink.Keys, restated because the builder cannot see the runtime palette.</summary>
+    static readonly Color KeyInk = new Color(0.85f, 0.72f, 0.42f);
+
+    /// <summary>Trims a label that used to run the panel's width, leaving where it starts alone.</summary>
+    static void Narrow(Transform panel, string name, float width)
+    {
+        Transform found = panel.Find(name);
+        if (found == null) return;
+
+        var rt = (RectTransform)found;
+        rt.sizeDelta = new Vector2(width, rt.sizeDelta.y);
+    }
+
+    /// <summary>
+    /// Resizes a panel about its top edge. The pivot is centred, so one that changes height has to
+    /// move by half the change or it grows in both directions at once.
+    /// </summary>
+    static void Resize(Transform panel, float height)
+    {
+        var rt = (RectTransform)panel;
+        float top = rt.anchoredPosition.y + rt.sizeDelta.y * 0.5f;
+
+        rt.sizeDelta = new Vector2(rt.sizeDelta.x, height);
+        rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, top - height * 0.5f);
+    }
+
+    /// <summary>
+    /// Puts the tile inspector back under the unit panel, keeping the 12px gap between them.
+    ///
+    /// Only its top edge is set here. Its height belongs to BattleHUD, which grows the panel
+    /// against whatever the tile it is describing came out as - so the builder owns where the
+    /// panel starts and the runtime owns where it ends.
+    /// </summary>
+    static void RaiseInspector(Transform canvas)
+    {
+        Transform self = canvas.Find("BattlePanel/SelfPanel");
+        Transform inspect = canvas.Find("BattlePanel/InspectPanel");
+        if (self == null || inspect == null) return;
+
+        var selfRt = (RectTransform)self;
+        var inspectRt = (RectTransform)inspect;
+
+        const float gap = 12f;
+        float top = selfRt.anchoredPosition.y - selfRt.sizeDelta.y * 0.5f - gap;
+        inspectRt.anchoredPosition =
+            new Vector2(inspectRt.anchoredPosition.x, top - inspectRt.sizeDelta.y * 0.5f);
+    }
+
+    /// <summary>
+    /// The occupant's stats in the tile inspector, as icons rather than a sentence.
+    ///
+    /// It used to read "hits for 11 at range 1", which is two of the four numbers that matter and
+    /// spends a whole line saying so in words you stop reading after the second time. Strength was
+    /// missing entirely - the stat that decides who takes a contested tile was nowhere on the
+    /// surface you use to size up the thing standing on one.
+    ///
+    /// Damage and range sit together with a wider gap before them, because they are one fact about
+    /// one attack rather than two independent stats, and reading them as a pair is what tells you
+    /// whether you are inside its reach.
+    ///
+    /// Only the row is built here. Where it sits is <see cref="TilesSkirmish.BattleHUD"/>'s, which
+    /// already lays this panel out against however many lines the occupant took.
+    /// </summary>
+    static void BuildInspectStats(Transform canvas, TMP_FontAsset body)
+    {
+        Transform inspect = canvas.Find("BattlePanel/InspectPanel");
+        if (inspect == null) { Debug.LogError("No BattlePanel/InspectPanel in " + GameScene); return; }
+
+        var topLeft = new Vector2(0f, 1f);
+        RectTransform row = Place(inspect, "UnitStats", 16f, -196f, 268f, 22f, topLeft, topLeft);
+
+        // Icon x, value x, value width. The value boxes are cut close to the one or two digits
+        // that go in them, because it is the *drawn* gap that groups these and a box wider than its
+        // number pushes the next icon away for no reason anyone can see. What is left is a wide
+        // space before the attack pair and a narrow one inside it.
+        float[] iconX = { 0f, 76f, 140f, 186f };
+        float[] valueX = { 22f, 98f, 162f, 208f };
+        float[] valueW = { 52f, 22f, 24f, 24f };
+        string[] art = { "icon_hp", "icon_strength", "icon_attack", "icon_range" };
+        string[] names = { "Hp", "Strength", "Damage", "Range" };
+
+        for (int i = 0; i < names.Length; i++)
+        {
+            RectTransform icon = Place(row, names[i] + "Icon", iconX[i], 0f, 20f, 20f, topLeft, topLeft);
+            Sprite(icon, canvas, art[i]);
+
+            RectTransform value = Place(row, names[i] + "Value", valueX[i], -1f, valueW[i], 22f,
+                topLeft, topLeft);
+            Label(value, body, 16, "", TextAlignmentOptions.Left, StatInk);
+        }
+
+        row.gameObject.SetActive(false);
     }
 
     // ================================================================ order bar
 
     /// <summary>
-    /// Five order buttons instead of four. A class can now fill two skill slots, and the bar was
-    /// built for one - the second button is cloned from the first so it inherits the frame, the
-    /// tint states and the icon slot without any of that being described twice.
+    /// Three order buttons: Move, Attack, Hold. Every class always has exactly these, so the bar
+    /// is the same bar whoever is playing and its keys are the number row, 1 2 3.
     ///
-    /// Hold stays on [5] whether or not the class in play has a second skill. The alternative is a
-    /// key that moves depending on who you picked, which is worse than one gap in the row.
+    /// The skills used to sit here too, one button per slot. They now live on their own tiles in
+    /// the unit panel, which already showed the art and the cooldown - the buttons were spending
+    /// 344px of the bar restating a name and a number, and a bar with a button per skill slot is a
+    /// bar that has to be rebuilt to raise MaxSkills.
     /// </summary>
     [MenuItem("TilesSkirmish/Rebuild Order Bar")]
     public static void RebuildOrderBar()
@@ -471,28 +609,14 @@ public static class UiBuilder
         Transform bar = canvas.Find("BattlePanel/OrderBar");
         if (bar == null) { Debug.LogError("No BattlePanel/OrderBar in " + GameScene); return; }
 
-        Transform template = bar.Find("SkillButton");
-        if (template == null) { Debug.LogError("No SkillButton to clone in the order bar."); return; }
+        Remove(bar, "SkillButton");
+        Remove(bar, "SkillTwoButton");
 
-        if (bar.Find("SkillTwoButton") == null)
-        {
-            var clone = Object.Instantiate(template.gameObject, bar);
-            clone.name = "SkillTwoButton";
-
-            // The scene wires no persistent click handlers - BattleHUD.Start adds them - but a
-            // clone would carry any that were there, and two orders on one button is a bad bug.
-            var button = clone.GetComponent<Button>();
-            if (button != null)
-                for (int i = button.onClick.GetPersistentEventCount() - 1; i >= 0; i--)
-                    UnityEditor.Events.UnityEventTools.RemovePersistentListener(button.onClick, i);
-        }
-
-        // Hold sits third, beside Move and Attack, because those three are the orders every class
-        // always has and they hold the number row: 1, 2, 3. The skills follow on Q and W. Reading
-        // the bar left to right now matches reading the keyboard left to right.
+        // Hold sits third, beside Move and Attack: the three orders every class always has, on the
+        // three keys they read as, 1 2 3.
         //
         // 160-wide buttons on a 172 pitch: the same 12px gap the four-button bar had, recentred.
-        string[] order = { "MoveButton", "AttackButton", "WaitButton", "SkillButton", "SkillTwoButton" };
+        string[] order = { "MoveButton", "AttackButton", "WaitButton" };
         const float pitch = 172f;
         float first = -pitch * (order.Length - 1) * 0.5f;
 
@@ -832,7 +956,7 @@ public static class UiBuilder
 
         SetText(so, canvas, "selfNameText", "BattlePanel/SelfPanel/Name");
         SetText(so, canvas, "selfHpText", "BattlePanel/SelfPanel/HpValue");
-        SetText(so, canvas, "selfDamageText", "BattlePanel/SelfPanel/DamageValue");
+        SetText(so, canvas, "selfStrengthText", "BattlePanel/SelfPanel/StrengthValue");
         SetText(so, canvas, "selfSightText", "BattlePanel/SelfPanel/SightValue");
 
         SerializedProperty tiles = so.FindProperty("skillTiles");
@@ -847,7 +971,12 @@ public static class UiBuilder
 
             element.FindPropertyRelative("root").objectReferenceValue = tile.gameObject;
             element.FindPropertyRelative("icon").objectReferenceValue = tile.GetComponent<Image>();
+            element.FindPropertyRelative("button").objectReferenceValue = tile.GetComponent<Button>();
             element.FindPropertyRelative("badge").objectReferenceValue = badge.gameObject;
+
+            Transform key = tile.Find("KeyBadge/KeyLabel");
+            element.FindPropertyRelative("keyLabel").objectReferenceValue =
+                key != null ? key.GetComponent<TMP_Text>() : null;
             element.FindPropertyRelative("cooldown").objectReferenceValue =
                 badge.Find("Cooldown").GetComponent<TMP_Text>();
         }
@@ -857,16 +986,19 @@ public static class UiBuilder
         SetText(so, canvas, "inspectTraitsText", "BattlePanel/InspectPanel/Traits");
         SetText(so, canvas, "inspectUnitText", "BattlePanel/InspectPanel/Unit");
 
+        Transform statRow = canvas.Find("BattlePanel/InspectPanel/UnitStats");
+        so.FindProperty("inspectStatRow").objectReferenceValue =
+            statRow != null ? statRow.GetComponent<RectTransform>() : null;
+        SetText(so, canvas, "inspectStatHp", "BattlePanel/InspectPanel/UnitStats/HpValue");
+        SetText(so, canvas, "inspectStatStrength", "BattlePanel/InspectPanel/UnitStats/StrengthValue");
+        SetText(so, canvas, "inspectStatDamage", "BattlePanel/InspectPanel/UnitStats/DamageValue");
+        SetText(so, canvas, "inspectStatRange", "BattlePanel/InspectPanel/UnitStats/RangeValue");
+
         SetText(so, canvas, "logText", "BattlePanel/LogPanel/LogText");
         SetText(so, canvas, "orderHintText", "BattlePanel/OrderBar/OrderHint");
         SetText(so, canvas, "resultText", "ResultPanel/ResultCard/ResultText");
 
-        SetText(so, canvas, "skillButtonLabel", "BattlePanel/OrderBar/SkillButton/Label");
-        SetText(so, canvas, "skillTwoButtonLabel", "BattlePanel/OrderBar/SkillTwoButton/Label");
 
-        SetComponent<Button>(so, canvas, "skillTwoButton", "BattlePanel/OrderBar/SkillTwoButton");
-        SetComponent<Image>(so, canvas, "skillButtonIcon", "BattlePanel/OrderBar/SkillButton/SkillArt");
-        SetComponent<Image>(so, canvas, "skillTwoButtonIcon", "BattlePanel/OrderBar/SkillTwoButton/SkillArt");
 
         so.ApplyModifiedProperties();
 
@@ -885,6 +1017,12 @@ public static class UiBuilder
 
             viewSo.FindProperty("cleaveSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_cleave.png");
+
+            SerializedProperty strokes = viewSo.FindProperty("lightningSprites");
+            strokes.arraySize = TilesSkirmishSetup.LightningFrames;
+            for (int i = 0; i < TilesSkirmishSetup.LightningFrames; i++)
+                strokes.GetArrayElementAtIndex(i).objectReferenceValue =
+                    AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_lightning_" + i + ".png");
 
             // birdFlapRate changed meaning from frames-per-second to wingbeats-per-second, so the
             // value already serialized into the scene needed restating. Eased off again since:

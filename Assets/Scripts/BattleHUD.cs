@@ -35,7 +35,7 @@ namespace TilesSkirmish
         public Image selfClassIcon;
         public TMP_Text selfNameText;
         public TMP_Text selfHpText;
-        public TMP_Text selfDamageText;
+        public TMP_Text selfStrengthText;
         public TMP_Text selfSightText;
 
         /// <summary>
@@ -48,11 +48,18 @@ namespace TilesSkirmish
             public GameObject root;
             public Image icon;
 
-            [Tooltip("Chip and number in the icon's corner. Switched off entirely while ready, so " +
-                     "an available skill is clean art rather than art with an empty box on it.")]
+            [Tooltip("The tile is how a skill is chosen with a mouse. It stopped being only a " +
+                     "readout when the order bar stopped carrying skill buttons.")]
+            public Button button;
+
+            [Tooltip("Scrim and number over the whole tile. Switched off entirely while ready, so " +
+                     "an available skill is clean art rather than art with a box on it.")]
             public GameObject badge;
 
             public TMP_Text cooldown;
+
+            [Tooltip("Which key casts it, in the tile's corner. The order bar used to say this.")]
+            public TMP_Text keyLabel;
         }
 
         public SkillTile[] skillTiles;
@@ -71,21 +78,23 @@ namespace TilesSkirmish
         public Image inspectUnitIcon;
         public TMP_Text inspectUnitText;
 
+        [Tooltip("The occupant's numbers, as icons. Hidden whenever there is no occupant to describe.")]
+        public RectTransform inspectStatRow;
+        public TMP_Text inspectStatHp;
+        public TMP_Text inspectStatStrength;
+        public TMP_Text inspectStatDamage;
+        public TMP_Text inspectStatRange;
+
         [Header("Orders")]
         public TMP_Text logText;
         public TMP_Text orderHintText;
+        // Three orders, which is every order every class always has. The skills left this bar for
+        // their own tiles in the unit panel: a bar that grows a button per skill slot is a bar that
+        // has to be rebuilt to raise MaxSkills, and two of its five buttons spent their width
+        // restating a name and a number the tile was already showing.
         public Button moveButton;
         public Button attackButton;
-        public Button skillButton;
-
-        [Tooltip("Second skill slot. Hidden for a class that only fills the first.")]
-        public Button skillTwoButton;
-
         public Button waitButton;
-
-        [Tooltip("Captions on the two skill buttons. Set per class, since the skill names differ.")]
-        public TMP_Text skillButtonLabel;
-        public TMP_Text skillTwoButtonLabel;
 
         [Header("Result")]
         public TMP_Text resultText;
@@ -98,10 +107,6 @@ namespace TilesSkirmish
 
         [Header("Icons")]
         public Sprite[] terrainIcons;   // indexed by TerrainType
-
-        [Header("Skill art")]
-        public Image skillButtonIcon;
-        public Image skillTwoButtonIcon;
 
         readonly StringBuilder builder = new StringBuilder();
         int lastInspected = -2;
@@ -129,11 +134,19 @@ namespace TilesSkirmish
 
             moveButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Move); });
             attackButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Attack); });
-            skillButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Skill); });
             waitButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Wait); });
 
-            if (skillTwoButton != null)
-                skillTwoButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.SkillTwo); });
+            // A skill is chosen on its own tile now. The slot is captured per iteration rather than
+            // read off the loop variable, which would hand every tile the last slot.
+            if (skillTiles != null)
+                for (int i = 0; i < skillTiles.Length; i++)
+                {
+                    SkillTile tile = skillTiles[i];
+                    if (tile == null || tile.button == null) continue;
+
+                    OrderType order = ClassLibrary.OrderForSlot(i);
+                    tile.button.onClick.AddListener(delegate { match.SelectOrderType(order); });
+                }
 
             Refresh();
         }
@@ -143,13 +156,13 @@ namespace TilesSkirmish
         {
             var missing = new List<string>();
             if (skillTiles == null || skillTiles.Length < ClassLibrary.MaxSkills) missing.Add("skillTiles");
-            if (skillButtonIcon == null) missing.Add("skillButtonIcon");
-            if (skillTwoButton == null) missing.Add("skillTwoButton");
-            if (skillTwoButtonIcon == null) missing.Add("skillTwoButtonIcon");
-            if (skillButtonLabel == null) missing.Add("skillButtonLabel");
-            if (skillTwoButtonLabel == null) missing.Add("skillTwoButtonLabel");
             if (inspectTerrainIcon == null) missing.Add("inspectTerrainIcon");
             if (inspectUnitIcon == null) missing.Add("inspectUnitIcon");
+            if (inspectStatRow == null) missing.Add("inspectStatRow");
+            if (inspectStatHp == null) missing.Add("inspectStatHp");
+            if (inspectStatStrength == null) missing.Add("inspectStatStrength");
+            if (inspectStatDamage == null) missing.Add("inspectStatDamage");
+            if (inspectStatRange == null) missing.Add("inspectStatRange");
             if (leaveHallButton == null) missing.Add("leaveHallButton");
             if (forfeitButton == null) missing.Add("forfeitButton");
             if (terrainIcons == null || terrainIcons.Length == 0) missing.Add("terrainIcons");
@@ -321,7 +334,7 @@ namespace TilesSkirmish
                     : Ink.Loud(Ink.Bad, "Fallen");
                 selfHpText.text = Ink.Tint(Ink.Mute,
                     me == null ? "Joined after the muster" : "You fight again next round");
-                selfDamageText.text = string.Empty;
+                selfStrengthText.text = string.Empty;
                 selfSightText.text = string.Empty;
                 HideSkillTiles();
 
@@ -338,15 +351,15 @@ namespace TilesSkirmish
 
                 selfHpText.text = Ink.Loud(HpColour(me.Hp, def.MaxHp), me.Hp.ToString())
                                   + Ink.Tint(Ink.Mute, " / " + def.MaxHp);
-                // Attack range and move range are gone from here. Range is a property of the attack
-                // and is on the attack's own row in the lobby; move is one tile for every class, so
-                // the line said the same thing to everyone.
-                selfDamageText.text = Ink.Loud(Ink.Bad, def.AttackDamage.ToString());
+                // Attack range, move range and now the attack's damage are all gone from here: they
+                // are properties of the attack, said on the attack's own row in the lobby, and none
+                // of them changes while a match runs. Strength is here instead because it is said
+                // nowhere else in battle and it settles every tile two people step into at once.
+                selfStrengthText.text = Ink.Loud(Ink.Warn, def.Strength.ToString());
                 selfSightText.text = Ink.Loud(Ink.Cool, def.Vision.ToString());
 
-                ShowSkillTiles(def, me);
+                ShowSkillTiles(def, me, resolving);
                 SetOrderButtons(!resolving);
-                ConfigureSkillButtons(def, me, resolving);
 
                 if (resolving)
                     orderHintText.text = Ink.Tint(Ink.Warn, "The turn plays out...");
@@ -426,6 +439,7 @@ namespace TilesSkirmish
             inspectTraitsText.text = builder.ToString();
 
             inspectUnitIcon.enabled = false;
+            ShowStatRow(false);
             inspectUnitText.text = RangeLine(skill);
         }
 
@@ -512,11 +526,21 @@ namespace TilesSkirmish
                 RectTransform unit = inspectUnitText.rectTransform;
                 unit.anchoredPosition = new Vector2(unit.anchoredPosition.x, blockTop);
 
-                // An occupant is three lines, but a long nickname can wrap it to four.
+                // An occupant is two lines, but a long nickname can wrap it to three.
                 float unitHeight = Mathf.Max(inspectUnitText.preferredHeight,
                     inspectUnitIcon != null && inspectUnitIcon.enabled
                         ? inspectUnitIcon.rectTransform.rect.height : 0f);
                 contentBottom = blockTop - unitHeight;
+            }
+
+            // The stat row goes under whatever the block came out as, so a nickname that wraps
+            // pushes it down instead of being written over by it.
+            if (inspectStatRow != null && inspectStatRow.gameObject.activeSelf)
+            {
+                const float statGap = 4f;
+                inspectStatRow.anchoredPosition =
+                    new Vector2(inspectStatRow.anchoredPosition.x, contentBottom - statGap);
+                contentBottom -= statGap + inspectStatRow.rect.height;
             }
 
             if (inspectPanel == null) return;
@@ -622,7 +646,7 @@ namespace TilesSkirmish
             if (cover >= 100)
                 builder.AppendLine(Ink.Loud(Ink.Warn, "Stops shots outright"));
             else if (cover > 0)
-                builder.AppendLine(Ink.Loud(Ink.Warn, cover + "% cover, crossed or stood in"));
+                builder.AppendLine(Ink.Loud(Ink.Warn, cover + "% cover"));
             else if (passable)
                 builder.AppendLine(Ink.Tint(Ink.Mute, "No cover"));
 
@@ -645,6 +669,7 @@ namespace TilesSkirmish
             if (!visible)
             {
                 inspectUnitIcon.enabled = false;
+                ShowStatRow(false);
                 inspectUnitText.text = match.Fog != null && !match.Fog.IsVisible(cell)
                     ? Ink.Tint(Ink.Warn, "Out of sight - anything could be here.")
                     : Ink.Tint(Ink.Mute, "No one here.");
@@ -661,14 +686,31 @@ namespace TilesSkirmish
             builder.Length = 0;
             builder.AppendLine(Ink.Loud(isYou ? Ink.You : Ink.Cool, unit.Nick)
                                + (isYou ? Ink.Tint(Ink.You, "  (you)") : string.Empty));
-            builder.AppendLine(Ink.Tint(Ink.Mute, def.Name + "   ")
-                               + Ink.Loud(HpColour(unit.Hp, def.MaxHp), unit.Hp + " / " + def.MaxHp)
-                               + Ink.Tint(Ink.Mute, " HP"));
-            builder.Append(Ink.Tint(Ink.Mute, "hits for ")
-                           + Ink.Loud(Ink.Bad, def.AttackDamage.ToString())
-                           + Ink.Tint(Ink.Mute, " at range ")
-                           + Ink.Loud(Ink.Cool, def.AttackRange.ToString()));
+            builder.Append(Ink.Tint(Ink.Mute, def.Name));
             inspectUnitText.text = builder.ToString();
+
+            // The numbers come off the row of icons below rather than out of a sentence. Health
+            // keeps its colour, because how hurt something is is the one figure here that moves.
+            ShowStatRow(true);
+            if (inspectStatHp != null)
+                inspectStatHp.text = Ink.Loud(HpColour(unit.Hp, def.MaxHp), unit.Hp.ToString())
+                                     + Ink.Tint(Ink.Mute, "/" + def.MaxHp);
+            if (inspectStatStrength != null)
+                inspectStatStrength.text = Ink.Loud(Ink.Warn, def.Strength.ToString());
+            if (inspectStatDamage != null)
+                inspectStatDamage.text = Ink.Loud(Ink.Bad, def.AttackDamage.ToString());
+            if (inspectStatRange != null)
+                inspectStatRange.text = Ink.Loud(Ink.Cool, def.AttackRange.ToString());
+        }
+
+        /// <summary>
+        /// The occupant's stat row, shown only while there is an occupant to describe. One call
+        /// rather than eight, because the icons have no text to blank and would otherwise sit there
+        /// over an empty tile.
+        /// </summary>
+        void ShowStatRow(bool shown)
+        {
+            if (inspectStatRow != null) inspectStatRow.gameObject.SetActive(shown);
         }
 
         /// <summary>
@@ -708,7 +750,14 @@ namespace TilesSkirmish
         /// cooling. It used to be one picture and a stack of "ready in 2" lines, which spent the
         /// panel's whole width restating what a number on the icon says.
         /// </summary>
-        void ShowSkillTiles(ClassDef def, UnitState me)
+        /// <summary>
+        /// The skill tiles: art, the key that casts it, and the turns left over the middle of it.
+        ///
+        /// The tile carries the whole skill now that the order bar does not. The cooldown sits in
+        /// the centre rather than in a corner chip because it is the one thing about a recharging
+        /// skill you need to read, and a corner is where you put something you are allowed to miss.
+        /// </summary>
+        void ShowSkillTiles(ClassDef def, UnitState me, bool resolving)
         {
             if (skillTiles == null) return;
 
@@ -730,6 +779,9 @@ namespace TilesSkirmish
                     tile.icon.color = ArtTint(ready);
                 }
 
+                if (tile.button != null) tile.button.interactable = !resolving && ready;
+                if (tile.keyLabel != null) tile.keyLabel.text = SkillKeyLabel(slot);
+
                 if (tile.badge != null) tile.badge.SetActive(!ready);
                 if (tile.cooldown != null && !ready)
                     tile.cooldown.text = Ink.Loud(Ink.Warn, me.Cooldowns[slot].ToString());
@@ -746,9 +798,12 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Which skill tile the pointer is over, or -1. Tested by rectangle rather than through
-        /// EventSystem callbacks so the tiles stay plain images - they are a readout, not buttons,
-        /// and giving them click handlers would invite a second way to choose an order.
+        /// Which skill tile the pointer is over, or -1.
+        ///
+        /// Tested by rectangle rather than through EventSystem callbacks, which is what lets the
+        /// same tile be hovered for its description and clicked to cast without the two paths
+        /// having to agree about anything. The tiles were plain images until the order bar stopped
+        /// carrying skill buttons; now they are the only way a mouse can choose one.
         /// </summary>
         int HoveredSkill()
         {
@@ -772,45 +827,6 @@ namespace TilesSkirmish
             return -1;
         }
 
-        /// <summary>
-        /// One button per filled skill slot. A class with a single skill hides the second button
-        /// rather than showing a dead one, and Hold keeps its own key either way.
-        /// </summary>
-        void ConfigureSkillButtons(ClassDef def, UnitState me, bool resolving)
-        {
-            for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
-            {
-                Button button = slot == 0 ? skillButton : skillTwoButton;
-                Image icon = slot == 0 ? skillButtonIcon : skillTwoButtonIcon;
-                TMP_Text label = slot == 0 ? skillButtonLabel : skillTwoButtonLabel;
-                if (button == null) continue;
-
-                SkillDef skill = def.SkillAt(slot);
-                button.gameObject.SetActive(skill != null);
-                if (skill == null) continue;
-
-                bool ready = MatchController.SkillReady(me, slot);
-                button.interactable = !resolving && ready;
-
-                if (label != null)
-                    label.text = skill.Name + Ink.Tint(Ink.Keys, "  [" + SkillKeyLabel(slot) + "]")
-                                 + (ready ? string.Empty : Ink.Tint(Ink.Warn, "  " + me.Cooldowns[slot]));
-
-                if (icon != null)
-                {
-                    icon.enabled = skill.Icon != null;
-                    icon.sprite = skill.Icon;
-                    icon.color = ArtTint(ready);
-                }
-            }
-        }
-
-        void HideSkillArt()
-        {
-            if (skillButtonIcon != null) skillButtonIcon.enabled = false;
-            if (skillTwoButtonIcon != null) skillTwoButtonIcon.enabled = false;
-        }
-
         static Sprite IconForClass(UnitClass unitClass)
         {
             return ClassLibrary.Get(unitClass).Icon;
@@ -822,13 +838,13 @@ namespace TilesSkirmish
             attackButton.interactable = interactable;
             waitButton.interactable = interactable;
 
-            // The skill buttons are set by ConfigureSkillButtons, which also knows about cooldown.
-            // Off is unconditional though, or a dead player keeps a live-looking skill button.
-            if (!interactable)
-            {
-                skillButton.interactable = false;
-                if (skillTwoButton != null) skillTwoButton.interactable = false;
-            }
+            // The tiles are set by ShowSkillTiles, which also knows about cooldown. Off is
+            // unconditional though, or a dead player keeps a live-looking skill.
+            if (interactable || skillTiles == null) return;
+
+            for (int i = 0; i < skillTiles.Length; i++)
+                if (skillTiles[i] != null && skillTiles[i].button != null)
+                    skillTiles[i].button.interactable = false;
         }
 
         void RefreshResult()

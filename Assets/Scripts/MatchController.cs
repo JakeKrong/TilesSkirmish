@@ -695,7 +695,12 @@ namespace TilesSkirmish
         public int LocalUnitIndex()
         {
             if (!PhotonNetwork.InRoom) return -1;
-            int actor = PhotonNetwork.LocalPlayer.ActorNumber;
+            return UnitIndexOfActor(PhotonNetwork.LocalPlayer.ActorNumber);
+        }
+
+        /// <summary>The unit an actor is playing, or -1. Birds are owned by actor, not by index.</summary>
+        public int UnitIndexOfActor(int actor)
+        {
             for (int i = 0; i < Units.Count; i++)
                 if (Units[i].ActorNumber == actor) return i;
             return -1;

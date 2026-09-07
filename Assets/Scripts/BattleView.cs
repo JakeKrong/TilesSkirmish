@@ -22,6 +22,10 @@ namespace TilesSkirmish
         [Tooltip("Wide blade arc for a cleaving attack. Swept through the tiles the blow lands on.")]
         public Sprite cleaveSprite;
 
+        [Tooltip("Strokes of lightning, drawn top to bottom and stood on the tile they strike. "
+                 + "Flashed in turn, so the channel changes shape between flashes.")]
+        public Sprite[] lightningSprites;
+
         [Tooltip("Scouting bird, one frame per wingbeat position. Cycled 0-1-2-1.")]
         public Sprite[] birdSprites;
 
@@ -145,6 +149,28 @@ namespace TilesSkirmish
         readonly List<SpriteRenderer> overlays = new List<SpriteRenderer>();
         readonly List<SpriteRenderer> units = new List<SpriteRenderer>();
         readonly List<SpriteRenderer> rings = new List<SpriteRenderer>();
+
+        /// <summary>
+        /// The stored facing, or right for a unit the view has not drawn yet. Effects are rendered
+        /// before the figures within a frame, so on the first frame of a match there is nothing
+        /// stored to read - and for one frame after a turn arrives, what is stored is last turn's.
+        /// A sixtieth of a second on the wrong side is not worth a second pass over the units.
+        /// </summary>
+        float FacingOf(int index)
+        {
+            return index >= 0 && index < facings.Count ? facings[index] : 1f;
+        }
+
+        /// <summary>
+        /// Which way each figure is turned, -1 or +1, held between turns.
+        ///
+        /// The only thing the view remembers about a unit rather than reading off the match. It has
+        /// to be remembered: the turn payload carries the turn being played and nothing before it,
+        /// so a unit that struck west three turns ago and has waited since has no direction left in
+        /// the state to derive one from. Purely cosmetic, and it starts every figure facing right,
+        /// so a client that joins late simply agrees a little later.
+        /// </summary>
+        readonly List<float> facings = new List<float>();
         Transform overlayRoot, unitRoot;
 
         /// <summary>
@@ -161,6 +187,9 @@ namespace TilesSkirmish
         {
             width = map.Width;
             height = map.Height;
+
+            // A new match, so nobody has been turned by anything yet.
+            for (int i = 0; i < facings.Count; i++) facings[i] = 1f;
 
             var tileRoot = EnsureChild("Tiles");
 
@@ -827,7 +856,8 @@ namespace TilesSkirmish
 
                 PaintAt(overlayRoot, frame, ref used,
                     ground + new Vector3(0f, tileSize * (birdAltitude + ride), 0f),
-                    Color.white, 9, new Vector2(tileSize * 0.60f, tileSize * 0.60f), 0f);
+                    Color.white, 9,
+                    new Vector2(tileSize * 0.60f * BirdFacing(match, bird), tileSize * 0.60f), 0f);
             }
         }
 
@@ -882,20 +912,27 @@ namespace TilesSkirmish
                 }
                 else if (skill.Kind == SkillKind.AreaBlast)
                 {
+                    // A blow that arrives from above never crossed the ground, so it is not drawn
+                    // crossing it. The same field the aim overlay reads to withhold its line.
+                    if (skill.Cover == CoverRule.FromAbove)
+                    {
+                        DrawVolley(ref used, match, fog, from, target, skill, t);
+                        continue;
+                    }
+
                     // What the class throws, whatever it is throwing. This used to be a
                     // Class == Mage test right here, which meant a second spellcaster needed
                     // another branch in the renderer rather than a sprite in the Inspector.
-                    bool fromAbove = skill.Cover == CoverRule.FromAbove;
-                    float cutoff = FlightCutoff(match, from, target, fromAbove);
+                    float cutoff = FlightCutoff(match, from, target, false);
 
                     DrawProjectile(ref used, origin, destination, t, bolt, boltTint,
                         SkillBoltScale, cutoff);
 
-                    // No burst where it never arrived. A blast that flew into a crag and then went
-                    // off on the far side would be the animation contradicting the log. The cutoff
-                    // answers both questions, so the two cannot end up disagreeing.
+                    // Nothing goes off where it never arrived. A blast that flew into a crag and
+                    // then detonated on the far side would be the animation contradicting the log.
+                    // The cutoff answers both questions, so the two cannot end up disagreeing.
                     if (cutoff >= 1f)
-                        DrawBurst(ref used, destination, skill.Radius, t, boltTint);
+                        DrawBlast(ref used, match, fog, target, skill, destination, t, bolt, boltTint);
                 }
                 else if (skill.Kind == SkillKind.Teleport)
                 {
@@ -917,7 +954,11 @@ namespace TilesSkirmish
                 }
                 else if (skill.Kind == SkillKind.Bolt)
                 {
-                    DrawBolt(ref used, destination, t);
+                    // Two halves that are seen separately, because the point of the skill is that
+                    // the caster is somewhere you cannot look. The wind-up needs their tile; the
+                    // strike needs the tile it lands on; neither stands in for the other.
+                    DrawBolt(ref used, origin, destination, t, fog.IsVisible(from),
+                        fog.IsVisible(target), FacingOf(i), bolt, boltTint);
                 }
             }
         }
@@ -1043,10 +1084,142 @@ namespace TilesSkirmish
                 tileSize * scale, angle);
         }
 
+        /// <summary>The Volley's two halves: the shot leaving, and what comes down.</summary>
+        const float LooseFrom = 0.04f;
+        const float LooseTo = 0.20f;
+
+        /// <summary>
+        /// When the first arrow starts down, how much later the last one starts, and how long each
+        /// takes. The landings straddle <c>MatchController.ImpactAt</c> - the first arrives just
+        /// before the hit flash and the last just after - so the rain arrives with the damage
+        /// rather than announcing it or explaining it afterwards.
+        /// </summary>
+        const float FallFrom = 0.14f;
+        const float FallSpread = 0.14f;
+        const float FallTime = 0.18f;
+
+        /// <summary>How long a landed arrow stands in the ground before it is gone.</summary>
+        const float FallRest = 0.22f;
+
+        /// <summary>Tiles up the arrow falls from, and the lift that puts its point on the ground.</summary>
+        const float FallHeight = 1.15f;
+        const float ArrowTipLift = 0.22f;
+
+        /// <summary>
+        /// Bigger than the thing the Archer shoots, which looks backwards until you see one land:
+        /// the hit flash goes off on every tile a volley strikes, and an arrow drawn at the size of
+        /// a bolt in flight simply disappears into it. This one is read against that, not against
+        /// bare ground.
+        /// </summary>
+        const float VolleyArrowScale = 0.82f;
+
+        /// <summary>
+        /// The Archer's Volley: the shot going away, then what comes down.
+        ///
+        /// Drawn for any blast that arrives from above - the field, not the class, the same way
+        /// every other question about how a blow meets the ground is asked. It used to be drawn as
+        /// an ordinary throw: one arrow crossing the board into the target tile followed by a burst
+        /// ring, which is the picture of a fireball, and left the one thing that distinguishes a
+        /// volley - that it goes *up* and comes down over an area - shown nowhere.
+        ///
+        /// So the arrow that leaves climbs out of the shot and is gone in a fifth of a beat. It is
+        /// not travelling to the target and is not drawn arriving anywhere. What arrives is one
+        /// arrow per tile the rules strike, taken from <see cref="MatchController.BlastCells"/>
+        /// rather than from a square worked out here, so the rain teaches the real footprint the
+        /// way the cleave's arc teaches its three tiles. Each is staggered and scattered by a hash
+        /// of its own cell, so every client sees the same patter with nothing sent to arrange it.
+        /// </summary>
+        void DrawVolley(ref int used, MatchController match, FogOfWar fog, int from, int target,
+            SkillDef skill, float t)
+        {
+            if (arrowSprite == null) return;
+
+            Vector3 centre = CellToWorld(target);
+
+            // The loose is withheld unless the archer's own tile is visible. A projectile crossing
+            // the board is a thing you are meant to see coming; an arrow springing out of nothing
+            // and vanishing is just a marker on the tile it sprang from.
+            if (t >= LooseFrom && t <= LooseTo && fog.IsVisible(from))
+            {
+                float k = Mathf.InverseLerp(LooseFrom, LooseTo, t);
+                Vector3 origin = CellToWorld(from);
+                Vector3 direction = centre - origin;
+
+                if (direction.sqrMagnitude > 0.0001f)
+                {
+                    float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+
+                    // Away and upward, shrinking. Climbing out of the frame rather than fading on
+                    // the spot, so what the eye follows is a shot leaving, not one going out. It
+                    // starts a third of a tile out, off the bow rather than out of the Archer's
+                    // middle.
+                    Vector3 at = origin + direction.normalized * tileSize * (0.35f + k * 1.1f)
+                                 + new Vector3(0f, tileSize * k * 0.55f, 0f);
+
+                    PaintAt(overlayRoot, arrowSprite, ref used, at,
+                        new Color(1f, 1f, 1f, 1f - k * k), 7,
+                        tileSize * VolleyArrowScale * (1f - k * 0.4f), angle);
+                }
+            }
+
+            match.BlastCells(skill, target, volleyCells);
+
+            for (int i = 0; i < volleyCells.Count; i++)
+            {
+                int cell = volleyCells[i];
+
+                // A tile you cannot see gets no arrow. One landing on unexplored ground would say
+                // "the shot reached here" as plainly as drawing what is standing on it.
+                if (!fog.IsVisible(cell)) continue;
+
+                float start = FallFrom + Scatter(cell, 1) * FallSpread;
+                float k = Mathf.InverseLerp(start, start + FallTime, t);
+                if (k <= 0f) continue;
+
+                // Off-centre, so nine arrows read as a volley landing rather than as nine markers
+                // placed on nine tiles.
+                Vector3 rest = CellToWorld(cell) + new Vector3(
+                    (Scatter(cell, 2) - 0.5f) * tileSize * 0.36f,
+                    (Scatter(cell, 3) - 0.5f) * tileSize * 0.30f + tileSize * ArrowTipLift, 0f);
+
+                if (k < 1f)
+                {
+                    Vector3 at = rest + new Vector3(0f, tileSize * FallHeight * (1f - k), 0f);
+                    PaintAt(overlayRoot, arrowSprite, ref used, at, Color.white, 7,
+                        tileSize * VolleyArrowScale, -90f);
+                    continue;
+                }
+
+                // Standing in the ground where it landed, then gone before the beat ends.
+                float spent = Mathf.InverseLerp(0f, FallRest, t - start - FallTime);
+                if (spent >= 1f) continue;
+
+                PaintAt(overlayRoot, arrowSprite, ref used, rest,
+                    new Color(1f, 1f, 1f, 1f - spent), 7, tileSize * VolleyArrowScale, -90f);
+            }
+        }
+
+        /// <summary>The view's own list, so a volley never shares the resolver's mid-walk.</summary>
+        readonly List<int> volleyCells = new List<int>();
+
+        /// <summary>
+        /// A settled 0..1 from a cell and a salt. Integer arithmetic on purpose, for the reason the
+        /// terrain has its own xorshift rather than System.Random: every client has to scatter the
+        /// same volley the same way, and System.Random's sequence is not guaranteed across runtimes.
+        /// </summary>
+        static float Scatter(int cell, int salt)
+        {
+            uint h = (uint)cell * 73856093u ^ (uint)salt * 19349663u;
+            h ^= h >> 13;
+            h *= 2246822519u;
+            h ^= h >> 16;
+            return (h & 0xFFFFu) / 65535f;
+        }
+
         /// <summary>
         /// The bird crossing to the tile it will watch: straight from the archer to the target,
-        /// then it settles. It is not rotated to face its flight the way an arrow is - a bird sent
-        /// west would fly upside down.
+        /// then it settles. It is mirrored to face its flight but never rotated the way an arrow is
+        /// - a bird sent west would fly upside down.
         ///
         /// The flight ends at exactly the height and position RenderBirds draws it at, so the
         /// hand-off at <see cref="BirdLandsAt"/> is invisible.
@@ -1066,8 +1239,31 @@ namespace TilesSkirmish
 
             // Wall-clock, like the hovering bird - a bird crossing the board should not visibly
             // change gear the instant it arrives.
-            PaintAt(overlayRoot, birdSprites[FlapFrame(Time.time * birdFlapRate)], ref used,
-                at, Color.white, 9, tileSize * 0.60f, 0f);
+            PaintAt(overlayRoot, birdSprites[FlapFrame(Time.time * birdFlapRate)], ref used, at,
+                Color.white, 9,
+                new Vector2(tileSize * 0.60f * (to.x < from.x ? -1f : 1f), tileSize * 0.60f), 0f);
+        }
+
+        /// <summary>
+        /// Which way a settled bird is turned, on the same rule as its flight: away from the archer
+        /// who sent it, because that is the direction it came in on.
+        ///
+        /// This one needs no memory, where a unit's does: a bird never moves once placed, so the
+        /// vector from its owner is the flight it made however many turns ago it was cast. An archer
+        /// who later walks past his own bird turns it around, which is the one case where the rule
+        /// bends; the exact answer would have to be packed into the state sync to survive a late
+        /// join, and a bird looking the wrong way for one player is a cheaper mistake than a wider
+        /// payload.
+        /// </summary>
+        static float BirdFacing(MatchController match, BirdState bird)
+        {
+            int owner = match.UnitIndexOfActor(bird.OwnerActor);
+            if (owner < 0) return 1f;
+
+            int from = match.Units[owner].Cell;
+            if (from < 0 || bird.Cell < 0 || match.Map == null) return 1f;
+
+            return match.Map.X(bird.Cell) < match.Map.X(from) ? -1f : 1f;
         }
 
         /// <summary>
@@ -1103,15 +1299,119 @@ namespace TilesSkirmish
             return Mathf.Min(cycle[step], birdSprites.Length - 1);
         }
 
-        void DrawBurst(ref int used, Vector3 at, int radius, float t, Color color)
-        {
-            if (t < 0.38f) return;
+        /// <summary>The blast goes off on the beat the damage does, and is done before it ends.</summary>
+        const float BlastAt = 0.42f;
+        const float BlastFlashTo = 0.60f;
+        const float BlastWaveTo = 0.86f;
+        const float BlastFireTo = 0.94f;
 
-            float k = Mathf.InverseLerp(0.38f, 1f, t);
-            float span = tileSize * (radius * 2f + 1f) * (0.35f + k * 0.8f);
-            PaintAt(overlayRoot, burstSprite, ref used, at,
-                new Color(color.r, color.g, color.b, 1f - k), 7, span, 0f);
+        /// <summary>How many embers are thrown out. Fixed, so every client throws the same ones.</summary>
+        const int Embers = 7;
+
+        /// <summary>
+        /// A blast going off: a white core, a shockwave, fire on every tile it covers, and embers
+        /// thrown clear.
+        ///
+        /// This was one ring expanding and fading, which is a fine shape for a shockwave and no
+        /// shape at all for an explosion - the whole thing read as a bubble being blown rather than
+        /// as something detonating. The core is what carries it: it snaps to full in a couple of
+        /// frames and decays, where the ring it replaced eased open over half the beat.
+        ///
+        /// The fire lands on <see cref="MatchController.BlastCells"/>, the tiles the resolver
+        /// strikes, so what burns is what took damage - the same argument as the volley's arrows
+        /// and the cleave's arc - and each tile is withheld from a viewer who cannot see it.
+        ///
+        /// Everything is tinted from what the class throws, so a second thrower with a different
+        /// mote gets a blast in its own colour without another branch here.
+        /// </summary>
+        void DrawBlast(ref int used, MatchController match, FogOfWar fog, int target, SkillDef skill,
+            Vector3 at, float t, Sprite spark, Color tint)
+        {
+            if (t < BlastAt || t > BlastFireTo) return;
+
+            Color hot = Color.Lerp(tint, Color.white, 0.75f);
+            Color smoke = Color.Lerp(tint, new Color(0.20f, 0.17f, 0.17f), 0.72f);
+            float footprint = tileSize * (skill.Radius * 2f + 1f);
+
+            bool targetSeen = fog.IsVisible(target);
+
+            // The core. Open in two frames, then decay - a fireball is at its brightest the instant
+            // it arrives, and everything after that is it going out.
+            if (targetSeen && t <= BlastFlashTo)
+            {
+                float k = Mathf.InverseLerp(BlastAt, BlastFlashTo, t);
+                float open = 1f - Mathf.Pow(1f - Mathf.Clamp01(k * 5f), 3f);
+
+                PaintAt(overlayRoot, puffSprite, ref used, at,
+                    new Color(hot.r, hot.g, hot.b, Mathf.Pow(1f - k, 1.8f)), 7,
+                    footprint * (0.50f + open * 0.55f), 0f);
+            }
+
+            // Two shockwaves out of the same centre, the second a beat behind and fainter. One ring
+            // reads as a drawn circle; a pair reads as air being pushed.
+            if (targetSeen && t <= BlastWaveTo)
+            {
+                float k = Mathf.InverseLerp(BlastAt, BlastWaveTo, t);
+                float lead = 1f - Mathf.Pow(1f - k, 2.2f);
+
+                PaintAt(overlayRoot, burstSprite, ref used, at,
+                    new Color(hot.r, hot.g, hot.b, Mathf.Pow(1f - k, 1.6f)), 7,
+                    footprint * (0.45f + lead * 0.95f), 0f);
+
+                float trail = Mathf.InverseLerp(0.16f, 1f, k);
+                if (trail > 0f)
+                    PaintAt(overlayRoot, burstSprite, ref used, at,
+                        new Color(tint.r, tint.g, tint.b, Mathf.Pow(1f - trail, 1.4f) * 0.55f), 7,
+                        footprint * (0.35f + (1f - Mathf.Pow(1f - trail, 2.2f)) * 0.75f), 40f);
+            }
+
+            // Fire on the ground it covers, staggered and scattered by each tile's own hash so the
+            // nine of them read as one blast rolling out rather than nine copies of an effect.
+            match.BlastCells(skill, target, blastCells);
+
+            for (int i = 0; i < blastCells.Count; i++)
+            {
+                int cell = blastCells[i];
+                if (!fog.IsVisible(cell)) continue;
+
+                float start = BlastAt + Scatter(cell, 4) * 0.09f;
+                float k = Mathf.InverseLerp(start, BlastFireTo, t);
+                if (k <= 0f) continue;
+
+                Vector3 seat = CellToWorld(cell) + new Vector3(
+                    (Scatter(cell, 5) - 0.5f) * tileSize * 0.30f,
+                    (Scatter(cell, 6) - 0.5f) * tileSize * 0.30f, 0f);
+
+                // Bright and small, then wide and dark: fire turning into the smoke it leaves.
+                Color ember = Color.Lerp(Color.Lerp(hot, tint, Mathf.Clamp01(k * 2.2f)), smoke, k * k);
+                float bloom = 1f - Mathf.Pow(1f - k, 2.4f);
+
+                PaintAt(overlayRoot, puffSprite, ref used, seat,
+                    new Color(ember.r, ember.g, ember.b, Mathf.Pow(1f - k, 1.6f) * 0.95f), 7,
+                    tileSize * (0.35f + bloom * 0.75f), Scatter(cell, 7) * 360f);
+            }
+
+            // Embers thrown clear of it. Placed off the struck tile's own hash, so every client
+            // throws them the same way, and drawn beyond the footprint where nothing else is.
+            if (!targetSeen || spark == null || t > BlastWaveTo) return;
+
+            float e = Mathf.InverseLerp(BlastAt, BlastWaveTo, t);
+            float flung = 1f - Mathf.Pow(1f - e, 2.6f);
+
+            for (int i = 0; i < Embers; i++)
+            {
+                float angle = (Scatter(target, 8 + i) + i) / Embers * Mathf.PI * 2f;
+                var away = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
+
+                PaintAt(overlayRoot, spark, ref used,
+                    at + away * footprint * 0.62f * flung * (0.7f + Scatter(target, 20 + i) * 0.6f),
+                    new Color(tint.r, tint.g, tint.b, Mathf.Pow(1f - e, 1.3f)), 7,
+                    tileSize * 0.32f * (1f - e * 0.45f), angle * Mathf.Rad2Deg);
+            }
         }
+
+        /// <summary>The view's own list, so a blast never shares the resolver's mid-walk.</summary>
+        readonly List<int> blastCells = new List<int>();
 
         void DrawWard(ref int used, Vector3 at, float t)
         {
@@ -1136,15 +1436,33 @@ namespace TilesSkirmish
         void DrawVanish(ref int used, Vector3 from, Vector3 to, float t, bool ownedByViewer)
         {
             const float shroudUntil = 0.45f;
-            var shade = new Color(0.42f, 0.34f, 0.58f);
+
+            // Lighter than the Rogue's own cloth on purpose. The shroud is the one moment the
+            // ability is legible to anyone else, and drawn in the figure's own near-black it was
+            // a dark cloud over a dark unit standing on woods.
+            var shade = new Color(0.55f, 0.46f, 0.72f);
 
             if (t < shroudUntil)
             {
                 // Drawing in on the caster rather than bursting out, so it reads as being covered.
+                // Two turns of the same cloud rather than one: the puff is a cluster of lobes, and
+                // laid over itself at a different size and angle it has volume instead of an
+                // outline. One pass of it was easy to miss entirely at the far end of the board.
                 float k = Mathf.InverseLerp(0f, shroudUntil, t);
+
                 PaintAt(overlayRoot, puffSprite, ref used, from,
-                    new Color(shade.r, shade.g, shade.b, 0.30f + k * 0.55f), 7,
-                    tileSize * (1.35f - k * 0.65f), 0f);
+                    new Color(shade.r, shade.g, shade.b, 0.35f + k * 0.45f), 7,
+                    tileSize * (2.00f - k * 0.85f), -38f);
+
+                PaintAt(overlayRoot, puffSprite, ref used, from,
+                    new Color(shade.r, shade.g, shade.b, 0.45f + k * 0.55f), 7,
+                    tileSize * (1.55f - k * 0.70f), 0f);
+
+                // A ring closing with it, for the reason the bolt has one: a cloud alone says
+                // something is there, and the ring is what says it is being drawn shut.
+                PaintAt(overlayRoot, burstSprite, ref used, from,
+                    new Color(shade.r, shade.g, shade.b, (1f - k) * 0.55f), 7,
+                    tileSize * (1.9f - k * 1.1f), k * 70f);
                 return;
             }
 
@@ -1152,31 +1470,129 @@ namespace TilesSkirmish
             if ((to - from).sqrMagnitude < 0.0001f) return;
 
             float j = Mathf.InverseLerp(shroudUntil, 1f, t);
+
             PaintAt(overlayRoot, puffSprite, ref used, to,
-                new Color(shade.r, shade.g, shade.b, 0.55f * (1f - j)), 7,
-                tileSize * (0.55f + j * 0.55f), 0f);
+                new Color(shade.r, shade.g, shade.b, 0.75f * (1f - j)), 7,
+                tileSize * (0.60f + j * 0.85f), 0f);
+
+            PaintAt(overlayRoot, puffSprite, ref used, to,
+                new Color(shade.r, shade.g, shade.b, 0.50f * (1f - j)), 7,
+                tileSize * (0.45f + j * 1.20f), 41f);
         }
+
+        /// <summary>The wind-up on the staff, and the stroke that answers it.</summary>
+        const float GatherFrom = 0.02f;
+        const float GatherTo = 0.24f;
+        const float ReleaseTo = 0.36f;
+        const float StrikeAt = 0.38f;
+        const float StrikeTo = 0.56f;
+        const float AfterglowTo = 0.82f;
 
         /// <summary>
-        /// A bolt out of nothing. There is no travel to draw - the caster may be on the far side of
-        /// the map and is very often not visible at all - so this is only the strike, a hard flash
-        /// that collapses onto the tile.
+        /// How far in front of a figure and how far above it a raised implement's head sits, in
+        /// tiles. Taken off the Mage's staff, where the orb is drawn, but written as a place on a
+        /// body rather than as that class's measurement - anything that raises something to cast
+        /// raises it to about here, and a per-class table of hand positions is a table that would
+        /// have to be kept in step with four painters.
         /// </summary>
-        void DrawBolt(ref int used, Vector3 at, float t)
+        static readonly Vector2 CastPoint = new Vector2(0.22f, 0.40f);
+
+        /// <summary>
+        /// A bolt out of nothing: the caster gathers it on their staff, lets it go, and it comes
+        /// down somewhere else entirely.
+        ///
+        /// There is no travel to draw between the two. The caster may be on the far side of the map
+        /// and is very often not visible at all - that is the whole skill - so the two halves are
+        /// gated separately and either can play without the other. Seen from the target's end it is
+        /// a strike out of a clear sky, which is exactly what being hit by this is.
+        ///
+        /// <paramref name="facing"/> puts the gather on the right side of the body, because the
+        /// figure holding the staff may be mirrored.
+        /// </summary>
+        void DrawBolt(ref int used, Vector3 caster, Vector3 at, float t, bool casterSeen,
+            bool targetSeen, float facing, Sprite spark, Color sparkTint)
         {
-            if (t < 0.20f || t > 0.80f) return;
+            if (casterSeen && spark != null && t <= ReleaseTo)
+            {
+                Vector3 head = caster + new Vector3(CastPoint.x * facing, CastPoint.y, 0f) * tileSize;
 
-            float k = Mathf.InverseLerp(0.20f, 0.80f, t);
-            var spark = new Color(0.72f, 0.86f, 1f);
+                if (t < GatherTo)
+                {
+                    // Winding up: a mote swelling on the staff head, with a soft glow behind it so
+                    // the gather reads at a glance rather than as one small dot getting larger.
+                    float k = Mathf.InverseLerp(GatherFrom, GatherTo, t);
 
-            // Collapsing inwards, not expanding: the strike arrives rather than radiates.
-            PaintAt(overlayRoot, burstSprite, ref used, at,
-                new Color(spark.r, spark.g, spark.b, 1f - k), 7,
-                tileSize * (2.2f - k * 1.4f), k * 90f);
+                    PaintAt(overlayRoot, puffSprite, ref used, head,
+                        new Color(sparkTint.r, sparkTint.g, sparkTint.b, k * 0.5f), 7,
+                        tileSize * (0.20f + k * 0.45f), 0f);
 
+                    PaintAt(overlayRoot, spark, ref used, head, sparkTint, 7,
+                        tileSize * (0.14f + k * 0.34f), k * 220f);
+                }
+                else
+                {
+                    // Released: straight up off the staff and gone. It is not travelling to the
+                    // target - nothing crosses the ground between here and there - so it leaves
+                    // the frame rather than heading anywhere.
+                    float k = Mathf.InverseLerp(GatherTo, ReleaseTo, t);
+
+                    PaintAt(overlayRoot, spark, ref used,
+                        head + new Vector3(0f, tileSize * k * 0.9f, 0f),
+                        new Color(sparkTint.r, sparkTint.g, sparkTint.b, 1f - k), 7,
+                        tileSize * 0.48f * (1f - k * 0.5f), k * 220f);
+                }
+            }
+
+            if (!targetSeen) return;
+
+            var arc = new Color(0.72f, 0.86f, 1f);
+
+            // Collapsing inwards, not expanding: what gathers over the tile before the stroke is
+            // the strike arriving, not the damage radiating.
+            if (t >= 0.20f && t < StrikeAt)
+            {
+                float k = Mathf.InverseLerp(0.20f, StrikeAt, t);
+                PaintAt(overlayRoot, burstSprite, ref used, at,
+                    new Color(arc.r, arc.g, arc.b, k * 0.75f), 7,
+                    tileSize * (2.4f - k * 1.5f), k * 90f);
+            }
+
+            if (t < StrikeAt || t > AfterglowTo) return;
+
+            if (t <= StrikeTo && lightningSprites != null && lightningSprites.Length > 0)
+            {
+                float k = Mathf.InverseLerp(StrikeAt, StrikeTo, t);
+
+                // Three flashes down the same channel: hard, dim, hard again, then out. That is
+                // what lightning does, and it is what stops a single even fade from reading as a
+                // line somebody drew.
+                int flash = k < 0.18f ? 0 : k < 0.30f ? 1 : k < 0.46f ? 2 : 3;
+
+                float bright = flash == 0 ? 1f
+                             : flash == 1 ? 0.30f
+                             : flash == 2 ? 0.95f
+                             : 1f - Mathf.InverseLerp(0.46f, 1f, k);
+
+                // A different stroke per flash, so the channel is redrawn rather than re-lit. The
+                // dim flash and the one after it share a stroke: that pair is one bolt guttering,
+                // where the first and the last are separate strikes.
+                int[] order = { 0, 1, 1, 2 };
+                Sprite stroke = lightningSprites[order[flash] % lightningSprites.Length];
+
+                PaintAt(overlayRoot, stroke, ref used,
+                    at + new Vector3(0f, tileSize * LightningHeight * 0.5f, 0f),
+                    new Color(1f, 1f, 1f, bright), 7,
+                    new Vector2(tileSize * 0.85f, tileSize * LightningHeight), 0f);
+            }
+
+            // What is left on the tile once the stroke has gone.
+            float g = Mathf.InverseLerp(StrikeAt, AfterglowTo, t);
             PaintAt(overlayRoot, puffSprite, ref used, at,
-                new Color(1f, 1f, 1f, (1f - k) * 0.85f), 7, tileSize * (0.35f + k * 0.5f), 0f);
+                new Color(1f, 1f, 1f, (1f - g) * 0.9f), 7, tileSize * (0.35f + g * 0.6f), 0f);
         }
+
+        /// <summary>Tiles of sky the stroke comes out of.</summary>
+        const float LightningHeight = 2.8f;
 
         void DrawBlink(ref int used, Vector3 from, Vector3 to, float t)
         {
@@ -1251,6 +1667,8 @@ namespace TilesSkirmish
                 ring.sprite = markerSprite;
                 ring.sortingOrder = 8;
                 rings.Add(ring);
+
+                facings.Add(1f);
             }
 
             int localIndex = match.LocalUnitIndex();
@@ -1281,11 +1699,18 @@ namespace TilesSkirmish
                 bool hiddenFromMe = match.IsHiddenFrom(unit, match.LocalActorNumber);
                 bool show = alive && !hiddenFromMe && (isLocal || anchoredAt);
 
+                OrderType action = ActionFor(match, i);
+
+                // Turned by the last thing that had a side to it, and left there. Kept up to date
+                // even for a figure that is not drawn, so one that struck west behind the fog is
+                // already facing west the turn it walks back into sight.
+                float turned = FacingFor(match, i, action);
+                if (turned != 0f) facings[i] = turned;
+
                 units[i].enabled = show;
                 rings[i].enabled = show;
                 if (!show) continue;
 
-                OrderType action = ActionFor(match, i);
                 UnitPose pose = playing ? ClassLibrary.PoseFor(unit.Class, action) : UnitPose.Idle;
 
                 units[i].sprite = SpriteForUnit(unit.Class, pose);
@@ -1303,7 +1728,12 @@ namespace TilesSkirmish
 
                 Vector3 position = PositionFor(match, i, action, t, playing);
                 units[i].transform.position = position;
-                units[i].transform.localScale = Vector3.one * tileSize * 1.02f;
+
+                // The facing is held between turns, not just while the blow plays. A unit that
+                // spun back to face right the moment its swing finished read as the animation
+                // being over rather than as the unit standing where it left off.
+                float span = tileSize * 1.02f;
+                units[i].transform.localScale = new Vector3(span * facings[i], span, 1f);
 
                 rings[i].transform.position = position + new Vector3(0f, -tileSize * 0.34f, 0f);
                 rings[i].transform.localScale = new Vector3(tileSize * 0.62f, tileSize * 0.26f, 1f);
@@ -1370,6 +1800,38 @@ namespace TilesSkirmish
             }
 
             return target;
+        }
+
+        /// <summary>
+        /// Which way this turn asks a figure to face: -1 for left, +1 for right, and **0 for no
+        /// opinion**.
+        ///
+        /// Every unit is painted facing right, so a blow aimed west used to land with the Knight
+        /// swinging away from the thing he was hitting and the Archer loosing over his shoulder.
+        /// The direction is read out of the turn rather than kept on the unit, so every client
+        /// turns the same figure the same way and nothing new goes on the wire.
+        ///
+        /// Only the horizontal part counts, and the third answer is the point of the three: a Wait,
+        /// or a blow struck straight up the board, does not turn anyone. It is <see cref="facings"/>
+        /// that remembers, so a unit that turned west and then waited goes on facing west instead of
+        /// snapping back to the side the art happens to be drawn on.
+        /// </summary>
+        static float FacingFor(MatchController match, int index, OrderType action)
+        {
+            if (match.Map == null || match.PrevCells == null || index >= match.PrevCells.Length) return 0f;
+
+            int from = match.PrevCells[index];
+            int to = match.Units[index].Cell;
+
+            // Anything but a walk is aimed, and where it is aimed is not where it ends up: a Rogue
+            // blinking clear still faces the tile it named.
+            if (action != OrderType.Move && match.TurnTargets != null && index < match.TurnTargets.Length)
+                to = match.TurnTargets[index];
+
+            if (from < 0 || to < 0) return 0f;
+
+            int side = match.Map.X(to) - match.Map.X(from);
+            return side == 0 ? 0f : Mathf.Sign(side);
         }
 
         static Sprite SpriteForUnit(UnitClass unitClass, UnitPose pose)

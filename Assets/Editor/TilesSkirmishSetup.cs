@@ -456,6 +456,37 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
+    /// One blade, shared by the Knight's sword and the Rogue's knife: a capsule for the flat of it,
+    /// and a triangle for the last of its length so the tip comes to a point. A capsule alone ends
+    /// in a half-circle, which at 48 pixels to the unit reads as a rod with a rounded end rather
+    /// than as something that stabs - the Rogue's knife was exactly that until this was pulled out
+    /// of <see cref="Sword"/>, where the same capsule-and-triangle was written inline.
+    ///
+    /// The taper is a few pixels and the point stays exactly where the caller put it, so a blade
+    /// keeps the length of its silhouette and only the end of it narrows.
+    ///
+    /// The capsule stops short by the taper and its round cap becomes the base the triangle springs
+    /// from, which is why that base is a diameter wide: any narrower leaves a shoulder where the two
+    /// meet, and a shoulder is precisely what this is meant to remove.
+    /// </summary>
+    static void Blade(Canvas2D c, float x0, float y0, float x1, float y1,
+        float radius, float taper, Color color)
+    {
+        var back = new Vector2(x0, y0);
+        var tip = new Vector2(x1, y1);
+        Vector2 along = tip - back;
+        float length = along.magnitude;
+        if (length <= 0.0001f) return;
+
+        along /= length;
+        var across = new Vector2(-along.y, along.x);
+        Vector2 shoulder = tip - along * Mathf.Min(taper, length);
+
+        c.Capsule(x0, y0, shoulder.x, shoulder.y, radius, color);
+        c.Tri(shoulder + across * radius, shoulder - across * radius, tip, color);
+    }
+
+    /// <summary>
     /// Lays a sword out along an axis: pommel, dark grip, crossguard, then a blade that comes to a
     /// point. One routine because the three poses kept disagreeing about where the hilt ended - the
     /// idle sword was a single steel capsule with the guard crossing its middle, which read as a
@@ -483,15 +514,12 @@ public static class TilesSkirmishSetup
         Vector2 guardA = At(grip * 0.55f, guardHalf);
         Vector2 guardB = At(grip * 0.55f, -guardHalf);
         Vector2 bladeBase = At(grip * 0.55f + 0.05f, 0f);
-        Vector2 bladeTaper = At(grip * 0.55f + length - 0.16f, 0f);
         Vector2 tip = At(grip * 0.55f + length, 0f);
 
         c.Ellipse(pommel.x, pommel.y, 0.045f, 0.045f, Gold);
         c.Capsule(gripBase.x, gripBase.y, gripTop.x, gripTop.y, 0.035f, LeatherDark);
         c.Capsule(guardA.x, guardA.y, guardB.x, guardB.y, 0.030f, Gold);
-        c.Capsule(bladeBase.x, bladeBase.y, bladeTaper.x, bladeTaper.y, width, Steel);
-        c.Tri(new Vector2(bladeTaper.x + px * width, bladeTaper.y + py * width),
-              new Vector2(bladeTaper.x - px * width, bladeTaper.y - py * width), tip, Steel);
+        Blade(c, bladeBase.x, bladeBase.y, tip.x, tip.y, width, 0.16f, Steel);
 
         // The fist last, over the grip, so the sword is held rather than merely adjacent to the arm.
         if (fist) c.Ellipse(handX, handY, 0.058f, 0.058f, SteelDark);
@@ -750,7 +778,7 @@ public static class TilesSkirmishSetup
 
         if (pose == UnitPose.Attack)
         {
-            c.Capsule(lean + 0.14f, 0.02f + drop, lean + 0.72f, 0.10f + drop, 0.034f, Steel);
+            Blade(c, lean + 0.14f, 0.02f + drop, lean + 0.72f, 0.10f + drop, 0.034f, 0.15f, Steel);
             c.Capsule(lean + 0.08f, 0.00f + drop, lean + 0.20f, 0.04f + drop, 0.05f, Leather);
             return;
         }
@@ -762,7 +790,7 @@ public static class TilesSkirmishSetup
             return;
         }
 
-        c.Capsule(lean + 0.30f, -0.30f, lean + 0.32f, 0.10f, 0.032f, Steel);
+        Blade(c, lean + 0.30f, -0.30f, lean + 0.32f, 0.10f, 0.032f, 0.08f, Steel);
         c.Capsule(lean + 0.30f, -0.34f, lean + 0.30f, -0.22f, 0.045f, Leather);
     }
 

@@ -17,9 +17,9 @@ MonoBehaviour:
   Blurb: Long sight, longer reach.
   MaxHp: 22
   MoveRange: 1
-  AttackRange: 4
+  AttackRange: 3
   AttackDamage: 8
-  Vision: 7
+  Vision: 6
   Strength: 2
   Skills:
   - Name: Volley

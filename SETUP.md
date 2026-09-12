@@ -70,9 +70,9 @@ it starts with.
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 4 | 8 | 7 | **Volley** — 3×3 at range 5 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
+| Archer | 22 | 2 | 3 | 8 | 6 | **Volley** — 3×3 at range 5 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
-| Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 5)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
+| Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -163,7 +163,7 @@ than someone appearing elsewhere.
 
 It lasts **the turn it is cast and the two after it**, and ends the instant they strike or are struck.
 That is what keeps it a way to move rather than a way to fight: you cannot open from hiding without
-leaving it, and a lucky blow into the right tile drags them out. Five turns to recharge.
+leaving it, and a lucky blow into the right tile drags them out. Four turns to recharge.
 
 A hidden unit is not drawn to anyone else — not faded, not drawn. Your own is drawn at
 `vanishedAlpha` so you can tell you are hidden while still seeing the piece you are commanding.
@@ -301,7 +301,7 @@ what is on it. Measured over 40 seeds, expected damage delivered to a random rea
 | --- | --- | --- | --- |
 | 1 — Knight, Rogue | 96.1% | 96.1% | unchanged, and necessarily so |
 | 2 — Mage | 89.6% | 92.3% | |
-| 4 — Archer | 79.7% | 84.7% | |
+| 4 — the Archer, whose reach has since come in to 3 | 79.7% | 84.7% | |
 | 5 — Volley | 75.5% | 81.3% | |
 
 Range 1 being *exactly* unchanged is not a coincidence and is worth keeping as a check on any future

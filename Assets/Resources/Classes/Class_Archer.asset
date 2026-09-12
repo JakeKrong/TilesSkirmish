@@ -17,7 +17,7 @@ MonoBehaviour:
   Blurb: Long sight, longer reach.
   MaxHp: 22
   MoveRange: 1
-  AttackRange: 3
+  AttackRange: 4
   AttackDamage: 8
   Vision: 6
   Strength: 2

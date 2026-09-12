@@ -1024,6 +1024,11 @@ public static class UiBuilder
                 strokes.GetArrayElementAtIndex(i).objectReferenceValue =
                     AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_lightning_" + i + ".png");
 
+            // What a Bolt is gathered as. It borrowed the caster's projectile until the Mage's
+            // wind-up read as an ember thrown up rather than as lightning being wound.
+            viewSo.FindProperty("sparkSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_spark.png");
+
             // birdFlapRate changed meaning from frames-per-second to wingbeats-per-second, so the
             // value already serialized into the scene needed restating. Eased off again since:
             // a hovering bird beating three times a second reads as panic.

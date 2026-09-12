@@ -47,7 +47,7 @@ public static class ArtPreview
     {
         "fx_slash", "fx_arrow", "fx_burst", "fx_puff", "fx_ward",
         "ui_highlight", "ui_marker", "ui_hit", "marker_ring",
-        "ui_aim_dot", "ui_aim_cross", "fx_bolt"
+        "ui_aim_dot", "ui_aim_cross", "fx_bolt", "fx_spark"
     };
 
     static readonly string[] Icons =

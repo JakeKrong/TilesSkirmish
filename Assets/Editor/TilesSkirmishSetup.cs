@@ -229,6 +229,20 @@ public static class TilesSkirmishSetup
         }
     }
 
+    /// <summary>
+    /// Where <see cref="Arc"/> leaves off at one end of its sweep.
+    ///
+    /// Anything that has to meet the end of an arc asks for it rather than being typed a second
+    /// time. The Archer's bowstring was typed a second time, and it drifted a fifth of the sprite
+    /// inboard of the limbs - three poses of a bow with the string hanging across the archer's
+    /// chest, touching no wood at either end.
+    /// </summary>
+    static Vector2 ArcEnd(float cx, float cy, float radius, float degrees)
+    {
+        float a = Mathf.Deg2Rad * degrees;
+        return new Vector2(cx + Mathf.Cos(a) * radius, cy + Mathf.Sin(a) * radius);
+    }
+
     // ================================================================ pixel post-processing
 
     /// <summary>
@@ -616,23 +630,68 @@ public static class TilesSkirmishSetup
 
         if (pose == UnitPose.Attack)
         {
-            Arc(c, lean + 0.28f, 0.02f + drop, 0.40f, -72f, 72f, 0.034f, Wood, 7);
-            c.Capsule(lean + 0.18f, 0.40f + drop, lean + 0.18f, -0.36f + drop, 0.012f, Parchment);
-            c.Capsule(lean + 0.14f, 0.02f + drop, lean + 0.82f, 0.02f + drop, 0.020f, Wood);
-            c.Tri(new Vector2(lean + 0.78f, -0.05f + drop), new Vector2(lean + 0.78f, 0.09f + drop),
-                new Vector2(lean + 0.92f, 0.02f + drop), Steel);
+            // Bow arm first, so the riser and the hand closed on it land over the wrist rather
+            // than under it. Bare rather than sleeved: an arm in the tunic's own green against the
+            // tunic only widens the torso, and the contour traces the silhouette, so it draws no
+            // line between them either.
+            //
+            // It runs low and comes up to the grip, leaving a gap of open canvas under the shaft.
+            // Arm and arrow along one line is anatomically right and unreadable - the shaft is a
+            // couple of pixels and the arm is twice that, so the arrow became a stripe painted
+            // down the arm. The gap is what makes two things of it.
+            c.Capsule(lean + 0.24f, -0.12f + drop, lean + 0.62f, -0.02f + drop, 0.038f, Skin);
+
+            Bow(c, lean + 0.30f, 0.02f + drop, 0.40f, -72f, 72f,
+                new Vector2(lean + 0.16f, 0.07f + drop));
+
+            c.Ellipse(lean + 0.71f, 0.01f + drop, 0.058f, 0.058f, Skin);
+
+            // Nocked, so the shaft leaves from the string rather than from somewhere in the
+            // archer's chest, and resting over the bow hand, which is where an arrow sits. The
+            // drawing hand closes on the tail of it.
+            c.Capsule(lean + 0.16f, 0.07f + drop, lean + 0.82f, 0.07f + drop, 0.024f, Wood);
+            c.Tri(new Vector2(lean + 0.78f, 0f + drop), new Vector2(lean + 0.78f, 0.14f + drop),
+                new Vector2(lean + 0.93f, 0.07f + drop), Steel);
+            c.Ellipse(lean + 0.15f, 0.07f + drop, 0.05f, 0.05f, Skin);
             return;
         }
 
         if (pose == UnitPose.Guard)
         {
-            Arc(c, lean - 0.06f, 0.00f + drop, 0.36f, 108f, 252f, 0.033f, Wood, 7);
-            c.Capsule(lean + 0.04f, 0.34f + drop, lean + 0.04f, -0.34f + drop, 0.012f, Parchment);
+            Bow(c, lean - 0.14f, 0.00f + drop, 0.36f, 108f, 252f, null);
             return;
         }
 
-        Arc(c, lean - 0.32f, 0.02f, 0.38f, 108f, 252f, 0.033f, Wood, 7);
-        c.Capsule(lean - 0.22f, 0.38f, lean - 0.22f, -0.34f, 0.012f, Parchment);
+        Bow(c, lean - 0.32f, 0.02f, 0.38f, 108f, 252f, null);
+    }
+
+    /// <summary>
+    /// A bow: the limbs as an arc, and the string strung between the two tips.
+    ///
+    /// The string's ends come out of <see cref="ArcEnd"/> rather than being typed alongside the
+    /// arc, because that is how they came apart - all three poses had the string a fifth of the
+    /// sprite inboard of the wood, hanging down the archer's chest and touching nothing.
+    ///
+    /// <paramref name="nock"/> is where the string is being held back to. Given one, the string is
+    /// two straight runs to that point instead of one down the tips: full draw is the one moment a
+    /// bowstring is not a straight line, and it is the moment the attack pose is drawn at.
+    /// </summary>
+    static void Bow(Canvas2D c, float cx, float cy, float radius, float fromDegrees, float toDegrees,
+        Vector2? nock)
+    {
+        Vector2 a = ArcEnd(cx, cy, radius, fromDegrees);
+        Vector2 b = ArcEnd(cx, cy, radius, toDegrees);
+
+        Arc(c, cx, cy, radius, fromDegrees, toDegrees, 0.034f, Wood, 7);
+
+        if (nock == null)
+        {
+            c.Capsule(a.x, a.y, b.x, b.y, 0.013f, Parchment);
+            return;
+        }
+
+        c.Capsule(a.x, a.y, nock.Value.x, nock.Value.y, 0.013f, Parchment);
+        c.Capsule(b.x, b.y, nock.Value.x, nock.Value.y, 0.013f, Parchment);
     }
 
     static void DrawMage(Canvas2D c, UnitPose pose)
@@ -712,7 +771,7 @@ public static class TilesSkirmishSetup
     /// <summary>How many strokes of lightning are painted. Must match UiBuilder's own count.</summary>
     public const int LightningFrames = 3;
 
-    /// <summary>Order: slash, arrow, burst, puff, ward, cleave, then the lightning frames.</summary>
+    /// <summary>Order: slash, arrow, burst, puff, ward, cleave, spark, then the lightning frames.</summary>
     static Sprite[] PaintEffects()
     {
         var slash = new Canvas2D(CharacterSize);
@@ -835,6 +894,48 @@ public static class TilesSkirmishSetup
             }
         }
 
+        // The spark a Wayward Bolt is gathered as, before it is let go. Small, and the same
+        // substance as the strokes that fall on the far end - the caster is winding up the thing
+        // that lands, not throwing a separate one. It used to borrow the Mage's fire mote, which
+        // made the wind-up an ember going up over a board where lightning then came down.
+        //
+        // Four arms, each kinked twice and thrown out from the core thick to thin. Five even legs
+        // of one width was the first try and it read as a spider: what says electricity is the
+        // taper and the sharpness of the turns, not the count.
+        //
+        // It is shown between a seventh and half a tile across and spun as it swells, so nothing
+        // here can rely on detail surviving. The read at that size is a hard bright core with a
+        // few spikes off it, and the zigzag is what those spikes are made of rather than something
+        // to be counted.
+        var spark = new Canvas2D(CharacterSize);
+        {
+            Vector2[][] arms =
+            {
+                new[] { new Vector2(0.06f, 0.10f), new Vector2(0.34f, 0.32f), new Vector2(0.18f, 0.50f), new Vector2(0.46f, 0.84f) },
+                new[] { new Vector2(-0.10f, 0.04f), new Vector2(-0.38f, 0.24f), new Vector2(-0.22f, 0.40f), new Vector2(-0.54f, 0.58f) },
+                new[] { new Vector2(-0.06f, -0.10f), new Vector2(-0.30f, -0.34f), new Vector2(-0.14f, -0.50f), new Vector2(-0.38f, -0.78f) },
+                new[] { new Vector2(0.10f, -0.05f), new Vector2(0.42f, -0.20f), new Vector2(0.26f, -0.36f), new Vector2(0.62f, -0.50f) },
+            };
+
+            // A soft flank then a hard core, the same two passes the falling strokes are drawn
+            // with, so the two halves of the skill are lit the same way.
+            float[] taper = { 1f, 0.62f, 0.34f };
+
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float width = pass == 0 ? 0.085f : 0.042f;
+                Color ink = pass == 0 ? new Color(1f, 1f, 1f, 0.30f) : Color.white;
+
+                for (int a = 0; a < arms.Length; a++)
+                    for (int i = 1; i < arms[a].Length; i++)
+                        spark.Capsule(arms[a][i - 1].x, arms[a][i - 1].y, arms[a][i].x, arms[a][i].y,
+                            width * taper[i - 1], ink);
+            }
+
+            spark.Ellipse(0f, 0f, 0.26f, 0.26f, new Color(1f, 1f, 1f, 0.28f));
+            spark.Ellipse(0f, 0f, 0.15f, 0.15f, Color.white);
+        }
+
         var ward = new Canvas2D(CharacterSize);
         Arc(ward, 0f, 0f, 0.74f, 0f, 360f, 0.06f, new Color(1f, 1f, 1f, 0.9f), 28);
         for (int i = 0; i < 6; i++)
@@ -852,6 +953,7 @@ public static class TilesSkirmishSetup
             Encode("fx_puff", CharacterSize, puff.Pixels, CharacterSize),
             Encode("fx_ward", CharacterSize, ward.Pixels, CharacterSize),
             Encode("fx_cleave", CharacterSize, cleave.Pixels, CharacterSize),
+            Encode("fx_spark", CharacterSize, spark.Pixels, CharacterSize),
             Encode("fx_lightning_0", CharacterSize, lightning[0].Pixels, CharacterSize),
             Encode("fx_lightning_1", CharacterSize, lightning[1].Pixels, CharacterSize),
             Encode("fx_lightning_2", CharacterSize, lightning[2].Pixels, CharacterSize),

@@ -10199,6 +10199,7 @@ MonoBehaviour:
   - {fileID: 21300000, guid: d4ad709ba5775384f9f50745f841456a, type: 3}
   - {fileID: 21300000, guid: 9703d62293c0a72488150eff607498c5, type: 3}
   - {fileID: 21300000, guid: 05620dceb584182448a2913ab150833c, type: 3}
+  sparkSprite: {fileID: 21300000, guid: ba47c462327ee734681b5d385258d60a, type: 3}
   birdSprites:
   - {fileID: 21300000, guid: 301e3e2d631174c4c8872da77766f61b, type: 3}
   - {fileID: 21300000, guid: 43f82b447520f4d4cb8d2b064736bfaa, type: 3}

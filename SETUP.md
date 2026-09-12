@@ -582,6 +582,10 @@ whether the burst plays, so the two cannot disagree.
 for any skill it hurls across the ground. Empty means an arrow, which is what everyone but the Mage
 uses; the Mage throws `fx_bolt`, a bright head with a tapering tail, tinted ember.
 
+*Hurls across the ground* is the limit of it. A Bolt is not thrown at all — nothing crosses the
+board — so its wind-up is drawn in `fx_spark` instead, and the Mage's ember stays with the two
+things the Mage actually throws. See [Effects and sound](#effects-and-sound).
+
 This replaced a `Class == Mage` test sitting in the renderer, which meant a second spellcaster
 needed another branch rather than a sprite in the Inspector — the same argument `SkillDef.Cover`
 settles for the rules. The Mage was also borrowing `fx_puff` for its Fireball mote: that is a puff
@@ -631,6 +635,20 @@ capsule with the guard crossing its middle, which read as a blade pointing both 
 pose's was a bare stick with no hilt and nothing joining it to the arm, so it read as a sword lying
 on the tile behind him. A fist drawn last, over the grip, is what makes the weapon held rather than
 merely adjacent.
+
+`Bow` is the same argument for the Archer: the limbs as an arc and the string strung between the
+two tips, with both ends of the string taken from `ArcEnd` rather than typed alongside the arc.
+Typed alongside is how they came apart — all three poses had the string a fifth of the sprite
+inboard of the wood, hanging down the archer's chest and touching no limb at either end. Given a
+nock the string is instead two straight runs back to it, because **full draw is the one moment a
+bowstring is not a straight line**, and that is the moment the attack pose is drawn at.
+
+That pose also holds its bow now. The bow arm is bare rather than sleeved — an arm in the tunic's
+own green against the tunic only widens the torso, and the contour traces the silhouette, so it
+draws no line between them either — and it runs low, coming up to the grip, leaving open canvas
+under the shaft. Arm and arrow along one line is anatomically right and unreadable: the shaft is a
+couple of pixels and the arm is twice that, so the arrow became a stripe painted down the arm. The
+gap is what makes two things of it.
 
 In the guard pose both hands are on the shield, so the sword hangs point-down behind it, high
 enough that its crossguard clears the rim - the whole hilt is hidden and only blade and point show
@@ -759,13 +777,23 @@ gets a blast in its own colour without another branch in the renderer.
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.45, at the new tile after |
 | Vanish shroud | a cloud and a ring closing *in* on the caster to t 0.45, then a puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
-| Wayward Bolt | gathers on the caster's staff to t 0.24 and is let go upward by t 0.36; over the target, a ring collapses to t 0.38 and lightning falls - three strokes flashed hard, dim, hard, out by t 0.56 |
+| Wayward Bolt | a spark gathers on the caster's staff to t 0.24 and is let go upward by t 0.36; over the target, a ring collapses to t 0.38 and lightning falls - three strokes flashed hard, dim, hard, out by t 0.56 |
 
 The Bolt is the one effect with two ends and nothing in between, and they are **gated separately**:
 the wind-up needs the caster's tile to be visible, the strike needs the struck tile, and neither
 stands in for the other. That is the skill working as designed rather than an edge case - it is cast
 without range or line of sight, so from the target's end it should be a stroke out of a clear sky,
 and from the caster's end a spark going up over a board where nothing happens that you can see.
+
+The wind-up is drawn in `fx_spark` and the same arc blue as the strokes that fall, **not** in
+whatever the caster's class throws. It took `ClassDef.Projectile` for a while, which for the Mage
+is an ember with a tail: the caster lobbed a small fading firebolt into the air and lightning came
+down a board away, as if two different things had happened. What is gathered here *is* the stroke
+that lands, so it is lit as that stroke. The spark is four arms, each kinked twice and thrown out
+from a bright core thick to thin — five even legs of one width was the first try and it read as a
+spider. It is shown between a seventh and half a tile across, so nothing in it can rely on detail
+surviving: the read at that size is a hard core with a few spikes off it, and the zigzag is what
+those spikes are made of rather than something to be counted.
 
 `fx_lightning_0..2` are three separate strokes rather than one flashed on and off. The channel is
 redrawn between flashes instead of re-lit, because a single frame brightening and dimming reads as

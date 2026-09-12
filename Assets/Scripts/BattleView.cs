@@ -26,6 +26,10 @@ namespace TilesSkirmish
                  + "Flashed in turn, so the channel changes shape between flashes.")]
         public Sprite[] lightningSprites;
 
+        [Tooltip("The crackle a Bolt is gathered as on the caster's staff. Not the class's "
+                 + "projectile: what is wound up is the stroke that falls, not something thrown.")]
+        public Sprite sparkSprite;
+
         [Tooltip("Scouting bird, one frame per wingbeat position. Cycled 0-1-2-1.")]
         public Sprite[] birdSprites;
 
@@ -973,7 +977,7 @@ namespace TilesSkirmish
                     // the caster is somewhere you cannot look. The wind-up needs their tile; the
                     // strike needs the tile it lands on; neither stands in for the other.
                     DrawBolt(ref used, origin, destination, t, fog.IsVisible(from),
-                        fog.IsVisible(target), FacingOf(i), bolt, boltTint);
+                        fog.IsVisible(target), FacingOf(i));
                 }
             }
         }
@@ -1523,11 +1527,19 @@ namespace TilesSkirmish
         ///
         /// <paramref name="facing"/> puts the gather on the right side of the body, because the
         /// figure holding the staff may be mirrored.
+        ///
+        /// The wind-up is drawn in <c>sparkSprite</c> and the arc colour rather than in whatever
+        /// the class throws. It used to take the caster's projectile, which for the Mage is an
+        /// ember with a tail: the caster lobbed a small fading firebolt into the air and lightning
+        /// came down a board away. What is gathered here is the stroke that lands, so it is lit as
+        /// that stroke and not as the class's fire.
         /// </summary>
         void DrawBolt(ref int used, Vector3 caster, Vector3 at, float t, bool casterSeen,
-            bool targetSeen, float facing, Sprite spark, Color sparkTint)
+            bool targetSeen, float facing)
         {
-            if (casterSeen && spark != null && t <= ReleaseTo)
+            var arc = new Color(0.72f, 0.86f, 1f);
+
+            if (casterSeen && sparkSprite != null && t <= ReleaseTo)
             {
                 Vector3 head = caster + new Vector3(CastPoint.x * facing, CastPoint.y, 0f) * tileSize;
 
@@ -1538,10 +1550,10 @@ namespace TilesSkirmish
                     float k = Mathf.InverseLerp(GatherFrom, GatherTo, t);
 
                     PaintAt(overlayRoot, puffSprite, ref used, head,
-                        new Color(sparkTint.r, sparkTint.g, sparkTint.b, k * 0.5f), 7,
+                        new Color(arc.r, arc.g, arc.b, k * 0.5f), 7,
                         tileSize * (0.20f + k * 0.45f), 0f);
 
-                    PaintAt(overlayRoot, spark, ref used, head, sparkTint, 7,
+                    PaintAt(overlayRoot, sparkSprite, ref used, head, arc, 7,
                         tileSize * (0.14f + k * 0.34f), k * 220f);
                 }
                 else
@@ -1551,16 +1563,14 @@ namespace TilesSkirmish
                     // the frame rather than heading anywhere.
                     float k = Mathf.InverseLerp(GatherTo, ReleaseTo, t);
 
-                    PaintAt(overlayRoot, spark, ref used,
+                    PaintAt(overlayRoot, sparkSprite, ref used,
                         head + new Vector3(0f, tileSize * k * 0.9f, 0f),
-                        new Color(sparkTint.r, sparkTint.g, sparkTint.b, 1f - k), 7,
+                        new Color(arc.r, arc.g, arc.b, 1f - k), 7,
                         tileSize * 0.48f * (1f - k * 0.5f), k * 220f);
                 }
             }
 
             if (!targetSeen) return;
-
-            var arc = new Color(0.72f, 0.86f, 1f);
 
             // Collapsing inwards, not expanding: what gathers over the tile before the stroke is
             // the strike arriving, not the damage radiating.

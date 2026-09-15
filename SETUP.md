@@ -618,6 +618,24 @@ the fog. Nothing moves while orders are being given, so visibility cannot change
 line-of-sight sweep per frame would be paid for nothing. `RenderNow` is still the call for "the
 world changed" — it recomputes vision and then draws.
 
+## Terrain art
+
+Five 64px tiles, painted by the same `Canvas2D` primitives as the units over a noise-tinted,
+edge-darkened base. Detail keeps clear of the middle of a tile, because a unit standing there covers
+it — except on a **crag**, where nobody can stand.
+
+A crag fills its tile: a ridge of leaning peaks climbing nearly to the top edge, a lower rank of rock
+in front, and no ground showing anywhere. It was five small boulders on grey ground, which read as
+stony ground you could walk across, and looked easier going than the woods beside it — so the
+impassable tile looked like the passable one. Filling the tile edge to edge also means a row of
+crags joins up into one range instead of repeating a stamp. Each rank is one polygon silhouette
+(`Canvas2D.Polygon`) rather than a fan of triangles, which would leave a faint seam down every
+shared edge.
+
+It is kept the same brightness as the other terrain. A pale crag outshone the units and fought the
+range highlight drawn over the tiles, and it has to stay readable under the fog's dimming tint,
+where the old boulders turned into an unreadable smudge.
+
 ## Character art
 
 Twelve sprites: four classes x three poses (idle / attack / guard), drawn in the editor script

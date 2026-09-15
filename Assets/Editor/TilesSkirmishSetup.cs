@@ -182,6 +182,36 @@ public static class TilesSkirmishSetup
             Draw(p => TriangleDistance(p, a, b, c), color);
         }
 
+        /// <summary>
+        /// Any simple polygon, as one distance field. A silhouette built from separate triangles
+        /// antialiases every shared edge twice and leaves a faint seam of background down each one;
+        /// a single field has no interior edges to leave.
+        /// </summary>
+        public void Polygon(Vector2[] points, Color color)
+        {
+            Draw(p => PolygonDistance(p, points), color);
+        }
+
+        static float PolygonDistance(Vector2 p, Vector2[] v)
+        {
+            float d = Vector2.Dot(p - v[0], p - v[0]);
+            float sign = 1f;
+
+            for (int i = 0, j = v.Length - 1; i < v.Length; j = i, i++)
+            {
+                Vector2 e = v[j] - v[i];
+                Vector2 w = p - v[i];
+                Vector2 b = w - e * Mathf.Clamp01(Vector2.Dot(w, e) / Vector2.Dot(e, e));
+                d = Mathf.Min(d, Vector2.Dot(b, b));
+
+                // Winding by crossings: each edge the horizontal ray from p passes flips inside/outside.
+                bool above = p.y >= v[i].y, below = p.y < v[j].y, left = e.x * w.y > e.y * w.x;
+                if ((above && below && left) || (!above && !below && !left)) sign = -sign;
+            }
+
+            return sign * Mathf.Sqrt(d);
+        }
+
         /// <summary>Rounded-rect outline, drawn as the annulus of the box distance field.</summary>
         public void BoxOutline(float cx, float cy, float hw, float hh, float round, float thickness, Color color)
         {
@@ -1590,16 +1620,21 @@ public static class TilesSkirmishSetup
     // ================================================================ terrain detail
     //
     // Detail is kept clear of the tile's middle where it can be: a unit stands there and covers it.
-    // Everything stays inside about +/-0.78 so the rounded corners never clip a shape in half.
+    // Everything stays inside about +/-0.78 so the rounded corners never clip a shape in half. The
+    // crag is the exception to both, because nothing can stand on it - see RockDetail.
 
     static readonly Color GrassLight = new Color(0.51f, 0.59f, 0.37f);
     static readonly Color GrassDark = new Color(0.33f, 0.41f, 0.26f);
     static readonly Color Canopy = new Color(0.16f, 0.30f, 0.17f);
     static readonly Color CanopyLit = new Color(0.25f, 0.43f, 0.25f);
     static readonly Color Trunk = new Color(0.30f, 0.22f, 0.14f);
-    static readonly Color Stone = new Color(0.47f, 0.47f, 0.52f);
-    static readonly Color StoneLit = new Color(0.59f, 0.59f, 0.64f);
-    static readonly Color StoneDark = new Color(0.27f, 0.27f, 0.31f);
+    static readonly Color BackRock = new Color(0.33f, 0.33f, 0.38f);
+    static readonly Color BackRockLit = new Color(0.47f, 0.47f, 0.52f);
+    static readonly Color BackRockShade = new Color(0.21f, 0.21f, 0.25f);
+    static readonly Color FrontRock = new Color(0.40f, 0.40f, 0.45f);
+    static readonly Color FrontRockLit = new Color(0.55f, 0.55f, 0.60f);
+    static readonly Color FrontRockShade = new Color(0.24f, 0.24f, 0.28f);
+    static readonly Color Crevice = new Color(0.13f, 0.13f, 0.16f);
     static readonly Color Ripple = new Color(0.34f, 0.52f, 0.65f);
     static readonly Color Masonry = new Color(0.63f, 0.59f, 0.49f);
     static readonly Color MasonryLit = new Color(0.73f, 0.69f, 0.58f);
@@ -1672,73 +1707,88 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
-    /// Faceted boulders with upright shards driven between them. Rounded masses alone read as a
-    /// pleasant rockery; the vertical spikes are what make it look like ground that would turn an
-    /// ankle. Back to front, like the woods.
+    /// A crag, not a stony field: a ridge of leaning peaks filling the tile edge to edge, with a
+    /// lower rank of rock in front of it.
+    ///
+    /// It used to be five small boulders and a couple of shards scattered over grey ground, and
+    /// that read as ground with stones on it - somewhere you could pick your way across, which is
+    /// the one thing a crag is not. The woods beside it were a dense stand and the crag looked the
+    /// more walkable of the two. So the ground is gone: the skyline climbs nearly to the top edge
+    /// and the rock runs off both sides and the bottom, which is also why a row of crags joins up
+    /// into one range rather than repeating a motif. It ignores the keep-the-middle-clear rule
+    /// above because that rule exists for a unit standing on the tile, and nothing stands here.
+    ///
+    /// Scattering more boulders was tried first and read as a pile of cut gems - six copies of one
+    /// flat-bottomed shape in a grid - and the stone bed laid under them drew a panel inside the
+    /// tile. A single silhouette with a few large planes holds up at the 48 pixels a tile is shown
+    /// at; a dozen small facets turns to noise there.
+    ///
+    /// The value is kept down with the rest of the terrain. Drawn in the old boulder greys the
+    /// front rank became the brightest thing on the board, over units and under the range wash
+    /// that is laid on top of tiles.
     /// </summary>
     static void RockDetail(Canvas2D c)
     {
-        Boulder(c, 0.30f, 0.42f, 0.20f, 0.16f);
-        Shard(c, -0.34f, 0.24f, 0.14f, 0.21f);
-        Boulder(c, -0.36f, -0.06f, 0.27f, 0.20f);
-        Shard(c, 0.50f, -0.14f, 0.15f, 0.23f);
-        Boulder(c, 0.20f, -0.44f, 0.25f, 0.19f);
+        Ridge(c, new[]
+        {
+            new Vector2(-1.10f, 0.10f), new Vector2(-0.70f, 0.46f), new Vector2(-0.48f, 0.28f),
+            new Vector2(-0.12f, 0.86f), new Vector2(0.22f, 0.30f), new Vector2(0.62f, 0.62f),
+            new Vector2(1.10f, 0.04f),
+        }, -1.10f, BackRock, BackRockLit, BackRockShade, 0f);
 
-        // Scree in the gaps.
-        c.Ellipse(-0.62f, 0.52f, 0.07f, 0.05f, StoneDark);
-        c.Ellipse(0.64f, 0.34f, 0.06f, 0.045f, StoneDark);
-        c.Ellipse(-0.66f, -0.40f, 0.05f, 0.04f, StoneDark);
-        c.Ellipse(0.62f, -0.58f, 0.08f, 0.06f, StoneDark);
-        c.Ellipse(-0.16f, -0.68f, 0.06f, 0.045f, StoneDark);
+        Ridge(c, new[]
+        {
+            new Vector2(-1.10f, -0.30f), new Vector2(-0.66f, 0.02f), new Vector2(-0.30f, -0.28f),
+            new Vector2(0.10f, 0.14f), new Vector2(0.44f, -0.18f), new Vector2(0.76f, 0.00f),
+            new Vector2(1.10f, -0.36f),
+        }, -1.10f, FrontRock, FrontRockLit, FrontRockShade, 0.06f);
+
+        // Fissures down the front rank, so the nearest face is split rock rather than a flat slab.
+        c.Capsule(-0.62f, -0.18f, -0.70f, -0.46f, 0.016f, FrontRockShade);
+        c.Capsule(-0.70f, -0.46f, -0.62f, -0.74f, 0.016f, FrontRockShade);
+        c.Capsule(0.12f, -0.02f, 0.02f, -0.40f, 0.016f, FrontRockShade);
+        c.Capsule(0.02f, -0.40f, 0.10f, -0.66f, 0.016f, FrontRockShade);
+        c.Capsule(0.70f, -0.14f, 0.62f, -0.52f, 0.016f, FrontRockShade);
     }
 
     /// <summary>
-    /// A splinter of rock standing on end, leaning off vertical.
+    /// One rank of rock, given as its skyline from left to right and closed along the bottom.
     ///
-    /// The first attempt was a symmetric two-face spike with a big pale left face, and it read as a
-    /// tent - a bright isoceles triangle always will. Leaning the tip well past centre gives one
-    /// broad mid-tone face and one narrow face in shadow, and the lit edge is a line along the
-    /// silhouette rather than a whole face.
+    /// Every point higher than both neighbours is a peak: a broad mid-tone face, a narrow face in
+    /// shadow down its right flank, and the light as a line along the left edge rather than a whole
+    /// face. A pale face on a peak reads as a tent - a bright triangle always will - which is what
+    /// the first standing shard on this tile looked like. <paramref name="crevice"/>, when set,
+    /// draws the skyline raised by that much in near-black first, so the rank casts a dark seam
+    /// onto whatever stands behind it and the two ranks do not merge into one slab.
     /// </summary>
-    static void Shard(Canvas2D c, float x, float groundY, float hw, float height)
+    static void Ridge(Canvas2D c, Vector2[] skyline, float baseY, Color body, Color lit, Color shade,
+        float crevice)
     {
-        var left = new Vector2(x - hw, groundY);
-        var ridge = new Vector2(x + hw * 0.10f, groundY);
-        var right = new Vector2(x + hw, groundY);
-        var tip = new Vector2(x + hw * 0.60f, groundY + height);
+        var outline = new Vector2[skyline.Length + 2];
+        skyline.CopyTo(outline, 0);
+        outline[skyline.Length] = new Vector2(skyline[skyline.Length - 1].x, baseY);
+        outline[skyline.Length + 1] = new Vector2(skyline[0].x, baseY);
 
-        c.Ellipse(x, groundY - height * 0.05f, hw * 1.15f, height * 0.07f, Shade);
-        c.Tri(left, ridge, tip, Stone);
-        c.Tri(ridge, right, tip, StoneDark);
-        c.Capsule(left.x, left.y, tip.x, tip.y, hw * 0.06f, StoneLit);
-    }
+        if (crevice > 0f)
+        {
+            var raised = new Vector2[outline.Length];
+            for (int i = 0; i < outline.Length; i++)
+                raised[i] = outline[i] + new Vector2(0f, i < skyline.Length ? crevice : 0f);
+            c.Polygon(raised, Crevice);
+        }
 
-    /// <summary>
-    /// An irregular pentagon, fanned out of triangles, with a lit face on the left and a shadowed one
-    /// on the right.
-    ///
-    /// Earlier attempts drew the mass as a rounded box and shaded it. That never worked: whatever the
-    /// shading, a rectangular silhouette lying on the ground reads as a UI panel. The silhouette
-    /// itself has to be irregular before it reads as stone.
-    /// </summary>
-    static void Boulder(Canvas2D c, float x, float y, float hw, float hh)
-    {
-        Vector2 At(float nx, float ny) { return new Vector2(x + nx * hw, y + ny * hh); }
+        c.Polygon(outline, body);
 
-        Vector2 baseLeft = At(-1.00f, -0.85f);
-        Vector2 baseRight = At(1.00f, -0.85f);
-        Vector2 shoulderRight = At(0.86f, 0.16f);
-        Vector2 peak = At(0.12f, 0.95f);
-        Vector2 shoulderLeft = At(-0.92f, 0.30f);
+        for (int i = 1; i < skyline.Length - 1; i++)
+        {
+            Vector2 left = skyline[i - 1], peak = skyline[i], right = skyline[i + 1];
+            if (peak.y <= left.y || peak.y <= right.y) continue;
 
-        c.Ellipse(x, y - hh * 0.88f, hw * 1.00f, hh * 0.22f, Shade);
-
-        c.Tri(baseLeft, baseRight, shoulderRight, Stone);
-        c.Tri(baseLeft, shoulderRight, peak, Stone);
-        c.Tri(baseLeft, peak, shoulderLeft, Stone);
-
-        c.Tri(shoulderLeft, peak, At(-0.18f, -0.20f), StoneLit);
-        c.Tri(baseRight, shoulderRight, At(0.18f, -0.40f), StoneDark);
+            var foot = new Vector2(peak.x + (right.x - peak.x) * 0.30f,
+                                   peak.y - (peak.y - baseY) * 0.55f);
+            c.Tri(peak, right, foot, shade);
+            c.Capsule(left.x, left.y, peak.x, peak.y, 0.022f, lit);
+        }
     }
 
     /// <summary>

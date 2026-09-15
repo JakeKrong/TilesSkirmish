@@ -67,7 +67,7 @@ public static class TilesSkirmishSetup
         SynthesiseSounds();
 
         PaintTerrain("terrain_plain", new Color(0.42f, 0.50f, 0.33f), PlainDetail);
-        PaintTerrain("terrain_forest", new Color(0.26f, 0.36f, 0.24f), ForestDetail);
+        PaintTerrain("terrain_forest", new Color(0.19f, 0.25f, 0.17f), ForestDetail);
         PaintTerrain("terrain_rock", new Color(0.34f, 0.34f, 0.38f), RockDetail);
         PaintTerrain("terrain_water", new Color(0.18f, 0.34f, 0.47f), WaterDetail);
         PaintTerrain("terrain_ruins", new Color(0.45f, 0.41f, 0.34f), RuinsDetail);
@@ -1620,13 +1620,15 @@ public static class TilesSkirmishSetup
     // ================================================================ terrain detail
     //
     // Detail is kept clear of the tile's middle where it can be: a unit stands there and covers it.
-    // Everything stays inside about +/-0.78 so the rounded corners never clip a shape in half. The
-    // crag is the exception to both, because nothing can stand on it - see RockDetail.
+    // Everything stays inside about +/-0.78 so the rounded corners never clip a shape in half. Two
+    // tiles break that on purpose: the crag, because nothing can stand on it (RockDetail), and the
+    // woods, because a figure standing in them is meant to be half lost in the trees (ForestDetail).
 
     static readonly Color GrassLight = new Color(0.51f, 0.59f, 0.37f);
     static readonly Color GrassDark = new Color(0.33f, 0.41f, 0.26f);
-    static readonly Color Canopy = new Color(0.16f, 0.30f, 0.17f);
-    static readonly Color CanopyLit = new Color(0.25f, 0.43f, 0.25f);
+    static readonly Color Canopy = new Color(0.09f, 0.25f, 0.19f);
+    static readonly Color CanopyDark = new Color(0.04f, 0.14f, 0.11f);
+    static readonly Color CanopyLit = new Color(0.22f, 0.46f, 0.33f);
     static readonly Color Trunk = new Color(0.30f, 0.22f, 0.14f);
     static readonly Color BackRock = new Color(0.33f, 0.33f, 0.38f);
     static readonly Color BackRockLit = new Color(0.47f, 0.47f, 0.52f);
@@ -1639,6 +1641,7 @@ public static class TilesSkirmishSetup
     static readonly Color Masonry = new Color(0.63f, 0.59f, 0.49f);
     static readonly Color MasonryLit = new Color(0.73f, 0.69f, 0.58f);
     static readonly Color Mortar = new Color(0.33f, 0.30f, 0.25f);
+    static readonly Color Paving = new Color(0.49f, 0.45f, 0.37f);
 
     /// <summary>Scattered tufts. Short strokes rather than speckles, so it reads as growth.</summary>
     static void PlainDetail(Canvas2D c)
@@ -1663,26 +1666,45 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
-    /// A stand rather than a copse: four trees of different sizes with undergrowth filling the gaps
-    /// between them, so the tile reads as ground you would struggle through.
+    /// A stand you would struggle through: eight trees and five shrubs, canopies wide enough to
+    /// close over the floor rather than stand apart on it.
+    ///
+    /// The woods used to be four trees of the same green as the grass. Next to a plain tile the two
+    /// barely separated, and with gaps between the trunks the tile read as a meadow with some trees
+    /// in it. The canopy is now a cooler blue-green with a dark underside, over a darker floor: the
+    /// hue is what parts it from yellow-green grass, and the underside is what stops a canopy in
+    /// front fusing with the one behind it. Doubling the tree count at the old canopy size was
+    /// tried first and read as a grid of lollipops; the canopies have to be large enough to overlap.
+    ///
+    /// A unit standing here is drawn faded (BattleView.concealedAlpha), so this was checked with
+    /// figures on it. An enemy all but disappears, which is the point of woods; your own piece fades
+    /// only halfway and stays trackable.
     ///
     /// Drawn back to front - descending ground line - so a nearer canopy overlaps the one behind it
     /// instead of the draw order deciding depth at random.
     /// </summary>
     static void ForestDetail(Canvas2D c)
     {
-        Tree(c, -0.44f, 0.30f, 0.24f);
-        Tree(c, 0.40f, 0.14f, 0.28f);
-        Shrub(c, -0.64f, -0.02f, 0.13f);
-        Tree(c, -0.34f, -0.26f, 0.30f);
-        Shrub(c, 0.60f, -0.30f, 0.14f);
-        Tree(c, 0.16f, -0.58f, 0.22f);
+        Tree(c, -0.56f, 0.42f, 0.25f);
+        Tree(c, 0.02f, 0.50f, 0.23f);
+        Tree(c, 0.54f, 0.38f, 0.26f);
+        Shrub(c, -0.24f, 0.26f, 0.16f);
+        Shrub(c, 0.30f, 0.20f, 0.15f);
+        Tree(c, -0.36f, 0.00f, 0.29f);
+        Tree(c, 0.28f, -0.08f, 0.30f);
+        Shrub(c, -0.72f, -0.24f, 0.16f);
+        Shrub(c, 0.74f, -0.30f, 0.15f);
+        Shrub(c, -0.02f, -0.20f, 0.15f);
+        Tree(c, -0.58f, -0.52f, 0.24f);
+        Tree(c, 0.00f, -0.60f, 0.27f);
+        Tree(c, 0.56f, -0.66f, 0.23f);
     }
 
     /// <summary>Undergrowth: a canopy with no trunk under it, small enough to fill a gap rather than fight for it.</summary>
     static void Shrub(Canvas2D c, float x, float y, float size)
     {
         c.Ellipse(x, y - size * 0.36f, size * 0.90f, size * 0.24f, Shade);
+        c.Ellipse(x + size * 0.08f, y - size * 0.10f, size * 1.04f, size * 0.80f, CanopyDark);
         c.Ellipse(x, y, size, size * 0.80f, Canopy);
         c.Ellipse(x - size * 0.32f, y + size * 0.32f, size * 0.38f, size * 0.26f, CanopyLit);
     }
@@ -1696,6 +1718,10 @@ public static class TilesSkirmishSetup
     {
         c.Ellipse(x, groundY - spread * 0.26f, spread * 0.70f, spread * 0.18f, Shade);
         c.Capsule(x, groundY - spread * 0.28f, x, groundY + spread * 0.62f, spread * 0.15f, Trunk);
+
+        // Dark underside, a little lower and to the right of the mass, so a canopy in front stands
+        // off the one behind it instead of the two fusing into one blob.
+        c.Ellipse(x + spread * 0.10f, groundY + spread * 1.10f, spread * 1.02f, spread * 0.90f, CanopyDark);
 
         c.Ellipse(x, groundY + spread * 1.24f, spread * 0.92f, spread * 0.86f, Canopy);
         c.Ellipse(x - spread * 0.52f, groundY + spread * 1.02f, spread * 0.52f, spread * 0.50f, Canopy);
@@ -1816,7 +1842,15 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
-    /// A collapsed wall, a snapped column and blocks lying where they fell.
+    /// Standing walls and columns around the edges, a worn path of flagstones up the middle.
+    ///
+    /// Ruins are passable cover, and the tile has to say both. With a single wall run and a column it
+    /// read as open ground with a few stones on it; now there is stonework on every side - a broken
+    /// corner, a snapped column, a stump, the column's fallen drum. What keeps it walkable is the
+    /// path: flat stones barely lighter than the earth, with no lit top face, so they read as floor
+    /// rather than as more rubble. Drawn in the paler masonry colour they looked like loose blocks and
+    /// the tile read as choked. The middle is also where a unit stands, so the path is what it stands
+    /// on.
     ///
     /// Everything here fights one failure: an axis-aligned rectangle lying on the ground reads as a
     /// UI panel, not as stone. So the wall is built from stones of falling height rather than one
@@ -1825,28 +1859,65 @@ public static class TilesSkirmishSetup
     /// </summary>
     static void RuinsDetail(Canvas2D c)
     {
-        // Collapsed wall running away to the right, left end still shoulder high.
-        Course(c, -0.60f, -0.50f, 0.17f, 0.30f);
-        Course(c, -0.27f, -0.50f, 0.16f, 0.22f);
-        Course(c, 0.03f, -0.50f, 0.14f, 0.13f);
+        // The old floor, still showing up the middle: a worn path of flagstones.
+        Flag(c, 0.06f, -0.62f, 0.17f, 0.11f, 4f);
+        Flag(c, 0.10f, -0.30f, 0.16f, 0.11f, -5f);
+        Flag(c, 0.02f, 0.02f, 0.18f, 0.11f, 3f);
+        Flag(c, 0.10f, 0.33f, 0.16f, 0.10f, -4f);
+        Flag(c, 0.02f, 0.63f, 0.16f, 0.10f, 6f);
+
+        // A wall corner, back left, broken off low.
+        Course(c, -0.60f, 0.24f, 0.16f, 0.26f);
+        Course(c, -0.30f, 0.24f, 0.12f, 0.14f);
+
+        // Column stump, back right.
+        c.Box(0.56f, 0.44f, 0.09f, 0.12f, 0.02f, Masonry);
+        c.Box(0.56f, 0.57f, 0.12f, 0.04f, 0.02f, MasonryLit);
 
         // Snapped column, right. The overhanging cap is what says "broken off" and not "fencepost".
-        c.Box(0.44f, -0.14f, 0.11f, 0.30f, 0.02f, Masonry);
-        c.Box(0.44f, 0.18f, 0.16f, 0.05f, 0.02f, MasonryLit);
-        c.Capsule(0.33f, 0.00f, 0.55f, 0.00f, 0.010f, Mortar);
-        c.Capsule(0.33f, -0.26f, 0.55f, -0.26f, 0.010f, Mortar);
+        c.Box(0.54f, -0.10f, 0.10f, 0.28f, 0.02f, Masonry);
+        c.Box(0.54f, 0.20f, 0.15f, 0.05f, 0.02f, MasonryLit);
+        c.Capsule(0.44f, 0.02f, 0.64f, 0.02f, 0.010f, Mortar);
+        c.Capsule(0.44f, -0.22f, 0.64f, -0.22f, 0.010f, Mortar);
 
-        // Blocks that came off the wall, lying at angles.
-        Slab(c, -0.30f, 0.46f, 0.20f, 0.085f, -13f);
-        Slab(c, 0.22f, 0.58f, 0.16f, 0.070f, 21f);
-        Slab(c, 0.30f, -0.62f, 0.15f, 0.065f, 7f);
+        // Collapsed wall along the front left, left end still shoulder high.
+        Course(c, -0.58f, -0.58f, 0.17f, 0.32f);
+        Course(c, -0.28f, -0.58f, 0.13f, 0.20f);
 
-        // Rubble.
-        c.Ellipse(-0.06f, -0.66f, 0.065f, 0.048f, Masonry);
-        c.Ellipse(0.66f, 0.22f, 0.055f, 0.042f, Masonry);
-        c.Ellipse(-0.66f, 0.14f, 0.05f, 0.038f, Masonry);
-        c.Ellipse(-0.46f, -0.66f, 0.055f, 0.042f, Masonry);
-        c.Ellipse(0.68f, -0.36f, 0.048f, 0.036f, Masonry);
+        // The column's fallen drum, lying across the front right.
+        c.Capsule(0.36f, -0.66f, 0.70f, -0.60f, 0.070f, Masonry);
+        c.Capsule(0.38f, -0.62f, 0.68f, -0.56f, 0.028f, MasonryLit);
+        c.Ellipse(0.72f, -0.60f, 0.045f, 0.070f, Mortar);
+
+        // Blocks that came off the walls, lying at angles.
+        Slab(c, -0.34f, 0.60f, 0.16f, 0.07f, -13f);
+        Slab(c, -0.60f, -0.10f, 0.14f, 0.065f, 18f);
+        Slab(c, 0.66f, -0.40f, 0.09f, 0.05f, -24f);
+
+        // Rubble, kept off the path.
+        c.Ellipse(-0.66f, 0.52f, 0.05f, 0.038f, Masonry);
+        c.Ellipse(-0.30f, -0.72f, 0.045f, 0.034f, Masonry);
+        c.Ellipse(0.72f, 0.08f, 0.045f, 0.034f, Masonry);
+        c.Ellipse(0.38f, 0.66f, 0.04f, 0.030f, Masonry);
+        c.Ellipse(-0.40f, 0.02f, 0.04f, 0.030f, Masonry);
+    }
+
+    /// <summary>A flagstone set into the ground: flat, barely lighter than the earth, edged in mortar.</summary>
+    static void Flag(Canvas2D c, float x, float y, float hw, float hh, float degrees)
+    {
+        float radians = degrees * Mathf.Deg2Rad;
+        float cos = Mathf.Cos(radians);
+        float sin = Mathf.Sin(radians);
+
+        Vector2 At(float nx, float ny)
+        {
+            float ox = nx * hw;
+            float oy = ny * hh;
+            return new Vector2(x + ox * cos - oy * sin, y + ox * sin + oy * cos);
+        }
+
+        c.Polygon(new[] { At(-1.08f, -1.14f), At(1.08f, -1.14f), At(1.08f, 1.14f), At(-1.08f, 1.14f) }, Mortar);
+        c.Polygon(new[] { At(-1f, -1f), At(1f, -1f), At(1f, 1f), At(-1f, 1f) }, Paving);
     }
 
     /// <summary>One stone of a wall course: body, lit top face, and a mortar joint down its left side.</summary>

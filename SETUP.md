@@ -622,7 +622,8 @@ world changed" — it recomputes vision and then draws.
 
 Five 64px tiles, painted by the same `Canvas2D` primitives as the units over a noise-tinted,
 edge-darkened base. Detail keeps clear of the middle of a tile, because a unit standing there covers
-it — except on a **crag**, where nobody can stand.
+it — except on a **crag**, where nobody can stand, and in **woods**, where a unit is meant to be half
+hidden.
 
 A crag fills its tile: a ridge of leaning peaks climbing nearly to the top edge, a lower rank of rock
 in front, and no ground showing anywhere. It was five small boulders on grey ground, which read as
@@ -635,6 +636,19 @@ shared edge.
 It is kept the same brightness as the other terrain. A pale crag outshone the units and fought the
 range highlight drawn over the tiles, and it has to stay readable under the fog's dimming tint,
 where the old boulders turned into an unreadable smudge.
+
+**Woods** are a closed canopy: eight trees and five shrubs whose crowns overlap, in a cooler
+blue-green with a dark underside, over a darker floor. They were four trees in the grass's own green,
+and next to a plain tile they barely separated. Hue is what parts canopy from yellow-green grass, and
+the dark underside keeps a nearer crown from fusing with the one behind it. A unit in the woods is
+drawn faded, so the tile was checked with units standing on it: an enemy almost disappears, which is
+what woods are for, and your own unit only fades halfway, so you can still track it.
+
+**Ruins** are passable cover and have to look like both. There is stonework on every side — a broken
+wall corner, a snapped column, a stump, a fallen column drum — and a path of flagstones up the
+middle. The path is what makes it read as walkable. The flagstones are only slightly lighter than
+the earth, with no lit top edge, so they read as floor rather than rubble; in the paler stone colour
+they looked like more loose blocks, and the tile looked blocked.
 
 ## Character art
 

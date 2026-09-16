@@ -115,54 +115,61 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// What the skill does in numbers - damage, reach, area - said in the terms its kind uses,
-        /// with the numbers picked out the way the basic attack's row picks out its own.
+        /// The skill's numbers in a fixed order - damage, range, area - so every skill is read the
+        /// same way. A readout the skill does not have is left out rather than shown as a dash, so
+        /// a guard that only affects you has no numbers at all and returns an empty string.
         ///
-        /// Generated for the reason the attack row is: the numbers are what a balance pass moves,
-        /// and prose that quoted them went stale the first time one did - Volley's text still said
-        /// "range 5" after its range changed. The authored <see cref="Text"/> is left to say what the
-        /// numbers cannot, and should not repeat them.
+        /// It used to be a sentence per skill kind ("Moves up to 2 tiles in a straight line",
+        /// "6 damage to a 3x3 area at range 4"), which put the numbers in a different place in
+        /// every description. Generated rather than authored for the reason the attack row is: the
+        /// numbers are what a balance pass moves, and prose that quoted them went stale the first
+        /// time one did - Volley's text still said "range 5" after its range changed.
         /// </summary>
-        public string Summary()
+        public string Summary(string separator = "   ")
         {
-            string reach = Ink.Loud(Ink.Cool, Range.ToString());
-            string tiles = Range == 1 ? " tile" : " tiles";
+            var parts = new System.Collections.Generic.List<string>(3);
+
+            if (Damage > 0)
+                parts.Add(Ink.Tint(Ink.Mute, "Damage ") + Ink.Loud(Ink.Bad, Damage.ToString()));
+
+            // A bolt reaches anywhere, which is a range worth stating; a guard reaches nowhere.
+            if (Kind == SkillKind.Bolt)
+                parts.Add(Ink.Tint(Ink.Mute, "Range ") + Ink.Loud(Ink.Cool, "global"));
+            else if (Kind != SkillKind.SelfGuard && Range > 0)
+                parts.Add(Ink.Tint(Ink.Mute, "Range ") + Ink.Loud(Ink.Cool, Range.ToString()));
+
             // Up to radius 1 an area is a true square. Past that its corners are cut (see
-            // BattleMap.Distance), and "5x5" would promise four tiles it does not cover.
+            // BattleMap.Distance), and "5x5" would promise four tiles it does not cover. A single
+            // target has no area to speak of.
             int span = Radius * 2 + 1;
-            string area = Radius <= 1
-                ? Ink.Loud(Ink.Cool, span + "x" + span)
-                : Ink.Loud(Ink.Cool, "radius " + Radius);
-            string damage = Ink.Loud(Ink.Bad, Damage.ToString());
+            if (Radius >= 2)
+                parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, "radius " + Radius));
+            else if (Radius == 1)
+                parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, span + "x" + span));
 
-            switch (Kind)
-            {
-                case SkillKind.SelfGuard:
-                    return "Affects only you.";
+            return string.Join(separator, parts.ToArray());
+        }
 
-                case SkillKind.Bolt:
-                    return damage + " damage to " + Ink.Loud(Ink.Cool, "any tile") + " on the map.";
+        /// <summary>
+        /// Everything after the numbers: what the kind does with its range when that is not
+        /// obvious, the authored <see cref="Text"/>, then how cover works against it. The authored
+        /// text is left to say what the numbers cannot, and should not repeat them.
+        /// </summary>
+        public string Details()
+        {
+            var parts = new System.Collections.Generic.List<string>(3);
 
-                case SkillKind.Dash:
-                    return "Moves up to " + reach + tiles + " in a straight line.";
+            // Only the kinds whose "range" is a distance travelled rather than a distance reached
+            // need saying; the rest are what the three numbers already describe.
+            if (Kind == SkillKind.Dash) parts.Add("Moves in a straight line.");
+            else if (Kind == SkillKind.Teleport) parts.Add("Blinks there, through anything.");
 
-                case SkillKind.Vanish:
-                    return "Moves up to " + reach + tiles + ".";
+            if (!string.IsNullOrEmpty(Text)) parts.Add(Text.Trim());
 
-                case SkillKind.Teleport:
-                    return "Blinks up to " + reach + tiles + ", through anything.";
+            string clause = CoverClause();
+            if (clause.Length > 0) parts.Add(clause);
 
-                case SkillKind.Scout:
-                    return "Reaches " + reach + tiles + ", watching a " + area + " area.";
-
-                case SkillKind.AreaBlast:
-                    return damage + " damage to a " + area + " area at range " + reach + ".";
-
-                default:
-                    return Damage > 0
-                        ? damage + " damage at range " + reach + "."
-                        : "Reaches " + reach + tiles + ".";
-            }
+            return string.Join(" ", parts.ToArray());
         }
     }
 

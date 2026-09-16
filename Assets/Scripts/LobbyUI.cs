@@ -555,17 +555,16 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// A skill's row: its numbers first, as the attack row leads with its own, then the authored
-        /// line, then how cover works against it. The numbers and the cover rule are fields the
-        /// resolver reads, so both are generated rather than left to the prose.
+        /// A skill's row: damage, range and area on the first line, as every skill says them, then
+        /// the description under it. Same two pieces, in the same order, as the battle inspector.
+        /// Either can be empty - a guard has no numbers - and then the other stands alone.
         /// </summary>
         static string SkillText(SkillDef skill)
         {
-            string text = skill.Summary();
-            if (!string.IsNullOrEmpty(skill.Text)) text += " " + skill.Text;
-
-            string clause = skill.CoverClause();
-            return clause.Length > 0 ? text + " " + clause : text;
+            string summary = skill.Summary();
+            string details = skill.Details();
+            if (summary.Length == 0) return details;
+            return details.Length > 0 ? summary + "\n" + Ink.Tint(Ink.Mute, details) : summary;
         }
 
         static string AttackText(ClassDef def)

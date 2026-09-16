@@ -205,7 +205,10 @@ public static class UiBuilder
             RectTransform title = Place(row.transform, "Name", 62f, -2f, 466f, 26f, topLeft, topLeft);
             Label(title, body, 19, "", TextAlignmentOptions.TopLeft, Color.white);
 
-            RectTransform detail = Place(row.transform, "Detail", 62f, -28f, 472f, 50f, topLeft, topLeft);
+            // Three lines, not two: a skill gives its damage, range and area on a line of their own
+            // before the description, and the longer descriptions still wrap once under that. The
+            // box runs to the row pitch rather than the row's 80px, which is gap nothing drew in.
+            RectTransform detail = Place(row.transform, "Detail", 62f, -26f, 472f, 58f, topLeft, topLeft);
             Label(detail, body, 15, "", TextAlignmentOptions.TopLeft, new Color(0.60f, 0.59f, 0.56f));
         }
 
@@ -630,6 +633,7 @@ public static class UiBuilder
         }
 
         Resize(panel, 204f);
+        ClearTimer(canvas);
         RaiseInspector(canvas);
 
         EditorSceneManager.MarkSceneDirty(scene);
@@ -665,6 +669,64 @@ public static class UiBuilder
         rt.sizeDelta = new Vector2(rt.sizeDelta.x, height);
         rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, top - height * 0.5f);
     }
+
+    /// <summary>
+    /// Drops the unit panel and the battle log to sit a clear gap under the timer bar, and makes
+    /// the canvas scale by height.
+    ///
+    /// Both columns were placed with their top edges exactly on the timer's bottom edge, measured
+    /// from the screen's centre. With the scaler matching halfway between width and height, a
+    /// window wider than 16:9 - which is most browser windows - gives a canvas shorter than 720,
+    /// so those edges rose over the timer. The HUD is two vertical stacks with the board between
+    /// them, so height is the axis that runs out: matching it keeps the canvas 720 tall at any
+    /// aspect and spends the difference on width, where the board has room to give.
+    /// </summary>
+    static void ClearTimer(Transform canvas)
+    {
+        var scaler = canvas.GetComponent<CanvasScaler>();
+        if (scaler != null) scaler.matchWidthOrHeight = 1f;
+
+        Transform timer = canvas.Find("BattlePanel/TimerTrack");
+        if (timer == null) { Debug.LogError("No BattlePanel/TimerTrack in " + GameScene); return; }
+
+        var timerRt = (RectTransform)timer;
+        const float gap = 8f;
+        // Distance from the canvas top to the first free pixel under the timer.
+        float below = -(timerRt.anchoredPosition.y - timerRt.sizeDelta.y * 0.5f) + gap;
+
+        // The log keeps its bottom edge, which already clears the order bar, and gives up the gap.
+        PinTop(canvas.Find("BattlePanel/SelfPanel"), below, false);
+        PinTop(canvas.Find("BattlePanel/LogPanel"), below, true);
+    }
+
+    /// <summary>
+    /// Moves a centre-anchored panel's top edge to <paramref name="fromTop"/> px under the
+    /// canvas top at the 720px reference height, either sliding it or shrinking it from above.
+    /// </summary>
+    static void PinTop(Transform panel, float fromTop, bool keepBottom)
+    {
+        if (panel == null) return;
+
+        var rt = (RectTransform)panel;
+        float halfCanvas = ReferenceHeight * 0.5f;
+        float top = halfCanvas - fromTop;
+        float height = keepBottom
+            ? top - (rt.anchoredPosition.y - rt.sizeDelta.y * 0.5f)
+            : rt.sizeDelta.y;
+
+        rt.sizeDelta = new Vector2(rt.sizeDelta.x, height);
+        rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, top - height * 0.5f);
+
+        // The log's text box was cut to the old panel height and would print past the new edge.
+        Transform log = panel.Find("LogText");
+        if (log != null)
+        {
+            var logRt = (RectTransform)log;
+            logRt.sizeDelta = new Vector2(logRt.sizeDelta.x, height + logRt.anchoredPosition.y - 21f);
+        }
+    }
+
+    const float ReferenceHeight = 720f;
 
     /// <summary>
     /// Puts the tile inspector back under the unit panel, keeping the 12px gap between them.
@@ -1136,6 +1198,7 @@ public static class UiBuilder
                 badge.Find("Cooldown").GetComponent<TMP_Text>();
         }
 
+        SetText(so, canvas, "inspectHeaderText", "BattlePanel/InspectPanel/Header/Title");
         SetText(so, canvas, "inspectTitleText", "BattlePanel/InspectPanel/Coords");
         SetText(so, canvas, "inspectTerrainText", "BattlePanel/InspectPanel/Terrain");
         SetText(so, canvas, "inspectTraitsText", "BattlePanel/InspectPanel/Traits");

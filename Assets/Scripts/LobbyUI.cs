@@ -403,6 +403,19 @@ namespace TilesSkirmish
             // mouse is harder to read than one that stays put while you look at it.
             var tip = (RectTransform)statTip.transform;
             tip.position = statHitboxes[over].position;
+
+            // Opening rightward from the stat suits the first two, but Sight sits far enough along
+            // the row that a full-width box ran off the sheet's edge. Slide it back inside rather
+            // than flipping it, so it still starts over the stat it names wherever there is room.
+            if (tip.parent is RectTransform sheet)
+            {
+                const float margin = 12f;
+                Vector3 local = tip.localPosition;
+                float overflow = local.x + tip.rect.xMax - (sheet.rect.xMax - margin);
+                if (overflow > 0f) local.x -= overflow;
+                local.x = Mathf.Max(local.x, sheet.rect.xMin + margin - tip.rect.xMin);
+                tip.localPosition = local;
+            }
         }
 
         static readonly string[] StatNames = { "Health", "Strength", "Sight" };

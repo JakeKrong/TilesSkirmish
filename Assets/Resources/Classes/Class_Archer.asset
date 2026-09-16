@@ -24,8 +24,8 @@ MonoBehaviour:
   Skills:
   - Name: Volley
     Kind: 1
-    Text: Arrow storm over a 3x3 area at range 5.
-    Range: 5
+    Text: Arrows rain down on the whole area.
+    Range: 4
     Radius: 1
     Damage: 6
     Cover: 1
@@ -33,8 +33,8 @@ MonoBehaviour:
     Icon: {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
   - Name: Scouting Bird
     Kind: 4
-    Text: Sends a bird up to 3 tiles away, seen or not. It watches the 5x5 around
-      it through woods and crag alike, until something strikes it down.
+    Text: Sent out seen or not, it watches through woods and crag alike until something
+      strikes it down.
     Range: 3
     Radius: 2
     Damage: 0

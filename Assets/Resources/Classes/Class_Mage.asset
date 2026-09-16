@@ -24,7 +24,7 @@ MonoBehaviour:
   Skills:
   - Name: Fireball
     Kind: 1
-    Text: 3x3 blast at range 4.
+    Text: A burst of flame on the target tile and all around it.
     Range: 4
     Radius: 1
     Damage: 11
@@ -33,7 +33,7 @@ MonoBehaviour:
     Icon: {fileID: 21300000, guid: d283aa41dff39c94dbc77b7974bc4fcc, type: 3}
   - Name: Wayward Bolt
     Kind: 6
-    Text: Strikes any tile on the map for 5, seen or not, and lights it for a moment.
+    Text: Seen or not, and it lights the tile for a moment.
     Range: 0
     Radius: 0
     Damage: 5

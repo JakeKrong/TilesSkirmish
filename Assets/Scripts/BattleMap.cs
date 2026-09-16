@@ -171,6 +171,43 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// Cells within <paramref name="range"/> that a straight run can reach: every tile on the
+        /// line from <paramref name="start"/>, the landing tile included, must be passable.
+        ///
+        /// A dash used to take <see cref="ReachableCells"/>, which finds *any* path - so at range 2
+        /// it went round a lone crag by the diagonal and landed directly behind it, while the view
+        /// slid the fighter straight across the rock. The rule and the animation disagreed, and the
+        /// animation is what players believe. Walking the same line the view draws makes them one
+        /// fact: if the slide would cross a crag or water, the tile is not offered.
+        ///
+        /// The line is <see cref="LineBetween"/>, the walk shots use, so "in the way" means the same
+        /// tiles for a dash as for an arrow.
+        /// </summary>
+        public void StraightReachCells(int start, int range, List<int> result)
+        {
+            result.Clear();
+            if (range <= 0 || !InBounds(start)) return;
+
+            CellsInRange(start, range, straightCandidates);
+            for (int i = 0; i < straightCandidates.Count; i++)
+            {
+                int cell = straightCandidates[i];
+                LineBetween(start, cell, straightLine);
+
+                bool clear = true;
+                for (int j = 0; j < straightLine.Count && clear; j++)
+                    if (!IsPassable(straightLine[j])) clear = false;
+
+                if (clear) result.Add(cell);
+            }
+        }
+
+        // Its own lists, not lineScratch: callers hand in lists of their own, and CoverBetween's
+        // scratch being reused underneath a caller would be the kind of bug that only shows mid-turn.
+        readonly List<int> straightCandidates = new List<int>();
+        readonly List<int> straightLine = new List<int>();
+
+        /// <summary>
         /// Where <paramref name="to"/> sits on the compass ring around <paramref name="from"/>,
         /// or -1 when the two are not neighbours.
         /// </summary>

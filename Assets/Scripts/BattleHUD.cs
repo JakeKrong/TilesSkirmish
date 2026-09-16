@@ -442,52 +442,9 @@ namespace TilesSkirmish
 
             inspectUnitIcon.enabled = false;
             ShowStatRow(false);
-            inspectUnitText.text = RangeLine(skill);
-        }
-
-        /// <summary>
-        /// How far a skill reaches, said in the terms that skill actually uses. A dash measures in
-        /// steps walked, a blast in tiles to the centre plus the size of the blast, and a bolt does
-        /// not measure at all.
-        /// </summary>
-        static string RangeLine(SkillDef skill)
-        {
-            string tiles = Ink.Loud(Ink.Cool, skill.Range.ToString());
-            int span = skill.Radius * 2 + 1;
-
-            switch (skill.Kind)
-            {
-                case SkillKind.SelfGuard:
-                    return Ink.Tint(Ink.Mute, "Affects only you.");
-
-                case SkillKind.Bolt:
-                    return Ink.Loud(Ink.Cool, "Anywhere")
-                           + Ink.Tint(Ink.Mute, " on the map, seen or not.");
-
-                case SkillKind.Dash:
-                case SkillKind.Vanish:
-                    return Ink.Tint(Ink.Mute, "Moves up to ") + tiles
-                           + Ink.Tint(Ink.Mute, skill.Range == 1 ? " tile." : " tiles.");
-
-                case SkillKind.Teleport:
-                    return Ink.Tint(Ink.Mute, "Blinks up to ") + tiles
-                           + Ink.Tint(Ink.Mute, " tiles, through anything.");
-
-                case SkillKind.Scout:
-                    return Ink.Tint(Ink.Mute, "Reaches ") + tiles
-                           + Ink.Tint(Ink.Mute, " tiles, and watches a ")
-                           + Ink.Loud(Ink.Cool, span + "x" + span)
-                           + Ink.Tint(Ink.Mute, " square.");
-
-                case SkillKind.AreaBlast:
-                    return Ink.Tint(Ink.Mute, "Reaches ") + tiles
-                           + Ink.Tint(Ink.Mute, " tiles, striking a ")
-                           + Ink.Loud(Ink.Cool, span + "x" + span)
-                           + Ink.Tint(Ink.Mute, " square.");
-
-                default:
-                    return Ink.Tint(Ink.Mute, "Reaches ") + tiles + Ink.Tint(Ink.Mute, " tiles.");
-            }
+            // The same line the character sheet leads with, so the lobby and the battle cannot
+            // describe one skill in two sets of numbers.
+            inspectUnitText.text = Ink.Tint(Ink.Mute, skill.Summary());
         }
 
         /// <summary>
@@ -646,9 +603,9 @@ namespace TilesSkirmish
             // "worth noticing before it costs you", which is exactly the reading wanted here.
             int cover = TerrainLibrary.CoverPercent(terrain);
             if (cover >= 100)
-                builder.AppendLine(Ink.Loud(Ink.Warn, "Stops shots outright"));
+                builder.AppendLine(Ink.Loud(Ink.Warn, "Blocks all passing projectiles"));
             else if (cover > 0)
-                builder.AppendLine(Ink.Loud(Ink.Warn, cover + "% cover"));
+                builder.AppendLine(Ink.Loud(Ink.Warn, "Provide " + cover + "% Cover"));
             else if (passable)
                 builder.AppendLine(Ink.Tint(Ink.Mute, "No cover"));
 

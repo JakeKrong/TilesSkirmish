@@ -70,9 +70,9 @@ it starts with.
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 10 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 4 | 8 | 6 | **Volley** — 3×3 at range 5 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
+| Archer | 22 | 2 | 4 | 8 | 6 | **Volley** — 3×3 at range 4 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
-| Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — walk two tiles instead of one (cd 1) |
+| Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -302,7 +302,7 @@ what is on it. Measured over 40 seeds, expected damage delivered to a random rea
 | 1 — Knight, Rogue | 96.1% | 96.1% | unchanged, and necessarily so |
 | 2 — Mage | 89.6% | 92.3% | |
 | 4 — Archer | 79.7% | 84.7% | |
-| 5 — Volley | 75.5% | 81.3% | |
+| 5 — Volley | 75.5% | 81.3% | measured when Volley reached 5; it is now 4, same as the Archer's attack |
 
 Range 1 being *exactly* unchanged is not a coincidence and is worth keeping as a check on any future
 edit here: at one tile the only thing on the line is the target's own square, so the sum has to
@@ -997,9 +997,9 @@ fixed side — `Ink.Warn` already means "worth noticing before it costs you". Th
 **crag** a cover line despite it being ground nobody can stand on, which would have been noise before
 and is now the most important thing about it.
 
-The line is the figure and nothing else - "30% cover". It used to read "30% cover, crossed or
-stood in", which is the rule stated correctly and four extra words on a line you read on every
-tile you point at. That the figure counts both ways is what the amber is already saying, and it
+The line is the figure and a verb - "Provide 30% Cover", and for a crag "Blocks all passing
+projectiles". It once read "30% cover, crossed or stood in", which is the rule stated correctly and
+four extra words on a line you read on every tile you point at. That the figure counts both ways is what the amber is already saying, and it
 is written out once here rather than on every hover.
 
 What the panel does *not* carry is the cover on the shot you are lining up. That reads on the board
@@ -1431,6 +1431,13 @@ drift from what the game does. That includes the passive: its name and descripti
 `PassiveKind` enum and the class's own numbers, not from text typed onto the asset. A passive is a
 real rule, and one that says something other than what it does is worse than no passive at all. It
 is the same rule the tile inspector's trait list follows.
+
+A skill row reads in three parts: **its numbers**, from `SkillDef.Summary()` — damage in red, range
+and area in blue, as the attack row colours its own ("6 damage to a 3x3 area at range 4") — then the
+authored `Text`, then the cover clause from `CoverClause()`. The in-battle skill inspector shows the
+same `Summary()` line, so the lobby and the battle cannot quote two sets of numbers. **Skill `Text`
+must not repeat a number**: Volley's prose still said "range 5" after its range dropped to 4, which is
+exactly why the numbers moved into generated text. The prose says what the numbers cannot.
 
 `ExtraAbilities` is the one authored list, and it is presentation only - nothing in it is read
 while a turn resolves. It exists so a class idea can be written down and looked at before anything

@@ -26,7 +26,7 @@ namespace TilesSkirmish
         SelfGuard = 0,   // ResolveGuards
         AreaBlast = 1,   // ResolveOffence
         Teleport = 2,    // ResolveMovement - ignores terrain
-        Dash = 3,        // ResolveMovement - walks, so it contests tiles like an ordinary move
+        Dash = 3,        // ResolveMovement - a straight run blocked by impassable tiles; contests tiles like a move
         Scout = 4,       // ResolveScouts
         Vanish = 5,      // ResolveMovement - a short step taken unseen
         Bolt = 6,        // ResolveOffence - struck from anywhere on the map, and lights the tile
@@ -112,6 +112,53 @@ namespace TilesSkirmish
             if (Cover == CoverRule.FromAbove)
                 return Ink.Loud(Ink.Warn, "Falls from above - only cover on the tile itself counts.");
             return string.Empty;
+        }
+
+        /// <summary>
+        /// What the skill does in numbers - damage, reach, area - said in the terms its kind uses,
+        /// with the numbers picked out the way the basic attack's row picks out its own.
+        ///
+        /// Generated for the reason the attack row is: the numbers are what a balance pass moves,
+        /// and prose that quoted them went stale the first time one did - Volley's text still said
+        /// "range 5" after its range changed. The authored <see cref="Text"/> is left to say what the
+        /// numbers cannot, and should not repeat them.
+        /// </summary>
+        public string Summary()
+        {
+            string reach = Ink.Loud(Ink.Cool, Range.ToString());
+            string tiles = Range == 1 ? " tile" : " tiles";
+            int span = Radius * 2 + 1;
+            string area = Ink.Loud(Ink.Cool, span + "x" + span);
+            string damage = Ink.Loud(Ink.Bad, Damage.ToString());
+
+            switch (Kind)
+            {
+                case SkillKind.SelfGuard:
+                    return "Affects only you.";
+
+                case SkillKind.Bolt:
+                    return damage + " damage to " + Ink.Loud(Ink.Cool, "any tile") + " on the map.";
+
+                case SkillKind.Dash:
+                    return "Moves up to " + reach + tiles + " in a straight line.";
+
+                case SkillKind.Vanish:
+                    return "Moves up to " + reach + tiles + ".";
+
+                case SkillKind.Teleport:
+                    return "Blinks up to " + reach + tiles + ", through anything.";
+
+                case SkillKind.Scout:
+                    return "Reaches " + reach + tiles + ", watching a " + area + " area.";
+
+                case SkillKind.AreaBlast:
+                    return damage + " damage to a " + area + " area at range " + reach + ".";
+
+                default:
+                    return Damage > 0
+                        ? damage + " damage at range " + reach + "."
+                        : "Reaches " + reach + tiles + ".";
+            }
         }
     }
 

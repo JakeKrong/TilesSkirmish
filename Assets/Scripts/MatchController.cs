@@ -900,9 +900,9 @@ namespace TilesSkirmish
                     break;
 
                 case SkillKind.Dash:
-                    // A dash walks, so it offers exactly the tiles an ordinary move would - just
-                    // more of them. Anything else and the highlight promises a step resolve refuses.
-                    Map.ReachableCells(me.Cell, skill.Range, into);
+                    // A dash runs in a straight line, and offers exactly the tiles that line can
+                    // reach. Anything else and the highlight promises a step resolve refuses.
+                    Map.StraightReachCells(me.Cell, skill.Range, into);
                     break;
 
                 case SkillKind.Scout:
@@ -1464,9 +1464,10 @@ namespace TilesSkirmish
                 }
                 else if (skill.Kind == SkillKind.Dash)
                 {
-                    // A dash is a longer walk, so it is held to the same pathing as one - and it
-                    // joins the contest below, where two units wanting one tile both stay put.
-                    Map.ReachableCells(Units[i].Cell, skill.Range, scratch);
+                    // A dash is a straight run: nothing impassable may lie on the line, so it cannot
+                    // round a crag to land behind it. It still joins the contest below, where two
+                    // units wanting one tile are settled by Strength.
+                    Map.StraightReachCells(Units[i].Cell, skill.Range, scratch);
                     if (!scratch.Contains(target)) continue;
 
                     log.AppendLine(Units[i].Nick + " darts ahead.");

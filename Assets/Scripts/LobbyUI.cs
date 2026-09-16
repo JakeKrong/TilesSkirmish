@@ -555,14 +555,17 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// A skill's row: the authored line, plus the one clause the simulation can contradict.
-        /// How cover works against it is a field the resolver reads, so it is appended rather than
-        /// left to the prose - the same reason the attack row is generated instead of written.
+        /// A skill's row: its numbers first, as the attack row leads with its own, then the authored
+        /// line, then how cover works against it. The numbers and the cover rule are fields the
+        /// resolver reads, so both are generated rather than left to the prose.
         /// </summary>
         static string SkillText(SkillDef skill)
         {
+            string text = skill.Summary();
+            if (!string.IsNullOrEmpty(skill.Text)) text += " " + skill.Text;
+
             string clause = skill.CoverClause();
-            return clause.Length > 0 ? skill.Text + " " + clause : skill.Text;
+            return clause.Length > 0 ? text + " " + clause : text;
         }
 
         static string AttackText(ClassDef def)

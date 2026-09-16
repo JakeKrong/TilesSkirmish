@@ -280,7 +280,7 @@ public static class UiBuilder
     //
     // The lobby and hall advertise no keys anywhere - "Enter the Hall  [Enter]" doubled a caption's
     // length to name a shortcut the menus don't need to teach. The keys still work. The in-battle
-    // order bar keeps its [1] [2] [3], where the key is the fastest way to give an order.
+    // order bar keeps its [Q] [W] [Spc], where the key is the fastest way to give an order.
     //
     // Buttons that sit together never share a colour, so each reads as its own action at a glance:
     // green goes in, blue opens a room of your own (turning gold once a code makes it a join), slate
@@ -758,8 +758,9 @@ public static class UiBuilder
         Remove(bar, "SkillButton");
         Remove(bar, "SkillTwoButton");
 
-        // Hold sits third, beside Move and Attack: the three orders every class always has, on the
-        // three keys they read as, 1 2 3.
+        // Hold sits third, beside Move and Attack: the three orders every class always has. Its key
+        // is Space rather than the next letter along, because Hold commits on the press and must
+        // not be one slip from Attack.
         //
         // 160-wide buttons on a 172 pitch: the same 12px gap the four-button bar had, recentred.
         string[] order = { "MoveButton", "AttackButton", "WaitButton" };
@@ -776,9 +777,11 @@ public static class UiBuilder
             found.SetSiblingIndex(i + 1);   // after TopRule, before OrderHint
         }
 
-        SeedButtonCaption(bar, "MoveButton", "Move  [1]");
-        SeedButtonCaption(bar, "AttackButton", "Attack  [2]");
-        SeedButtonCaption(bar, "WaitButton", "Hold  [3]");
+        SeedButtonCaption(bar, "MoveButton", "Move  [Q]");
+        SeedButtonCaption(bar, "AttackButton", "Attack  [W]");
+        // [Spc], not [Space]: the full word auto-sized the caption to 14.6 against its neighbours'
+        // 17-19 and still met the frame. The prompt line under the bar spells it out.
+        SeedButtonCaption(bar, "WaitButton", "Hold  [Spc]");
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);

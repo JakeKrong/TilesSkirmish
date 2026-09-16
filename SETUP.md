@@ -758,7 +758,7 @@ Mouse works throughout; the keyboard covers everything too.
 | Lobby | `1`-`4` or `←` `→` pick a class, `Enter` enters a public hall, `Esc` quits the game |
 | Room code field | `Enter` creates a private room when empty, joins the typed code otherwise; `Esc` leaves the field |
 | Great Hall | `Enter` calls the muster (needs two players), `Esc` leaves the room |
-| Planning | `1` Move, `2` Attack, `3` Hold, `Q` / `W` skills |
+| Planning | `Q` Move, `W` Attack, `E` / `R` skills, `Space` Hold |
 | Aiming | `←` `↑` `→` `↓` move the cursor, `Enter` commits, `Esc` backs out |
 | Result | `Enter` fight again, `Esc` leave |
 | Rules overlay | `Esc` closes it, and closes *only* it |
@@ -767,8 +767,13 @@ Mouse works throughout; the keyboard covers everything too.
 
 The lobby and the hall show **no key hints at all** — not on the buttons, not in the status line or
 the line under the muster. The keys above still work there; the menus just read as buttons rather
-than shortcuts. Battle is different: the order bar keeps `[1]` `[2]` `[3]` and the planning prompt
-names its keys, because there the key is the quickest way to act under a five-second clock. The
+than shortcuts. Battle is different: the order bar keeps `[Q]` `[W]` `[Spc]` (the full word shrank its caption below its neighbours') and the planning prompt
+names its keys, because there the key is the quickest way to act under a five-second clock.
+
+Every aimed order sits on one row - `Q` `W` `E` `R` - where it used to be `1` `2` `3` plus `Q` `W`,
+spreading one decision across two rows. Hold is on `Space` because it commits on the press and on `3`
+it sat one slip from Attack. For the same reason `Space` no longer commits an aim: pressed mid-aim it
+drops the aim and holds, so the key means one thing whether or not a cursor is up. The
 result screen's buttons and the rules overlay's controls section still show keys too.
 `TilesSkirmish/Rebuild Menu Buttons` owns those captions and colours: buttons that sit together never
 share a colour — green enters, blue opens a private room (gold once it would join one), slate

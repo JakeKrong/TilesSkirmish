@@ -1666,41 +1666,51 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
-    /// A stand you would struggle through: eight trees and five shrubs, canopies wide enough to
-    /// close over the floor rather than stand apart on it.
+    /// A close stand of pines: thirteen spires and four shrubs, grown larger toward the front of
+    /// the tile so the stand reads as having depth rather than as a row.
     ///
-    /// The woods used to be four trees of the same green as the grass. Next to a plain tile the two
-    /// barely separated, and with gaps between the trunks the tile read as a meadow with some trees
-    /// in it. The canopy is now a cooler blue-green with a dark underside, over a darker floor: the
-    /// hue is what parts it from yellow-green grass, and the underside is what stops a canopy in
-    /// front fusing with the one behind it. Doubling the tree count at the old canopy size was
-    /// tried first and read as a grid of lollipops; the canopies have to be large enough to overlap.
+    /// The woods were round broadleaf crowns in the grass's own green - next to a plain tile the two
+    /// barely separated, and with open floor between the trunks the tile read as a meadow with trees
+    /// on it. Pines answer both: the notched spire is nothing else on the board, and a conifer's
+    /// blue-green sits apart from yellow-green grass at a glance, which a rounder green did not.
+    ///
+    /// Pines all cut to one size read as a plantation - stencilled, and flat. The sizes run from
+    /// 0.15 at the back to 0.24 at the front, with the ground line descending, and the shrubs go
+    /// where the spires leave floor showing.
     ///
     /// A unit standing here is drawn faded (BattleView.concealedAlpha), so this was checked with
     /// figures on it. An enemy all but disappears, which is the point of woods; your own piece fades
     /// only halfway and stays trackable.
     ///
-    /// Drawn back to front - descending ground line - so a nearer canopy overlaps the one behind it
+    /// Drawn back to front - descending ground line - so a nearer tree overlaps the one behind it
     /// instead of the draw order deciding depth at random.
     /// </summary>
     static void ForestDetail(Canvas2D c)
     {
-        Tree(c, -0.56f, 0.42f, 0.25f);
-        Tree(c, 0.02f, 0.50f, 0.23f);
-        Tree(c, 0.54f, 0.38f, 0.26f);
-        Shrub(c, -0.24f, 0.26f, 0.16f);
-        Shrub(c, 0.30f, 0.20f, 0.15f);
-        Tree(c, -0.36f, 0.00f, 0.29f);
-        Tree(c, 0.28f, -0.08f, 0.30f);
-        Shrub(c, -0.72f, -0.24f, 0.16f);
-        Shrub(c, 0.74f, -0.30f, 0.15f);
-        Shrub(c, -0.02f, -0.20f, 0.15f);
-        Tree(c, -0.58f, -0.52f, 0.24f);
-        Tree(c, 0.00f, -0.60f, 0.27f);
-        Tree(c, 0.56f, -0.66f, 0.23f);
+        Pine(c, -0.70f, 0.34f, 0.16f, 0.02f);
+        Pine(c, -0.34f, 0.40f, 0.15f, -0.01f);
+        Pine(c, 0.02f, 0.34f, 0.17f, 0.01f);
+        Pine(c, 0.38f, 0.40f, 0.15f, -0.02f);
+        Pine(c, 0.72f, 0.32f, 0.16f, 0.01f);
+        Shrub(c, -0.52f, 0.16f, 0.12f);
+        Shrub(c, 0.20f, 0.12f, 0.11f);
+        Pine(c, -0.56f, -0.04f, 0.21f, -0.02f);
+        Pine(c, -0.16f, 0.02f, 0.19f, 0.02f);
+        Pine(c, 0.24f, -0.04f, 0.22f, -0.01f);
+        Pine(c, 0.64f, -0.10f, 0.20f, 0.02f);
+        Shrub(c, -0.76f, -0.24f, 0.13f);
+        Shrub(c, 0.02f, -0.26f, 0.12f);
+        Pine(c, -0.70f, -0.50f, 0.22f, 0.01f);
+        Pine(c, -0.26f, -0.56f, 0.24f, -0.02f);
+        Pine(c, 0.22f, -0.52f, 0.21f, 0.02f);
+        Pine(c, 0.66f, -0.60f, 0.23f, -0.01f);
     }
 
-    /// <summary>Undergrowth: a canopy with no trunk under it, small enough to fill a gap rather than fight for it.</summary>
+    /// <summary>
+    /// Undergrowth: a canopy with no trunk under it, small enough to fill a gap rather than fight for
+    /// it. Round, against the pines - a gap plugged with a small pine reads as a pine standing too
+    /// far off, and the eye reads the stand's depth from how big the spires are.
+    /// </summary>
     static void Shrub(Canvas2D c, float x, float y, float size)
     {
         c.Ellipse(x, y - size * 0.36f, size * 0.90f, size * 0.24f, Shade);
@@ -1710,26 +1720,49 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
-    /// The canopy sits high enough to leave the trunk visible - overlapping them fully turns the tree
-    /// into a floating green disc - and is built from three offset ellipses so the silhouette is lumpy
-    /// rather than a perfect circle.
+    /// One pine: a trunk, and three tiers of bough cut as a single stepped silhouette.
+    ///
+    /// The tiers are notches in one polygon rather than three stacked triangles, because stacked
+    /// triangles antialias against each other and leave a seam across the tree at every join - and
+    /// because the notches are what says pine at this size. A plain triangle is a fir in a diagram;
+    /// the step is the read.
+    ///
+    /// Lit and shadow sides are the same silhouette drawn twice more, shifted a couple of pixels
+    /// up-left and down-right, so the light is a rim along the boughs on one side and a dark edge on
+    /// the other. A whole pale face would turn the tree into a tent, which is the failure the old
+    /// rock shards on the crag were shaped around.
     /// </summary>
-    static void Tree(Canvas2D c, float x, float groundY, float spread)
+    static void Pine(Canvas2D c, float x, float groundY, float spread, float lean)
     {
-        c.Ellipse(x, groundY - spread * 0.26f, spread * 0.70f, spread * 0.18f, Shade);
-        c.Capsule(x, groundY - spread * 0.28f, x, groundY + spread * 0.62f, spread * 0.15f, Trunk);
+        float height = spread * 2.7f;
 
-        // Dark underside, a little lower and to the right of the mass, so a canopy in front stands
-        // off the one behind it instead of the two fusing into one blob.
-        c.Ellipse(x + spread * 0.10f, groundY + spread * 1.10f, spread * 1.02f, spread * 0.90f, CanopyDark);
+        // Ground line, the shadow it casts, and the bit of trunk left showing under the boughs.
+        c.Ellipse(x, groundY - spread * 0.18f, spread * 0.52f, spread * 0.14f, Shade);
+        c.Capsule(x, groundY - spread * 0.16f, x, groundY + spread * 0.40f, spread * 0.09f, Trunk);
 
-        c.Ellipse(x, groundY + spread * 1.24f, spread * 0.92f, spread * 0.86f, Canopy);
-        c.Ellipse(x - spread * 0.52f, groundY + spread * 1.02f, spread * 0.52f, spread * 0.50f, Canopy);
-        c.Ellipse(x + spread * 0.50f, groundY + spread * 1.10f, spread * 0.48f, spread * 0.46f, Canopy);
+        Vector2[] Spire(float dx, float dy)
+        {
+            float[,] outline =
+            {
+                { -1.00f, 0.02f }, { -0.46f, 0.30f }, { -0.80f, 0.30f }, { -0.34f, 0.60f },
+                { -0.62f, 0.60f }, { 0.00f, 1.00f }, { 0.62f, 0.60f }, { 0.34f, 0.60f },
+                { 0.80f, 0.30f }, { 0.46f, 0.30f }, { 1.00f, 0.02f },
+            };
 
-        // Lit rim, not a second disc: small and pushed out to the upper-left edge of the mass.
-        c.Ellipse(x - spread * 0.34f, groundY + spread * 1.62f, spread * 0.34f, spread * 0.24f, CanopyLit);
-        c.Ellipse(x + spread * 0.16f, groundY + spread * 1.70f, spread * 0.22f, spread * 0.16f, CanopyLit);
+            var points = new Vector2[outline.GetLength(0)];
+            for (int i = 0; i < points.Length; i++)
+            {
+                float ny = outline[i, 1];
+                points[i] = new Vector2(
+                    x + outline[i, 0] * spread + lean * ny + dx,
+                    groundY + ny * height + dy);
+            }
+            return points;
+        }
+
+        c.Polygon(Spire(spread * 0.10f, -height * 0.035f), CanopyDark);
+        c.Polygon(Spire(-spread * 0.10f, height * 0.030f), CanopyLit);
+        c.Polygon(Spire(0f, 0f), Canopy);
     }
 
     /// <summary>

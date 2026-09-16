@@ -637,12 +637,16 @@ It is kept the same brightness as the other terrain. A pale crag outshone the un
 range highlight drawn over the tiles, and it has to stay readable under the fog's dimming tint,
 where the old boulders turned into an unreadable smudge.
 
-**Woods** are a closed canopy: eight trees and five shrubs whose crowns overlap, in a cooler
-blue-green with a dark underside, over a darker floor. They were four trees in the grass's own green,
-and next to a plain tile they barely separated. Hue is what parts canopy from yellow-green grass, and
-the dark underside keeps a nearer crown from fusing with the one behind it. A unit in the woods is
-drawn faded, so the tile was checked with units standing on it: an enemy almost disappears, which is
-what woods are for, and your own unit only fades halfway, so you can still track it.
+**Woods** are a close stand of pines: thirteen spires and four shrubs, in a cool blue-green over a
+dark floor, grown larger toward the front of the tile so the stand has depth. They were four round
+broadleaf crowns in the grass's own green, and next to a plain tile they barely separated. The notched
+spire is unlike anything else on the board, and a conifer blue-green parts from yellow-green grass at
+a glance. Pines all cut to one size read as a plantation, so they run from 0.15 at the back to 0.24
+at the front.
+
+A unit in the woods is drawn faded, so the tile was checked with units standing on it: an enemy
+almost disappears, which is what woods are for, and your own unit only fades halfway, so you can
+still track it.
 
 **Ruins** are passable cover and have to look like both. There is stonework on every side — a broken
 wall corner, a snapped column, a stump, a fallen column drum — and a path of flagstones up the

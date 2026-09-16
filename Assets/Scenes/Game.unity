@@ -10238,7 +10238,7 @@ MonoBehaviour:
   aimIconScale: 0.64
   aimBadgeOffset: 0.42
   aimFont: {fileID: 11400000, guid: 713dffbd653548947882159e906b954b, type: 2}
-  aimLabelScale: 0.19
+  aimLabelScale: 0.26
   lungeDistance: 0.42
   hitFlashStart: 0.42
   shoveReach: 0.52

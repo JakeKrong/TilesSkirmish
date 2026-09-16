@@ -67,10 +67,19 @@ Nothing else reads Strength. It is not damage and not a carry limit.
 Everyone steps one tile a turn. Distance is something a class buys with an ability, not something
 it starts with.
 
+**Range is an octagon, not a square.** `BattleMap.Distance` is octile — a diagonal step costs one,
+but every second one costs two — so range 1 is still all eight neighbours, while range 3 no longer
+reaches (3,3) or (3,2), and range 4 covers 60 tiles instead of 80. It used to be Chebyshev, which made
+every corner over four tiles away "range 3" and turned diagonals into the best seat on the board.
+Everything that asks how far asks this one function — attack and skill reach, sight, bird vision and
+blast areas — so a highlight, a resolve and the fog cannot disagree about a shape. Walking is the
+exception: `ReachableCells` counts steps, because it is a path rather than a reach. Every class
+moves one tile, so today that changes nothing. The zone is its own true circle and is unaffected.
+
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 10 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 4 | 8 | 6 | **Volley** — 3×3 at range 4 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
+| Archer | 22 | 2 | 4 | 8 | 6 | **Volley** — 3×3 at range 4 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 3 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
 
@@ -212,12 +221,12 @@ narrower one than it was. Worth watching in a playtest rather than pre-emptively
 ### Scouting birds
 
 The Archer sends a bird up to 3 tiles away — **seen or not**, because being able to look behind the
-crag is the whole ability. It watches the 5×5 around it and **ignores line of sight**: a scout
+crag is the whole ability. It watches the radius-2 octagon around it and **ignores line of sight**: a scout
 bound by the same rule as a pair of eyes on the ground would be worth nothing.
 
 Both numbers are the Scout `SkillDef`'s own `Range` and `Radius`, read straight off the class
 asset — how far it is thrown and how much it sees are balance knobs, so neither belongs in C#.
-`Radius` is Chebyshev, so 2 is the 5×5.
+`Radius` is measured like range (see [Classes](#classes)), so 2 is the 5×5 less its four corners.
 
 One bird per player. Casting again replaces the one already up. A bird has no health worth the
 name — anything **hostile** that touches its tile takes it down, and the mist takes one left in
@@ -392,7 +401,7 @@ only taxing what shoots back.
 
 Visibility is recomputed every turn from your unit's sight radius with Bresenham line of sight.
 Terrain stays drawn once explored; **enemies are only drawn while actually in sight**. Dead players
-and spectators see everything. Your own scouting birds add their 5×5 on top, with no line-of-sight
+and spectators see everything. Your own scouting birds add their radius-2 patch on top, with no line-of-sight
 test — see [Scouting birds](#scouting-birds).
 
 The safe radius starts just inside the map corners and shrinks by 1 every 3 turns down to 2.
@@ -1067,7 +1076,13 @@ nothing at all:
 - a tile whose terrain the player has not explored — see below.
 
 A fully covered tile reads **"blocked"** rather than *"-100%"* — the arithmetic is not the point, the
-consequence is.
+consequence is. Anything short of that reads *"-50% DMG"*: a bare percentage beside the reticle
+could as easily be hit chance, and the suffix says which number is shrinking.
+
+The label sits on exactly the tiles the range tint paints, and a thin outline was not enough to lift
+orange text off a red-orange highlight. So the strokes are dilated, rimmed, and set on a dark
+translucent plate (a TMP `<mark>`). The plate carries contrast only; the colour inside it still comes
+from `Ink`.
 
 It is **dark orange**, through `Ink.Cover`. It was `Ink.Bad` red on the reasoning that this is damage
 coming off your own blow, which is what the log paints red when it comes off your health — and that

@@ -299,7 +299,7 @@ namespace TilesSkirmish
 
             sb.Append(Heading("YOUR ORDERS"));
             sb.AppendLine(Key("1") + " " + Ink.Bold("Move") + Ink.Tint(Ink.Mute, " - one tile, any of the eight directions."));
-            sb.AppendLine(Key("2") + " " + Ink.Bold("Attack") + Ink.Tint(Ink.Mute, " - strike a tile within your reach."));
+            sb.AppendLine(Key("2") + " " + Ink.Bold("Attack") + Ink.Tint(Ink.Mute, " - strike a tile within your reach. Counting range, every second diagonal step counts as two."));
             sb.AppendLine(Key("3") + " " + Ink.Bold("Hold") + Ink.Tint(Ink.Mute, " - stand fast and recover health."));
             sb.AppendLine(Key("Q") + " " + Key("W") + " " + Ink.Bold("Skills")
                           + Ink.Tint(Ink.Mute, " - what your class can do that nobody else can, each on its own cooldown."));

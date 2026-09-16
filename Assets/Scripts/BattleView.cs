@@ -122,7 +122,7 @@ namespace TilesSkirmish
 
         [Tooltip("Size of the cover figure. World-space text, so this is a transform scale rather " +
                  "than a point size - raise it until the number reads at a glance.")]
-        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.19f;
+        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.26f;
 
         /// <summary>Made on demand by EnsureAimCover and kept, the way the overlay pool is.</summary>
         TMPro.TextMeshPro aimLabel;
@@ -556,11 +556,14 @@ namespace TilesSkirmish
             // five-second turn.
             string text = cover >= 100
                 ? Ink.Loud(Ink.Cover, "blocked")
-                : Ink.Loud(Ink.Cover, "-" + cover + "%");
+                : Ink.Loud(Ink.Cover, "-" + cover + "% DMG");
 
             TMPro.TextMeshPro label = EnsureAimCover();
             label.gameObject.SetActive(true);
-            label.text = text;
+            // A dark plate behind the figure, because heavier strokes still share their colour
+            // family with the range tint below them. The plate is contrast, not meaning, so it sits
+            // outside Ink - the figure's colour is still what says "cover".
+            label.text = "<mark=#140C06D0 padding=\"6,6,2,2\">" + text + "</mark>";
             label.transform.position = at;
             label.transform.localScale = Vector3.one * aimLabelScale;
         }
@@ -645,6 +648,16 @@ namespace TilesSkirmish
 
             // White base, so the Ink colour in the markup is what comes out - TMP multiplies the two.
             aimLabel.color = Color.white;
+
+            // Markup bold alone was lost against busy terrain, and a thin rim was still lost against
+            // the range tint, which is bright and sits on exactly the tiles this label annotates.
+            // Dilating the face fattens the strokes themselves; the rim then separates them from
+            // whatever is underneath. Setting either through the component makes TMP instance the
+            // material, so neither spreads to every caption in that font.
+            aimLabel.fontStyle = TMPro.FontStyles.Bold;
+            aimLabel.outlineWidth = 0.3f;
+            aimLabel.outlineColor = new Color32(20, 12, 6, 255);
+            aimLabel.fontMaterial.SetFloat(TMPro.ShaderUtilities.ID_FaceDilate, 0.3f);
 
             // Pivot on the left edge so the transform position *is* the corner the text grows out
             // of. Centred, "ignores cover" would spread back across the reticle it is annotating.

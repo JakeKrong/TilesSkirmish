@@ -3192,7 +3192,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 20, y: 180}
+  m_AnchoredPosition: {x: 20, y: 172}
   m_SizeDelta: {x: 300, y: 204}
   m_Pivot: {x: 0, y: 0.5}
 --- !u!114 &620056941
@@ -3346,8 +3346,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 0.5}
   m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -20, y: 16}
-  m_SizeDelta: {x: 300, y: 532}
+  m_AnchoredPosition: {x: -20, y: 12}
+  m_SizeDelta: {x: 300, y: 524}
   m_Pivot: {x: 1, y: 0.5}
 --- !u!114 &633578246
 MonoBehaviour:
@@ -4102,7 +4102,7 @@ MonoBehaviour:
   m_ScaleFactor: 1
   m_ReferenceResolution: {x: 1280, y: 720}
   m_ScreenMatchMode: 0
-  m_MatchWidthOrHeight: 0.5
+  m_MatchWidthOrHeight: 1
   m_PhysicalUnit: 3
   m_FallbackScreenDPI: 96
   m_DefaultSpriteDPI: 96
@@ -5426,7 +5426,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 20, y: -48}
+  m_AnchoredPosition: {x: 20, y: -56}
   m_SizeDelta: {x: 300, y: 228}
   m_Pivot: {x: 0, y: 0.5}
 --- !u!114 &1060845442
@@ -8328,6 +8328,7 @@ MonoBehaviour:
     keyLabel: {fileID: 495514171}
   inspectPanel: {fileID: 1060845441}
   inspectUnitRule: {fileID: 2011557120}
+  inspectHeaderText: {fileID: 1618433519}
   inspectTitleText: {fileID: 1579560210}
   inspectTerrainIcon: {fileID: 108837678}
   inspectTerrainText: {fileID: 661416512}
@@ -10048,7 +10049,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 16, y: -41}
-  m_SizeDelta: {x: 268, y: 470}
+  m_SizeDelta: {x: 268, y: 462}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &1793711246
 CanvasRenderer:

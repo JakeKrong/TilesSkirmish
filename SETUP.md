@@ -1188,9 +1188,16 @@ to judge than the same range drawn on the tiles you would be aiming at.
 One panel rather than two, because they are never both wanted: the pointer is only ever in one
 place, and a second box would have to go somewhere the board currently is.
 
-The wording is per skill kind (`BattleHUD.RangeLine`), not one template with the number swapped in.
-A dash measures in steps walked, a blast in tiles to the centre plus the size of the blast, and a
-bolt does not measure at all — *"Reaches 0 tiles"* would be worse than saying nothing.
+The header caption says which job it is doing — **TILE** with the coordinates in the corner,
+**SKILL** with the key that casts it, and **INSPECT** over *"Hover a tile or skill"* before either.
+It used to be scene text reading TILE whatever the panel held.
+
+Above the rule are the skill's numbers, one per line: **Damage, Range, Area**, in that order for
+every skill, leaving out any the skill does not have — Shield Wall has none, so its panel goes
+straight to the description. Below the rule is the description and the recharge.
+The numbers used to be a sentence worded per skill kind, which put them somewhere different in
+every description. A bolt's range reads *global* rather than a digit, and a kind whose range is a distance travelled gets one
+generated clause in the description (*"Moves in a straight line."*).
 
 ### The aiming cursor is not shown until it is used
 
@@ -1452,10 +1459,13 @@ drift from what the game does. That includes the passive: its name and descripti
 real rule, and one that says something other than what it does is worse than no passive at all. It
 is the same rule the tile inspector's trait list follows.
 
-A skill row reads in three parts: **its numbers**, from `SkillDef.Summary()` — damage in red, range
-and area in blue, as the attack row colours its own ("6 damage to a 3x3 area at range 4") — then the
-authored `Text`, then the cover clause from `CoverClause()`. The in-battle skill inspector shows the
-same `Summary()` line, so the lobby and the battle cannot quote two sets of numbers. **Skill `Text`
+A skill row reads in two parts. First **its numbers**, from `SkillDef.Summary()`, always
+*Damage · Range · Area* in that order, with damage in red, range and area in blue. A readout the
+skill does not have is left out, not shown as a dash. Then, on the next line, `SkillDef.Details()`: a generated clause for kinds whose
+range is a distance travelled, the authored `Text`, then the cover clause from `CoverClause()`. The
+in-battle skill inspector shows the same two pieces, so the lobby and the battle cannot quote two
+sets of numbers or describe one skill in two shapes. The description box is three lines tall for
+that reason. **Skill `Text`
 must not repeat a number**: Volley's prose still said "range 5" after its range dropped to 4, which is
 exactly why the numbers moved into generated text. The prose says what the numbers cannot.
 
@@ -1502,9 +1512,16 @@ because the order bar no longer has anything to click.
 ### Layout budget
 
 The left column is derived, not eyeballed: 720 reference height, minus the 68px top bar, 10px timer
-rail and 104px order bar, leaves 538px. That carries the 204px unit panel, a 12px gap and the
-tile inspector, which starts at 228px and grows downward into the 94px still under it; the log
-matches the same span on the right. The unit panel was 292px until its skill tiles came up
+rail, an 8px gap under it and the 104px order bar, leaves 530px. That carries the 204px unit panel,
+a 12px gap and the tile inspector, which starts at 228px and grows downward into the 86px still
+under it; the log matches the same span on the right.
+
+That budget only holds if the canvas really is 720 tall, so the Game canvas scaler **matches
+height**, not the halfway blend it had. At 0.5 a browser window wider than 16:9 got a shorter
+canvas, and the columns — placed from the screen's centre with their tops exactly on the timer rail
+— rose over the countdown. The HUD is two vertical stacks with the board between, so height is the
+axis that runs out; a wider window now spends its extra on width, which is also how the fixed
+orthographic camera behaves. `Rebuild Unit Panel` sets the scaler and the gap. The unit panel was 292px until its skill tiles came up
 beside its stats, and every one of those 88px went to the inspector, which had 6px of slack
 before and now has room for the longest skill description a class can hold. The board is 15 world units tall, so the
 game camera runs at orthographic size 10.2 centred at y -0.37 to sit inside that column without the

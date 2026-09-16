@@ -72,6 +72,10 @@ namespace TilesSkirmish
         [Tooltip("Divider between the terrain block and the occupant block. Follows the trait text.")]
         public RectTransform inspectUnitRule;
 
+        [Tooltip("The caption in the header strip. It said TILE while describing a skill, because " +
+                 "it was scene text from before the panel took on its second job.")]
+        public TMP_Text inspectHeaderText;
+
         public TMP_Text inspectTitleText;
         public Image inspectTerrainIcon;
         public TMP_Text inspectTerrainText;
@@ -168,6 +172,7 @@ namespace TilesSkirmish
         {
             var missing = new List<string>();
             if (skillTiles == null || skillTiles.Length < ClassLibrary.MaxSkills) missing.Add("skillTiles");
+            if (inspectHeaderText == null) missing.Add("inspectHeaderText");
             if (inspectTerrainIcon == null) missing.Add("inspectTerrainIcon");
             if (inspectUnitIcon == null) missing.Add("inspectUnitIcon");
             if (inspectStatRow == null) missing.Add("inspectStatRow");
@@ -379,11 +384,11 @@ namespace TilesSkirmish
                     orderHintText.text = Ink.Tint(Ink.Warn, "The turn plays out...");
                 else if (match.OrderLocked)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Order set: ")
-                                         + Ink.Loud(Ink.Good, match.PendingType.ToString())
+                                         + Ink.Loud(Ink.Good, OrderName(def, match.PendingType))
                                          + Ink.Tint(Ink.Mute, ".  Waiting for the turn - pick again to change it.");
                 else if (match.HighlightCells.Count > 0)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Aiming ")
-                                         + Ink.Loud(Ink.Warn, match.PendingType.ToString())
+                                         + Ink.Loud(Ink.Warn, OrderName(def, match.PendingType))
                                          + Ink.Tint(Ink.Mute, " - click a tile, or ") + Key("arrows")
                                          + Ink.Tint(Ink.Mute, " to aim and ") + Key("Enter")
                                          + Ink.Tint(Ink.Mute, " to commit, ") + Key("Esc")
@@ -436,27 +441,31 @@ namespace TilesSkirmish
             SkillDef skill = ClassLibrary.Get(me.Class).SkillAt(slot);
             if (skill == null) return;
 
-            inspectTitleText.text = Ink.Tint(Ink.Mute, "Skill " + Key((slot + 1).ToString()));
+            // The header already says SKILL, so the corner gives the key that casts it - which is
+            // E or R, not the slot number this used to print.
+            SetInspectHeader("SKILL");
+            inspectTitleText.text = Key(SkillKeyLabel(slot));
 
             inspectTerrainIcon.sprite = skill.Icon;
             inspectTerrainIcon.enabled = skill.Icon != null;
             inspectTerrainText.text = Ink.Bold(skill.Name) + "   " + ReadyLabel(me, slot);
 
+            // The numbers above the rule, one per line in the order every skill gives them, and the
+            // description below it - the same two pieces the character sheet shows, so the lobby
+            // and the battle cannot describe one skill in two different shapes.
+            inspectTraitsText.text = skill.Summary("\n");
+
             builder.Length = 0;
-            builder.Append(Ink.Tint(Ink.Mute, skill.Text));
-            string coverClause = skill.CoverClause();
-            if (coverClause.Length > 0) builder.Append(" " + coverClause);
+            builder.Append(Ink.Tint(Ink.Mute, skill.Details()));
             if (skill.Cooldown > 0)
-                builder.Append("\n" + Ink.Tint(Ink.Mute, "Recharges over ")
+                builder.Append((builder.Length > 0 ? "\n" : string.Empty)
+                               + Ink.Tint(Ink.Mute, "Recharges over ")
                                + Ink.Loud(Ink.Warn, skill.Cooldown.ToString())
                                + Ink.Tint(Ink.Mute, skill.Cooldown == 1 ? " turn." : " turns."));
-            inspectTraitsText.text = builder.ToString();
 
             inspectUnitIcon.enabled = false;
             ShowStatRow(false);
-            // The same line the character sheet leads with, so the lobby and the battle cannot
-            // describe one skill in two sets of numbers.
-            inspectUnitText.text = Ink.Tint(Ink.Mute, skill.Summary());
+            inspectUnitText.text = builder.ToString();
         }
 
         /// <summary>
@@ -530,18 +539,21 @@ namespace TilesSkirmish
         {
             if (cell < 0 || match.Map == null)
             {
-                inspectTitleText.text = "Tile";
+                // Neither a tile nor a skill yet, so the header does not claim to be either.
+                SetInspectHeader("INSPECT");
+                inspectTitleText.text = string.Empty;
                 inspectTerrainIcon.enabled = false;
-                inspectTerrainText.text = Ink.Tint(Ink.Mute, "Hover a tile");
+                inspectTerrainText.text = Ink.Tint(Ink.Mute, "Hover a tile or skill");
                 inspectTraitsText.text = string.Empty;
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
+                ShowStatRow(false);
                 return;
             }
 
             TerrainType terrain = match.Map.At(cell);
-            inspectTitleText.text = Ink.Tint(Ink.Mute, "Tile ")
-                                    + Ink.Bold(match.Map.X(cell) + "," + match.Map.Y(cell));
+            SetInspectHeader("TILE");
+            inspectTitleText.text = Ink.Bold(match.Map.X(cell) + "," + match.Map.Y(cell));
 
             bool known = match.Fog == null || match.Fog.IsExplored(cell);
             if (!known)
@@ -684,6 +696,11 @@ namespace TilesSkirmish
             if (inspectStatRow != null) inspectStatRow.gameObject.SetActive(shown);
         }
 
+        void SetInspectHeader(string caption)
+        {
+            if (inspectHeaderText != null) inspectHeaderText.text = caption;
+        }
+
         /// <summary>
         /// The key line under the order bar, naming each skill rather than saying "Skill". It reads
         /// in keyboard order - Q W, the skills on E R - and Hold comes last because Space is off
@@ -703,6 +720,23 @@ namespace TilesSkirmish
             builder.Append(Key("Space") + Ink.Tint(Ink.Mute, " Hold"));
 
             return builder.ToString();
+        }
+
+        /// <summary>
+        /// What an order is called on screen. The enum's own names leaked through here: the hint
+        /// said "Wait" for the button captioned Hold, and "SkillTwo" for Swift Step.
+        /// </summary>
+        static string OrderName(ClassDef def, OrderType type)
+        {
+            switch (type)
+            {
+                case OrderType.Wait: return "Hold";
+                case OrderType.Move: return "Move";
+                case OrderType.Attack: return "Attack";
+            }
+
+            SkillDef skill = def.SkillAt(ClassLibrary.SkillSlot(type));
+            return skill != null ? skill.Name : "Skill";
         }
 
         /// <summary>Dimmed while on cooldown, so an unavailable skill reads as one at a glance.</summary>

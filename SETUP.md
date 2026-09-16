@@ -672,6 +672,13 @@ pose's was a bare stick with no hilt and nothing joining it to the arm, so it re
 on the tile behind him. A fist drawn last, over the grip, is what makes the weapon held rather than
 merely adjacent.
 
+The taper itself is `Blade`, one routine under both weapons: a capsule for the flat and a triangle
+for the last few pixels, the capsule stopping short so its round cap is exactly the base the
+triangle springs from. It was inline in `Sword` while the Rogue's knife stayed a plain capsule, and
+a capsule ends in a half-circle - at 48 pixels to the unit that reads as a rod, not as something
+that stabs. The point stays where the caller put it and only the end narrows, so sharpening a blade
+does not lengthen it.
+
 `Bow` is the same argument for the Archer: the limbs as an arc and the string strung between the
 two tips, with both ends of the string taken from `ArcEnd` rather than typed alongside the arc.
 Typed alongside is how they came apart — all three poses had the string a fifth of the sprite

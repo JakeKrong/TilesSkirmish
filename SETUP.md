@@ -1076,7 +1076,13 @@ nothing at all:
 - a tile whose terrain the player has not explored — see below.
 
 A fully covered tile reads **"blocked"** rather than *"-100%"* — the arithmetic is not the point, the
-consequence is.
+consequence is. Anything short of that reads *"-50% DMG"*: a bare percentage beside the reticle
+could as easily be hit chance, and the suffix says which number is shrinking.
+
+The label sits on exactly the tiles the range tint paints, and a thin outline was not enough to lift
+orange text off a red-orange highlight. So the strokes are dilated, rimmed, and set on a dark
+translucent plate (a TMP `<mark>`). The plate carries contrast only; the colour inside it still comes
+from `Ink`.
 
 It is **dark orange**, through `Ink.Cover`. It was `Ink.Bad` red on the reasoning that this is damage
 coming off your own blow, which is what the log paints red when it comes off your health — and that

@@ -618,6 +618,42 @@ the fog. Nothing moves while orders are being given, so visibility cannot change
 line-of-sight sweep per frame would be paid for nothing. `RenderNow` is still the call for "the
 world changed" — it recomputes vision and then draws.
 
+## Terrain art
+
+Five 64px tiles, painted by the same `Canvas2D` primitives as the units over a noise-tinted,
+edge-darkened base. Detail keeps clear of the middle of a tile, because a unit standing there covers
+it — except on a **crag**, where nobody can stand, and in **woods**, where a unit is meant to be half
+hidden.
+
+A crag fills its tile: a ridge of leaning peaks climbing nearly to the top edge, a lower rank of rock
+in front, and no ground showing anywhere. It was five small boulders on grey ground, which read as
+stony ground you could walk across, and looked easier going than the woods beside it — so the
+impassable tile looked like the passable one. Filling the tile edge to edge also means a row of
+crags joins up into one range instead of repeating a stamp. Each rank is one polygon silhouette
+(`Canvas2D.Polygon`) rather than a fan of triangles, which would leave a faint seam down every
+shared edge.
+
+It is kept the same brightness as the other terrain. A pale crag outshone the units and fought the
+range highlight drawn over the tiles, and it has to stay readable under the fog's dimming tint,
+where the old boulders turned into an unreadable smudge.
+
+**Woods** are a close stand of pines: thirteen spires and four shrubs, in a cool blue-green over a
+dark floor, grown larger toward the front of the tile so the stand has depth. They were four round
+broadleaf crowns in the grass's own green, and next to a plain tile they barely separated. The notched
+spire is unlike anything else on the board, and a conifer blue-green parts from yellow-green grass at
+a glance. Pines all cut to one size read as a plantation, so they run from 0.15 at the back to 0.24
+at the front.
+
+A unit in the woods is drawn faded, so the tile was checked with units standing on it: an enemy
+almost disappears, which is what woods are for, and your own unit only fades halfway, so you can
+still track it.
+
+**Ruins** are passable cover and have to look like both. There is stonework on every side — a broken
+wall corner, a snapped column, a stump, a fallen column drum — and a path of flagstones up the
+middle. The path is what makes it read as walkable. The flagstones are only slightly lighter than
+the earth, with no lit top edge, so they read as floor rather than rubble; in the paler stone colour
+they looked like more loose blocks, and the tile looked blocked.
+
 ## Character art
 
 Twelve sprites: four classes x three poses (idle / attack / guard), drawn in the editor script

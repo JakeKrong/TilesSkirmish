@@ -67,7 +67,7 @@ public static class TilesSkirmishSetup
         SynthesiseSounds();
 
         PaintTerrain("terrain_plain", new Color(0.42f, 0.50f, 0.33f), PlainDetail);
-        PaintTerrain("terrain_forest", new Color(0.26f, 0.36f, 0.24f), ForestDetail);
+        PaintTerrain("terrain_forest", new Color(0.19f, 0.25f, 0.17f), ForestDetail);
         PaintTerrain("terrain_rock", new Color(0.34f, 0.34f, 0.38f), RockDetail);
         PaintTerrain("terrain_water", new Color(0.18f, 0.34f, 0.47f), WaterDetail);
         PaintTerrain("terrain_ruins", new Color(0.45f, 0.41f, 0.34f), RuinsDetail);
@@ -180,6 +180,36 @@ public static class TilesSkirmishSetup
         public void Tri(Vector2 a, Vector2 b, Vector2 c, Color color)
         {
             Draw(p => TriangleDistance(p, a, b, c), color);
+        }
+
+        /// <summary>
+        /// Any simple polygon, as one distance field. A silhouette built from separate triangles
+        /// antialiases every shared edge twice and leaves a faint seam of background down each one;
+        /// a single field has no interior edges to leave.
+        /// </summary>
+        public void Polygon(Vector2[] points, Color color)
+        {
+            Draw(p => PolygonDistance(p, points), color);
+        }
+
+        static float PolygonDistance(Vector2 p, Vector2[] v)
+        {
+            float d = Vector2.Dot(p - v[0], p - v[0]);
+            float sign = 1f;
+
+            for (int i = 0, j = v.Length - 1; i < v.Length; j = i, i++)
+            {
+                Vector2 e = v[j] - v[i];
+                Vector2 w = p - v[i];
+                Vector2 b = w - e * Mathf.Clamp01(Vector2.Dot(w, e) / Vector2.Dot(e, e));
+                d = Mathf.Min(d, Vector2.Dot(b, b));
+
+                // Winding by crossings: each edge the horizontal ray from p passes flips inside/outside.
+                bool above = p.y >= v[i].y, below = p.y < v[j].y, left = e.x * w.y > e.y * w.x;
+                if ((above && below && left) || (!above && !below && !left)) sign = -sign;
+            }
+
+            return sign * Mathf.Sqrt(d);
         }
 
         /// <summary>Rounded-rect outline, drawn as the annulus of the box distance field.</summary>
@@ -1590,20 +1620,28 @@ public static class TilesSkirmishSetup
     // ================================================================ terrain detail
     //
     // Detail is kept clear of the tile's middle where it can be: a unit stands there and covers it.
-    // Everything stays inside about +/-0.78 so the rounded corners never clip a shape in half.
+    // Everything stays inside about +/-0.78 so the rounded corners never clip a shape in half. Two
+    // tiles break that on purpose: the crag, because nothing can stand on it (RockDetail), and the
+    // woods, because a figure standing in them is meant to be half lost in the trees (ForestDetail).
 
     static readonly Color GrassLight = new Color(0.51f, 0.59f, 0.37f);
     static readonly Color GrassDark = new Color(0.33f, 0.41f, 0.26f);
-    static readonly Color Canopy = new Color(0.16f, 0.30f, 0.17f);
-    static readonly Color CanopyLit = new Color(0.25f, 0.43f, 0.25f);
+    static readonly Color Canopy = new Color(0.09f, 0.25f, 0.19f);
+    static readonly Color CanopyDark = new Color(0.04f, 0.14f, 0.11f);
+    static readonly Color CanopyLit = new Color(0.22f, 0.46f, 0.33f);
     static readonly Color Trunk = new Color(0.30f, 0.22f, 0.14f);
-    static readonly Color Stone = new Color(0.47f, 0.47f, 0.52f);
-    static readonly Color StoneLit = new Color(0.59f, 0.59f, 0.64f);
-    static readonly Color StoneDark = new Color(0.27f, 0.27f, 0.31f);
+    static readonly Color BackRock = new Color(0.33f, 0.33f, 0.38f);
+    static readonly Color BackRockLit = new Color(0.47f, 0.47f, 0.52f);
+    static readonly Color BackRockShade = new Color(0.21f, 0.21f, 0.25f);
+    static readonly Color FrontRock = new Color(0.40f, 0.40f, 0.45f);
+    static readonly Color FrontRockLit = new Color(0.55f, 0.55f, 0.60f);
+    static readonly Color FrontRockShade = new Color(0.24f, 0.24f, 0.28f);
+    static readonly Color Crevice = new Color(0.13f, 0.13f, 0.16f);
     static readonly Color Ripple = new Color(0.34f, 0.52f, 0.65f);
     static readonly Color Masonry = new Color(0.63f, 0.59f, 0.49f);
     static readonly Color MasonryLit = new Color(0.73f, 0.69f, 0.58f);
     static readonly Color Mortar = new Color(0.33f, 0.30f, 0.25f);
+    static readonly Color Paving = new Color(0.49f, 0.45f, 0.37f);
 
     /// <summary>Scattered tufts. Short strokes rather than speckles, so it reads as growth.</summary>
     static void PlainDetail(Canvas2D c)
@@ -1628,117 +1666,188 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
-    /// A stand rather than a copse: four trees of different sizes with undergrowth filling the gaps
-    /// between them, so the tile reads as ground you would struggle through.
+    /// A close stand of pines: thirteen spires and four shrubs, grown larger toward the front of
+    /// the tile so the stand reads as having depth rather than as a row.
     ///
-    /// Drawn back to front - descending ground line - so a nearer canopy overlaps the one behind it
+    /// The woods were round broadleaf crowns in the grass's own green - next to a plain tile the two
+    /// barely separated, and with open floor between the trunks the tile read as a meadow with trees
+    /// on it. Pines answer both: the notched spire is nothing else on the board, and a conifer's
+    /// blue-green sits apart from yellow-green grass at a glance, which a rounder green did not.
+    ///
+    /// Pines all cut to one size read as a plantation - stencilled, and flat. The sizes run from
+    /// 0.15 at the back to 0.24 at the front, with the ground line descending, and the shrubs go
+    /// where the spires leave floor showing.
+    ///
+    /// A unit standing here is drawn faded (BattleView.concealedAlpha), so this was checked with
+    /// figures on it. An enemy all but disappears, which is the point of woods; your own piece fades
+    /// only halfway and stays trackable.
+    ///
+    /// Drawn back to front - descending ground line - so a nearer tree overlaps the one behind it
     /// instead of the draw order deciding depth at random.
     /// </summary>
     static void ForestDetail(Canvas2D c)
     {
-        Tree(c, -0.44f, 0.30f, 0.24f);
-        Tree(c, 0.40f, 0.14f, 0.28f);
-        Shrub(c, -0.64f, -0.02f, 0.13f);
-        Tree(c, -0.34f, -0.26f, 0.30f);
-        Shrub(c, 0.60f, -0.30f, 0.14f);
-        Tree(c, 0.16f, -0.58f, 0.22f);
+        Pine(c, -0.70f, 0.34f, 0.16f, 0.02f);
+        Pine(c, -0.34f, 0.40f, 0.15f, -0.01f);
+        Pine(c, 0.02f, 0.34f, 0.17f, 0.01f);
+        Pine(c, 0.38f, 0.40f, 0.15f, -0.02f);
+        Pine(c, 0.72f, 0.32f, 0.16f, 0.01f);
+        Shrub(c, -0.52f, 0.16f, 0.12f);
+        Shrub(c, 0.20f, 0.12f, 0.11f);
+        Pine(c, -0.56f, -0.04f, 0.21f, -0.02f);
+        Pine(c, -0.16f, 0.02f, 0.19f, 0.02f);
+        Pine(c, 0.24f, -0.04f, 0.22f, -0.01f);
+        Pine(c, 0.64f, -0.10f, 0.20f, 0.02f);
+        Shrub(c, -0.76f, -0.24f, 0.13f);
+        Shrub(c, 0.02f, -0.26f, 0.12f);
+        Pine(c, -0.70f, -0.50f, 0.22f, 0.01f);
+        Pine(c, -0.26f, -0.56f, 0.24f, -0.02f);
+        Pine(c, 0.22f, -0.52f, 0.21f, 0.02f);
+        Pine(c, 0.66f, -0.60f, 0.23f, -0.01f);
     }
 
-    /// <summary>Undergrowth: a canopy with no trunk under it, small enough to fill a gap rather than fight for it.</summary>
+    /// <summary>
+    /// Undergrowth: a canopy with no trunk under it, small enough to fill a gap rather than fight for
+    /// it. Round, against the pines - a gap plugged with a small pine reads as a pine standing too
+    /// far off, and the eye reads the stand's depth from how big the spires are.
+    /// </summary>
     static void Shrub(Canvas2D c, float x, float y, float size)
     {
         c.Ellipse(x, y - size * 0.36f, size * 0.90f, size * 0.24f, Shade);
+        c.Ellipse(x + size * 0.08f, y - size * 0.10f, size * 1.04f, size * 0.80f, CanopyDark);
         c.Ellipse(x, y, size, size * 0.80f, Canopy);
         c.Ellipse(x - size * 0.32f, y + size * 0.32f, size * 0.38f, size * 0.26f, CanopyLit);
     }
 
     /// <summary>
-    /// The canopy sits high enough to leave the trunk visible - overlapping them fully turns the tree
-    /// into a floating green disc - and is built from three offset ellipses so the silhouette is lumpy
-    /// rather than a perfect circle.
+    /// One pine: a trunk, and three tiers of bough cut as a single stepped silhouette.
+    ///
+    /// The tiers are notches in one polygon rather than three stacked triangles, because stacked
+    /// triangles antialias against each other and leave a seam across the tree at every join - and
+    /// because the notches are what says pine at this size. A plain triangle is a fir in a diagram;
+    /// the step is the read.
+    ///
+    /// Lit and shadow sides are the same silhouette drawn twice more, shifted a couple of pixels
+    /// up-left and down-right, so the light is a rim along the boughs on one side and a dark edge on
+    /// the other. A whole pale face would turn the tree into a tent, which is the failure the old
+    /// rock shards on the crag were shaped around.
     /// </summary>
-    static void Tree(Canvas2D c, float x, float groundY, float spread)
+    static void Pine(Canvas2D c, float x, float groundY, float spread, float lean)
     {
-        c.Ellipse(x, groundY - spread * 0.26f, spread * 0.70f, spread * 0.18f, Shade);
-        c.Capsule(x, groundY - spread * 0.28f, x, groundY + spread * 0.62f, spread * 0.15f, Trunk);
+        float height = spread * 2.7f;
 
-        c.Ellipse(x, groundY + spread * 1.24f, spread * 0.92f, spread * 0.86f, Canopy);
-        c.Ellipse(x - spread * 0.52f, groundY + spread * 1.02f, spread * 0.52f, spread * 0.50f, Canopy);
-        c.Ellipse(x + spread * 0.50f, groundY + spread * 1.10f, spread * 0.48f, spread * 0.46f, Canopy);
+        // Ground line, the shadow it casts, and the bit of trunk left showing under the boughs.
+        c.Ellipse(x, groundY - spread * 0.18f, spread * 0.52f, spread * 0.14f, Shade);
+        c.Capsule(x, groundY - spread * 0.16f, x, groundY + spread * 0.40f, spread * 0.09f, Trunk);
 
-        // Lit rim, not a second disc: small and pushed out to the upper-left edge of the mass.
-        c.Ellipse(x - spread * 0.34f, groundY + spread * 1.62f, spread * 0.34f, spread * 0.24f, CanopyLit);
-        c.Ellipse(x + spread * 0.16f, groundY + spread * 1.70f, spread * 0.22f, spread * 0.16f, CanopyLit);
+        Vector2[] Spire(float dx, float dy)
+        {
+            float[,] outline =
+            {
+                { -1.00f, 0.02f }, { -0.46f, 0.30f }, { -0.80f, 0.30f }, { -0.34f, 0.60f },
+                { -0.62f, 0.60f }, { 0.00f, 1.00f }, { 0.62f, 0.60f }, { 0.34f, 0.60f },
+                { 0.80f, 0.30f }, { 0.46f, 0.30f }, { 1.00f, 0.02f },
+            };
+
+            var points = new Vector2[outline.GetLength(0)];
+            for (int i = 0; i < points.Length; i++)
+            {
+                float ny = outline[i, 1];
+                points[i] = new Vector2(
+                    x + outline[i, 0] * spread + lean * ny + dx,
+                    groundY + ny * height + dy);
+            }
+            return points;
+        }
+
+        c.Polygon(Spire(spread * 0.10f, -height * 0.035f), CanopyDark);
+        c.Polygon(Spire(-spread * 0.10f, height * 0.030f), CanopyLit);
+        c.Polygon(Spire(0f, 0f), Canopy);
     }
 
     /// <summary>
-    /// Faceted boulders with upright shards driven between them. Rounded masses alone read as a
-    /// pleasant rockery; the vertical spikes are what make it look like ground that would turn an
-    /// ankle. Back to front, like the woods.
+    /// A crag, not a stony field: a ridge of leaning peaks filling the tile edge to edge, with a
+    /// lower rank of rock in front of it.
+    ///
+    /// It used to be five small boulders and a couple of shards scattered over grey ground, and
+    /// that read as ground with stones on it - somewhere you could pick your way across, which is
+    /// the one thing a crag is not. The woods beside it were a dense stand and the crag looked the
+    /// more walkable of the two. So the ground is gone: the skyline climbs nearly to the top edge
+    /// and the rock runs off both sides and the bottom, which is also why a row of crags joins up
+    /// into one range rather than repeating a motif. It ignores the keep-the-middle-clear rule
+    /// above because that rule exists for a unit standing on the tile, and nothing stands here.
+    ///
+    /// Scattering more boulders was tried first and read as a pile of cut gems - six copies of one
+    /// flat-bottomed shape in a grid - and the stone bed laid under them drew a panel inside the
+    /// tile. A single silhouette with a few large planes holds up at the 48 pixels a tile is shown
+    /// at; a dozen small facets turns to noise there.
+    ///
+    /// The value is kept down with the rest of the terrain. Drawn in the old boulder greys the
+    /// front rank became the brightest thing on the board, over units and under the range wash
+    /// that is laid on top of tiles.
     /// </summary>
     static void RockDetail(Canvas2D c)
     {
-        Boulder(c, 0.30f, 0.42f, 0.20f, 0.16f);
-        Shard(c, -0.34f, 0.24f, 0.14f, 0.21f);
-        Boulder(c, -0.36f, -0.06f, 0.27f, 0.20f);
-        Shard(c, 0.50f, -0.14f, 0.15f, 0.23f);
-        Boulder(c, 0.20f, -0.44f, 0.25f, 0.19f);
+        Ridge(c, new[]
+        {
+            new Vector2(-1.10f, 0.10f), new Vector2(-0.70f, 0.46f), new Vector2(-0.48f, 0.28f),
+            new Vector2(-0.12f, 0.86f), new Vector2(0.22f, 0.30f), new Vector2(0.62f, 0.62f),
+            new Vector2(1.10f, 0.04f),
+        }, -1.10f, BackRock, BackRockLit, BackRockShade, 0f);
 
-        // Scree in the gaps.
-        c.Ellipse(-0.62f, 0.52f, 0.07f, 0.05f, StoneDark);
-        c.Ellipse(0.64f, 0.34f, 0.06f, 0.045f, StoneDark);
-        c.Ellipse(-0.66f, -0.40f, 0.05f, 0.04f, StoneDark);
-        c.Ellipse(0.62f, -0.58f, 0.08f, 0.06f, StoneDark);
-        c.Ellipse(-0.16f, -0.68f, 0.06f, 0.045f, StoneDark);
+        Ridge(c, new[]
+        {
+            new Vector2(-1.10f, -0.30f), new Vector2(-0.66f, 0.02f), new Vector2(-0.30f, -0.28f),
+            new Vector2(0.10f, 0.14f), new Vector2(0.44f, -0.18f), new Vector2(0.76f, 0.00f),
+            new Vector2(1.10f, -0.36f),
+        }, -1.10f, FrontRock, FrontRockLit, FrontRockShade, 0.06f);
+
+        // Fissures down the front rank, so the nearest face is split rock rather than a flat slab.
+        c.Capsule(-0.62f, -0.18f, -0.70f, -0.46f, 0.016f, FrontRockShade);
+        c.Capsule(-0.70f, -0.46f, -0.62f, -0.74f, 0.016f, FrontRockShade);
+        c.Capsule(0.12f, -0.02f, 0.02f, -0.40f, 0.016f, FrontRockShade);
+        c.Capsule(0.02f, -0.40f, 0.10f, -0.66f, 0.016f, FrontRockShade);
+        c.Capsule(0.70f, -0.14f, 0.62f, -0.52f, 0.016f, FrontRockShade);
     }
 
     /// <summary>
-    /// A splinter of rock standing on end, leaning off vertical.
+    /// One rank of rock, given as its skyline from left to right and closed along the bottom.
     ///
-    /// The first attempt was a symmetric two-face spike with a big pale left face, and it read as a
-    /// tent - a bright isoceles triangle always will. Leaning the tip well past centre gives one
-    /// broad mid-tone face and one narrow face in shadow, and the lit edge is a line along the
-    /// silhouette rather than a whole face.
+    /// Every point higher than both neighbours is a peak: a broad mid-tone face, a narrow face in
+    /// shadow down its right flank, and the light as a line along the left edge rather than a whole
+    /// face. A pale face on a peak reads as a tent - a bright triangle always will - which is what
+    /// the first standing shard on this tile looked like. <paramref name="crevice"/>, when set,
+    /// draws the skyline raised by that much in near-black first, so the rank casts a dark seam
+    /// onto whatever stands behind it and the two ranks do not merge into one slab.
     /// </summary>
-    static void Shard(Canvas2D c, float x, float groundY, float hw, float height)
+    static void Ridge(Canvas2D c, Vector2[] skyline, float baseY, Color body, Color lit, Color shade,
+        float crevice)
     {
-        var left = new Vector2(x - hw, groundY);
-        var ridge = new Vector2(x + hw * 0.10f, groundY);
-        var right = new Vector2(x + hw, groundY);
-        var tip = new Vector2(x + hw * 0.60f, groundY + height);
+        var outline = new Vector2[skyline.Length + 2];
+        skyline.CopyTo(outline, 0);
+        outline[skyline.Length] = new Vector2(skyline[skyline.Length - 1].x, baseY);
+        outline[skyline.Length + 1] = new Vector2(skyline[0].x, baseY);
 
-        c.Ellipse(x, groundY - height * 0.05f, hw * 1.15f, height * 0.07f, Shade);
-        c.Tri(left, ridge, tip, Stone);
-        c.Tri(ridge, right, tip, StoneDark);
-        c.Capsule(left.x, left.y, tip.x, tip.y, hw * 0.06f, StoneLit);
-    }
+        if (crevice > 0f)
+        {
+            var raised = new Vector2[outline.Length];
+            for (int i = 0; i < outline.Length; i++)
+                raised[i] = outline[i] + new Vector2(0f, i < skyline.Length ? crevice : 0f);
+            c.Polygon(raised, Crevice);
+        }
 
-    /// <summary>
-    /// An irregular pentagon, fanned out of triangles, with a lit face on the left and a shadowed one
-    /// on the right.
-    ///
-    /// Earlier attempts drew the mass as a rounded box and shaded it. That never worked: whatever the
-    /// shading, a rectangular silhouette lying on the ground reads as a UI panel. The silhouette
-    /// itself has to be irregular before it reads as stone.
-    /// </summary>
-    static void Boulder(Canvas2D c, float x, float y, float hw, float hh)
-    {
-        Vector2 At(float nx, float ny) { return new Vector2(x + nx * hw, y + ny * hh); }
+        c.Polygon(outline, body);
 
-        Vector2 baseLeft = At(-1.00f, -0.85f);
-        Vector2 baseRight = At(1.00f, -0.85f);
-        Vector2 shoulderRight = At(0.86f, 0.16f);
-        Vector2 peak = At(0.12f, 0.95f);
-        Vector2 shoulderLeft = At(-0.92f, 0.30f);
+        for (int i = 1; i < skyline.Length - 1; i++)
+        {
+            Vector2 left = skyline[i - 1], peak = skyline[i], right = skyline[i + 1];
+            if (peak.y <= left.y || peak.y <= right.y) continue;
 
-        c.Ellipse(x, y - hh * 0.88f, hw * 1.00f, hh * 0.22f, Shade);
-
-        c.Tri(baseLeft, baseRight, shoulderRight, Stone);
-        c.Tri(baseLeft, shoulderRight, peak, Stone);
-        c.Tri(baseLeft, peak, shoulderLeft, Stone);
-
-        c.Tri(shoulderLeft, peak, At(-0.18f, -0.20f), StoneLit);
-        c.Tri(baseRight, shoulderRight, At(0.18f, -0.40f), StoneDark);
+            var foot = new Vector2(peak.x + (right.x - peak.x) * 0.30f,
+                                   peak.y - (peak.y - baseY) * 0.55f);
+            c.Tri(peak, right, foot, shade);
+            c.Capsule(left.x, left.y, peak.x, peak.y, 0.022f, lit);
+        }
     }
 
     /// <summary>
@@ -1766,7 +1875,15 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
-    /// A collapsed wall, a snapped column and blocks lying where they fell.
+    /// Standing walls and columns around the edges, a worn path of flagstones up the middle.
+    ///
+    /// Ruins are passable cover, and the tile has to say both. With a single wall run and a column it
+    /// read as open ground with a few stones on it; now there is stonework on every side - a broken
+    /// corner, a snapped column, a stump, the column's fallen drum. What keeps it walkable is the
+    /// path: flat stones barely lighter than the earth, with no lit top face, so they read as floor
+    /// rather than as more rubble. Drawn in the paler masonry colour they looked like loose blocks and
+    /// the tile read as choked. The middle is also where a unit stands, so the path is what it stands
+    /// on.
     ///
     /// Everything here fights one failure: an axis-aligned rectangle lying on the ground reads as a
     /// UI panel, not as stone. So the wall is built from stones of falling height rather than one
@@ -1775,28 +1892,65 @@ public static class TilesSkirmishSetup
     /// </summary>
     static void RuinsDetail(Canvas2D c)
     {
-        // Collapsed wall running away to the right, left end still shoulder high.
-        Course(c, -0.60f, -0.50f, 0.17f, 0.30f);
-        Course(c, -0.27f, -0.50f, 0.16f, 0.22f);
-        Course(c, 0.03f, -0.50f, 0.14f, 0.13f);
+        // The old floor, still showing up the middle: a worn path of flagstones.
+        Flag(c, 0.06f, -0.62f, 0.17f, 0.11f, 4f);
+        Flag(c, 0.10f, -0.30f, 0.16f, 0.11f, -5f);
+        Flag(c, 0.02f, 0.02f, 0.18f, 0.11f, 3f);
+        Flag(c, 0.10f, 0.33f, 0.16f, 0.10f, -4f);
+        Flag(c, 0.02f, 0.63f, 0.16f, 0.10f, 6f);
+
+        // A wall corner, back left, broken off low.
+        Course(c, -0.60f, 0.24f, 0.16f, 0.26f);
+        Course(c, -0.30f, 0.24f, 0.12f, 0.14f);
+
+        // Column stump, back right.
+        c.Box(0.56f, 0.44f, 0.09f, 0.12f, 0.02f, Masonry);
+        c.Box(0.56f, 0.57f, 0.12f, 0.04f, 0.02f, MasonryLit);
 
         // Snapped column, right. The overhanging cap is what says "broken off" and not "fencepost".
-        c.Box(0.44f, -0.14f, 0.11f, 0.30f, 0.02f, Masonry);
-        c.Box(0.44f, 0.18f, 0.16f, 0.05f, 0.02f, MasonryLit);
-        c.Capsule(0.33f, 0.00f, 0.55f, 0.00f, 0.010f, Mortar);
-        c.Capsule(0.33f, -0.26f, 0.55f, -0.26f, 0.010f, Mortar);
+        c.Box(0.54f, -0.10f, 0.10f, 0.28f, 0.02f, Masonry);
+        c.Box(0.54f, 0.20f, 0.15f, 0.05f, 0.02f, MasonryLit);
+        c.Capsule(0.44f, 0.02f, 0.64f, 0.02f, 0.010f, Mortar);
+        c.Capsule(0.44f, -0.22f, 0.64f, -0.22f, 0.010f, Mortar);
 
-        // Blocks that came off the wall, lying at angles.
-        Slab(c, -0.30f, 0.46f, 0.20f, 0.085f, -13f);
-        Slab(c, 0.22f, 0.58f, 0.16f, 0.070f, 21f);
-        Slab(c, 0.30f, -0.62f, 0.15f, 0.065f, 7f);
+        // Collapsed wall along the front left, left end still shoulder high.
+        Course(c, -0.58f, -0.58f, 0.17f, 0.32f);
+        Course(c, -0.28f, -0.58f, 0.13f, 0.20f);
 
-        // Rubble.
-        c.Ellipse(-0.06f, -0.66f, 0.065f, 0.048f, Masonry);
-        c.Ellipse(0.66f, 0.22f, 0.055f, 0.042f, Masonry);
-        c.Ellipse(-0.66f, 0.14f, 0.05f, 0.038f, Masonry);
-        c.Ellipse(-0.46f, -0.66f, 0.055f, 0.042f, Masonry);
-        c.Ellipse(0.68f, -0.36f, 0.048f, 0.036f, Masonry);
+        // The column's fallen drum, lying across the front right.
+        c.Capsule(0.36f, -0.66f, 0.70f, -0.60f, 0.070f, Masonry);
+        c.Capsule(0.38f, -0.62f, 0.68f, -0.56f, 0.028f, MasonryLit);
+        c.Ellipse(0.72f, -0.60f, 0.045f, 0.070f, Mortar);
+
+        // Blocks that came off the walls, lying at angles.
+        Slab(c, -0.34f, 0.60f, 0.16f, 0.07f, -13f);
+        Slab(c, -0.60f, -0.10f, 0.14f, 0.065f, 18f);
+        Slab(c, 0.66f, -0.40f, 0.09f, 0.05f, -24f);
+
+        // Rubble, kept off the path.
+        c.Ellipse(-0.66f, 0.52f, 0.05f, 0.038f, Masonry);
+        c.Ellipse(-0.30f, -0.72f, 0.045f, 0.034f, Masonry);
+        c.Ellipse(0.72f, 0.08f, 0.045f, 0.034f, Masonry);
+        c.Ellipse(0.38f, 0.66f, 0.04f, 0.030f, Masonry);
+        c.Ellipse(-0.40f, 0.02f, 0.04f, 0.030f, Masonry);
+    }
+
+    /// <summary>A flagstone set into the ground: flat, barely lighter than the earth, edged in mortar.</summary>
+    static void Flag(Canvas2D c, float x, float y, float hw, float hh, float degrees)
+    {
+        float radians = degrees * Mathf.Deg2Rad;
+        float cos = Mathf.Cos(radians);
+        float sin = Mathf.Sin(radians);
+
+        Vector2 At(float nx, float ny)
+        {
+            float ox = nx * hw;
+            float oy = ny * hh;
+            return new Vector2(x + ox * cos - oy * sin, y + ox * sin + oy * cos);
+        }
+
+        c.Polygon(new[] { At(-1.08f, -1.14f), At(1.08f, -1.14f), At(1.08f, 1.14f), At(-1.08f, 1.14f) }, Mortar);
+        c.Polygon(new[] { At(-1f, -1f), At(1f, -1f), At(1f, 1f), At(-1f, 1f) }, Paving);
     }
 
     /// <summary>One stone of a wall course: body, lit top face, and a mortar joint down its left side.</summary>

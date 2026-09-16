@@ -5744,7 +5744,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Leave the Hall  [Esc]'
+  m_text: Leave the Hall
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 71c13be2e8210184997666ea0749eea5, type: 2}
   m_sharedMaterial: {fileID: 2831904973309175656, guid: 71c13be2e8210184997666ea0749eea5, type: 2}
@@ -11408,7 +11408,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Call the Muster  [Enter]'
+  m_text: Call the Muster
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 71c13be2e8210184997666ea0749eea5, type: 2}
   m_sharedMaterial: {fileID: 2831904973309175656, guid: 71c13be2e8210184997666ea0749eea5, type: 2}

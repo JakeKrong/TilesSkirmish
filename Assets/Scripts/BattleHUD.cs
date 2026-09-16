@@ -283,9 +283,12 @@ namespace TilesSkirmish
             if (!PhotonNetwork.InRoom) return;
 
             builder.Length = 0;
-            builder.AppendLine(Ink.Tint(Ink.Mute, "In the hall (")
-                               + Ink.Loud(Ink.Cool, PhotonNetwork.CurrentRoom.PlayerCount.ToString())
-                               + Ink.Tint(Ink.Mute, "):"));
+            // The room's name heads the roster. For a private room it is the invitation - the code
+            // is the only way in - and for a public one it is which hall of several you landed in.
+            Room room = PhotonNetwork.CurrentRoom;
+            builder.AppendLine((RoomCode.IsPrivate(room) ? Ink.Tint(Ink.Mute, "Private room ") : string.Empty)
+                               + Ink.Loud(Ink.Warn, room.Name)
+                               + Ink.Tint(Ink.Mute, "  (" + room.PlayerCount + "/" + room.MaxPlayers + "):"));
 
             Player[] players = PhotonNetwork.PlayerList;
             for (int i = 0; i < players.Length; i++)
@@ -312,11 +315,10 @@ namespace TilesSkirmish
 
             bool enough = PhotonNetwork.CurrentRoom.PlayerCount >= 2;
             startButton.interactable = enough;
+            // No key hints here, as in the lobby: the keys still work, the hall just doesn't list them.
             startHintText.text = enough
-                ? Ink.Tint(Ink.Mute, "Anyone may call the muster.        ") + Key("Enter")
-                  + Ink.Tint(Ink.Mute, " begin        ") + Key("Esc") + Ink.Tint(Ink.Mute, " leave")
-                : Ink.Tint(Ink.Warn, "At least two combatants are needed.")
-                  + Ink.Tint(Ink.Mute, "        ") + Key("Esc") + Ink.Tint(Ink.Mute, " leave");
+                ? Ink.Tint(Ink.Mute, "Anyone may call the muster.")
+                : Ink.Tint(Ink.Warn, "At least two combatants are needed.");
         }
 
         void RefreshBattle()

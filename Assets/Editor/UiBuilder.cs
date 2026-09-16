@@ -122,8 +122,16 @@ public static class UiBuilder
         }
 
         Place(canvas, "NameField", leftX, -20f, 400f, 44f);
-        Place(canvas, "JoinButton", leftX, -92f, 400f, 60f);
-        Place(canvas, "Status", leftX, -164f, 620f, 48f);
+        Place(canvas, "JoinButton", leftX, -84f, 400f, 52f);
+        RoomRow(canvas, leftX);
+        Place(canvas, "Status", leftX, -198f, 620f, 44f);
+
+        // Owned by Rebuild How To Play, but it sits under the status line, so it moves when the
+        // column above it grows. Only moved, never created: an empty rect named HelpButton would
+        // make that routine skip cloning the real button.
+        if (canvas.Find("HelpButton") != null) Place(canvas, "HelpButton", leftX, HelpButtonY, 400f, 44f);
+
+        LobbyButtons(canvas, lobby);
 
         // The old two-panel split is what the sheet replaces, and the blurb moves inside it. Left in
         // place they would keep drawing their stale contents behind the new column.
@@ -209,6 +217,131 @@ public static class UiBuilder
     }
 
     /// <summary>
+    /// 22px clear of the Quit button's top edge, which sits 24px up from the bottom-left corner and
+    /// shares this column's left edge.
+    /// </summary>
+    const float HelpButtonY = -250f;
+
+    /// <summary>
+    /// The private-room row under the public join: a code field and one button whose caption
+    /// LobbyUI switches between creating a room and joining the typed code.
+    ///
+    /// One button rather than two because the field already says which is meant - an empty field
+    /// cannot be joined, and a typed code is never what you want to create. Both are clones of the
+    /// controls above them, so they inherit the scene's styling rather than guessing at it.
+    /// </summary>
+    static void RoomRow(Transform canvas, float columnX)
+    {
+        Transform name = canvas.Find("NameField");
+        Transform join = canvas.Find("JoinButton");
+        if (name == null || join == null) { Debug.LogError("No NameField / JoinButton to clone the room row from."); return; }
+
+        if (canvas.Find("CodeField") == null) Object.Instantiate(name.gameObject, canvas).name = "CodeField";
+        if (canvas.Find("RoomButton") == null) CloneButton(join.gameObject, canvas, "RoomButton");
+
+        // uGUI draws siblings in order, so a clone - which Instantiate appends last - drew on top of
+        // the How to Play overlay. Slotted in straight after the join button, the row sits among
+        // the rest of the column and everything later in the hierarchy stays over it.
+        canvas.Find("CodeField").SetSiblingIndex(join.GetSiblingIndex() + 1);
+        canvas.Find("RoomButton").SetSiblingIndex(join.GetSiblingIndex() + 2);
+        KeepOverlayOnTop(canvas);
+
+        // Same 400px span as the controls above: 170 of field, 8 of gap, 222 of button.
+        const float y = -142f;
+        float left = columnX - 200f;
+        Place(canvas, "CodeField", left + 85f, y, 170f, 44f);
+        Place(canvas, "RoomButton", left + 178f + 111f, y, 222f, 44f);
+
+        var field = canvas.Find("CodeField").GetComponent<TMP_InputField>();
+        if (field != null)
+        {
+            field.text = string.Empty;
+            field.characterLimit = TilesSkirmish.RoomCode.Length;
+            field.lineType = TMP_InputField.LineType.SingleLine;
+
+            // Same reason CloneButton strips click handlers: whatever the name field had wired in
+            // the scene would otherwise fire for the code field too.
+            foreach (var evt in new UnityEngine.Events.UnityEventBase[] { field.onValueChanged, field.onEndEdit, field.onSubmit })
+                for (int i = evt.GetPersistentEventCount() - 1; i >= 0; i--)
+                    UnityEditor.Events.UnityEventTools.RemovePersistentListener(evt, i);
+
+            var placeholder = field.placeholder as TMP_Text;
+            if (placeholder != null) placeholder.text = "Room code";
+        }
+
+        // The clone brings the join button's caption rect, a fixed 320px - wider than this whole
+        // button, so auto-size saw plenty of room and the caption ran out past both edges.
+        // Stretched to the button, auto-size has the real width to fit into.
+        Transform caption = canvas.Find("RoomButton/Label");
+        if (caption != null) Place(caption.parent, "Label", 0f, 0f, -24f, -8f, Vector2.zero, Vector2.one);
+    }
+
+    // ---- menu button captions and colours
+    //
+    // The lobby and hall advertise no keys anywhere - "Enter the Hall  [Enter]" doubled a caption's
+    // length to name a shortcut the menus don't need to teach. The keys still work. The in-battle
+    // order bar keeps its [1] [2] [3], where the key is the fastest way to give an order.
+    //
+    // Buttons that sit together never share a colour, so each reads as its own action at a glance:
+    // green goes in, blue opens a room of your own (turning gold once a code makes it a join), slate
+    // explains, red leaves.
+
+    static readonly Color EnterTint = new Color(0.24f, 0.40f, 0.28f);
+    static readonly Color HelpTint = new Color(0.25f, 0.27f, 0.34f);
+    static readonly Color LeaveTint = new Color(0.34f, 0.20f, 0.22f);
+
+    [MenuItem("TilesSkirmish/Rebuild Menu Buttons")]
+    public static void RebuildMenuButtons()
+    {
+        Scene lobbyScene = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(lobbyScene);
+        var lobby = FindBehaviour<TilesSkirmish.LobbyUI>(lobbyScene);
+        if (canvas == null || lobby == null) { Debug.LogError("Lobby scene is not as expected."); return; }
+
+        LobbyButtons(canvas, lobby);
+        SeedButtonCaption(canvas, "HelpPanel/Frame/CloseButton", "Back");
+
+        EditorSceneManager.MarkSceneDirty(lobbyScene);
+        EditorSceneManager.SaveScene(lobbyScene);
+
+        Scene game = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform hall = FindCanvas(game) != null ? FindCanvas(game).Find("WaitingPanel") : null;
+        if (hall == null) { Debug.LogError("No WaitingPanel in " + GameScene); return; }
+
+        SeedButtonCaption(hall, "StartButton", "Call the Muster");
+        Tint(hall, "StartButton", EnterTint);
+        SeedButtonCaption(hall, "LeaveHallButton", "Leave the Hall");
+        Tint(hall, "LeaveHallButton", LeaveTint);
+
+        EditorSceneManager.MarkSceneDirty(game);
+        EditorSceneManager.SaveScene(game);
+        Debug.Log("Rebuilt the menu and hall buttons.");
+    }
+
+    static void LobbyButtons(Transform canvas, TilesSkirmish.LobbyUI lobby)
+    {
+        SeedButtonCaption(canvas, "JoinButton", "Enter the Hall");
+        Tint(canvas, "JoinButton", EnterTint);
+
+        // Seeded from LobbyUI's own field so the scene's resting colour and the one the script
+        // restores when the code field is cleared cannot drift apart.
+        SeedButtonCaption(canvas, "RoomButton", "Create Private Room");
+        Tint(canvas, "RoomButton", lobby.createRoomColor);
+
+        Tint(canvas, "HelpButton", HelpTint);
+
+        SeedButtonCaption(canvas, "QuitButton", "Quit");
+        Tint(canvas, "QuitButton", LeaveTint);
+    }
+
+    static void Tint(Transform parent, string button, Color colour)
+    {
+        Transform found = parent.Find(button);
+        var image = found != null ? found.GetComponent<Image>() : null;
+        if (image != null) image.color = colour;
+    }
+
+    /// <summary>
     /// The stat explanation popup. Built once, parked at the sheet's top-left and moved onto
     /// whichever stat is being hovered at runtime; it starts switched off.
     /// </summary>
@@ -263,7 +396,7 @@ public static class UiBuilder
         if (quit == null) { Debug.LogError("No QuitButton to clone the help button from."); return; }
 
         if (canvas.Find("HelpButton") == null) CloneButton(quit.gameObject, canvas, "HelpButton");
-        Place(canvas, "HelpButton", -318f, -222f, 400f, 44f);
+        Place(canvas, "HelpButton", -318f, HelpButtonY, 400f, 44f);
         SeedButtonCaption(canvas, "HelpButton", "How to Play");
 
         // ---- the overlay: scrim first so everything else sits on top of it
@@ -301,9 +434,11 @@ public static class UiBuilder
 
         if (frameT.Find("CloseButton") == null) CloneButton(quit.gameObject, frameT, "CloseButton");
         Place(frameT, "CloseButton", 0f, 22f, 220f, 44f, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-        SeedButtonCaption(frameT, "CloseButton", "Back  [Esc]");
+        SeedButtonCaption(frameT, "CloseButton", "Back");
+        Tint(canvas, "HelpButton", HelpTint);
 
         WireHelp(lobby, canvas);
+        KeepOverlayOnTop(canvas);
 
         // Left on in the scene it would cover the lobby in the editor and confuse the next person
         // to open it. LobbyUI.Start switches it off at runtime regardless.
@@ -331,6 +466,17 @@ public static class UiBuilder
                 UnityEditor.Events.UnityEventTools.RemovePersistentListener(button.onClick, i);
 
         return clone;
+    }
+
+    /// <summary>
+    /// The rules overlay must be the canvas's last child, since uGUI has no layers of its own - later
+    /// siblings simply draw on top. Anything a rebuild adds to the lobby afterwards would otherwise
+    /// render over it, and its scrim would still swallow the clicks, so it looks broken twice over.
+    /// </summary>
+    static void KeepOverlayOnTop(Transform canvas)
+    {
+        Transform overlay = canvas.Find("HelpPanel");
+        if (overlay != null) overlay.SetAsLastSibling();
     }
 
     static void WireHelp(TilesSkirmish.LobbyUI lobby, Transform canvas)
@@ -673,6 +819,12 @@ public static class UiBuilder
         Transform tip = canvas.Find("SheetPanel/StatTip");
         so.FindProperty("statTip").objectReferenceValue = tip != null ? tip.gameObject : null;
         so.FindProperty("statTipText").objectReferenceValue = Label(canvas, "SheetPanel/StatTip/TipText");
+
+        // Not the sheet, but wired here for the same reason the sheet is: this is the one routine
+        // both Rebuild Lobby Layout and Rewire UI References call, so neither can forget it.
+        so.FindProperty("codeInput").objectReferenceValue = Find<TMP_InputField>(canvas, "CodeField");
+        so.FindProperty("roomButton").objectReferenceValue = Find<Button>(canvas, "RoomButton");
+        so.FindProperty("roomButtonLabel").objectReferenceValue = Label(canvas, "RoomButton/Label");
 
         SerializedProperty rows = so.FindProperty("abilityRows");
         rows.arraySize = AbilityRows;

@@ -43,6 +43,7 @@ always safe:
 | `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel, its skill tiles, and the tile inspector's stat row |
 | `Rebuild How To Play` | `UiBuilder.cs` | The rules overlay and the lobby button that raises it |
 | `Rebuild Result Summary` | `UiBuilder.cs` | The match record in the result screen's corner |
+| `Rebuild Menu Buttons` | `UiBuilder.cs` | Captions and colours of the lobby and hall buttons |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
 | `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` / `BattleView` fields by path |
 | `Fit Button Labels` | `UiBuilder.cs` | Re-applies the auto-size floor to button captions |

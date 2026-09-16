@@ -10,10 +10,13 @@ using Hashtable = ExitGames.Client.Photon.Hashtable;
 
 namespace TilesSkirmish
 {
-    /// <summary>Class picker, then straight into the one shared hall everybody meets in.</summary>
+    /// <summary>
+    /// Class picker, then into a hall: the fullest open public one, or a private room by code.
+    /// </summary>
     public class LobbyUI : MonoBehaviourPunCallbacks
     {
-        public const string RoomName = "GREAT_HALL";
+        /// <summary>What the player asked for, held across the connect that may have to come first.</summary>
+        enum Intent { None, Public, CreatePrivate, JoinCode }
 
         [Header("Matchmaking")]
 
@@ -48,6 +51,17 @@ namespace TilesSkirmish
         public Image[] classIcons;
         public Button joinButton;
         public TMP_Text statusText;
+
+        [Tooltip("Room code entry. Empty, the button beside it creates a private room; filled, it joins that code.")]
+        public TMP_InputField codeInput;
+        public Button roomButton;
+        public TMP_Text roomButtonLabel;
+
+        [Tooltip("Room button while the code field is empty. Deliberately not the public hall's green.")]
+        public Color createRoomColor = new Color(0.169f, 0.310f, 0.400f);
+
+        [Tooltip("Room button once a code is typed - the colour change is the signal that its job changed.")]
+        public Color joinRoomColor = new Color(0.439f, 0.349f, 0.165f);
 
         /// <summary>
         /// Name the player goes by in the hall. Left blank, they get the old auto-generated
@@ -113,6 +127,14 @@ namespace TilesSkirmish
 
         int selected;
         bool busy;
+        Intent intent;
+        string wantedCode;
+
+        /// <summary>Fresh codes tried after a name clash. One clash in 33 million is already unlucky.</summary>
+        int createRetries;
+
+        /// <summary>Which Great Hall the public join is currently trying. Starts at 1 on every attempt.</summary>
+        int hallNumber = 1;
 
         void Start()
         {
@@ -134,6 +156,15 @@ namespace TilesSkirmish
                 }
             }
             joinButton.onClick.AddListener(JoinHall);
+
+            if (codeInput != null)
+            {
+                codeInput.characterLimit = RoomCode.Length;
+                codeInput.onValidateInput = delegate(string text, int index, char c) { return RoomCode.Validate(c); };
+                codeInput.onValueChanged.AddListener(delegate { RefreshRoomButton(); });
+            }
+            if (roomButton != null) roomButton.onClick.AddListener(PrivateRoom);
+            RefreshRoomButton();
 
             if (nameInput != null)
             {
@@ -180,6 +211,9 @@ namespace TilesSkirmish
             if (helpCloseButton == null) missing.Add("helpCloseButton");
             if (helpLeftText == null) missing.Add("helpLeftText");
             if (helpRightText == null) missing.Add("helpRightText");
+            if (codeInput == null) missing.Add("codeInput");
+            if (roomButton == null) missing.Add("roomButton");
+            if (roomButtonLabel == null) missing.Add("roomButtonLabel");
             if (missing.Count == 0) return;
 
             Debug.LogError("LobbyUI is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -194,9 +228,11 @@ namespace TilesSkirmish
 
             // The overlay covers the picker, and a name field still holding focus behind it would
             // keep eating the keys the overlay wants.
-            if (show && nameInput != null && nameInput.isFocused)
+            if (!show) return;
+            foreach (TMP_InputField field in new[] { nameInput, codeInput })
             {
-                nameInput.DeactivateInputField();
+                if (field == null || !field.isFocused) continue;
+                field.DeactivateInputField();
                 if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
             }
         }
@@ -333,18 +369,23 @@ namespace TilesSkirmish
             // While the name field has focus the letter keys belong to it. Without this, typing
             // "Dave" would step the class picker on the D and A, and Escape would quit the game
             // mid-word.
-            bool typing = nameInput != null && nameInput.isFocused;
+            TMP_InputField typing = nameInput != null && nameInput.isFocused ? nameInput
+                : codeInput != null && codeInput.isFocused ? codeInput
+                : null;
 
-            if (typing)
+            if (typing != null)
             {
                 if (Input.GetKeyDown(KeyCode.Escape))
                 {
-                    nameInput.DeactivateInputField();
+                    typing.DeactivateInputField();
                     EventSystem.current.SetSelectedGameObject(null);
                 }
                 else if (!busy && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
                 {
-                    JoinHall();
+                    // Enter does what the button beside the field would: in the code field that is
+                    // the private room, not the public hall the rest of the screen defaults to.
+                    if (typing == codeInput) PrivateRoom();
+                    else JoinHall();
                 }
                 return;
             }
@@ -599,9 +640,43 @@ namespace TilesSkirmish
 
         void JoinHall()
         {
+            Enter(Intent.Public, null);
+        }
+
+        /// <summary>The code field's button: an empty field creates a private room, a code joins one.</summary>
+        void PrivateRoom()
+        {
+            string code = RoomCode.Normalise(codeInput != null ? codeInput.text : string.Empty);
+
+            if (code.Length == 0) Enter(Intent.CreatePrivate, null);
+            else if (code.Length < RoomCode.Length)
+                statusText.text = Ink.Tint(Ink.Warn, "A room code is " + RoomCode.Length + " characters.");
+            else Enter(Intent.JoinCode, code);
+        }
+
+        /// <summary>
+        /// The button changes job the moment a code is typed, and says so by changing colour rather
+        /// than by echoing the code back - the code is already in the field right beside it.
+        /// </summary>
+        void RefreshRoomButton()
+        {
+            bool joining = RoomCode.Normalise(codeInput != null ? codeInput.text : string.Empty).Length > 0;
+
+            if (roomButtonLabel != null) roomButtonLabel.text = joining ? "Join Room" : "Create Private Room";
+            if (roomButton != null && roomButton.image != null)
+                roomButton.image.color = joining ? joinRoomColor : createRoomColor;
+        }
+
+        void Enter(Intent wanted, string code)
+        {
             if (busy) return;
             SetBusy(true);
             AudioBank.PlayUiConfirm();
+
+            intent = wanted;
+            wantedCode = code;
+            createRetries = 0;
+            hallNumber = 1;
 
             CharacterChoice.Index = selected;
             ClassDef def = ClassLibrary.All[selected];
@@ -618,7 +693,6 @@ namespace TilesSkirmish
 
             if (PhotonNetwork.IsConnectedAndReady)
             {
-                statusText.text = "Entering the hall...";
                 EnterRoom();
             }
             else
@@ -643,13 +717,58 @@ namespace TilesSkirmish
 
         void EnterRoom()
         {
-            PhotonNetwork.JoinOrCreateRoom(RoomName, new RoomOptions { MaxPlayers = 8 }, TypedLobby.Default);
+            switch (intent)
+            {
+                case Intent.Public:
+                    statusText.text = "Entering " + RoomCode.HallName(hallNumber) + "...";
+
+                    // Halls are walked in order: join Great Hall 1, or create it if nobody is there;
+                    // if it is full, OnJoinRoomFailed moves on to 2. So while the first hall has a
+                    // seat this is the single shared hall it replaced, and the numbers stay small
+                    // and gap-free - a hall that empties is the first one refilled. Join-or-create is
+                    // one server operation, so two players arriving together share one new hall.
+                    PhotonNetwork.JoinOrCreateRoom(RoomCode.HallName(hallNumber), RoomCode.Options(false), TypedLobby.Default);
+                    break;
+
+                case Intent.CreatePrivate:
+                    statusText.text = "Opening a private room...";
+                    PhotonNetwork.CreateRoom(RoomCode.Generate(), RoomCode.Options(true), TypedLobby.Default);
+                    break;
+
+                case Intent.JoinCode:
+                    statusText.text = "Looking for room " + wantedCode + "...";
+                    PhotonNetwork.JoinRoom(wantedCode);
+                    break;
+
+                default:
+                    // Nothing was asked for, so nothing is chased - see OnConnectedToMaster.
+                    SetBusy(false);
+                    ShowIdleHint();
+                    break;
+            }
         }
 
         void SetBusy(bool value)
         {
             busy = value;
             joinButton.interactable = !value;
+            if (roomButton != null) roomButton.interactable = !value;
+            if (codeInput != null) codeInput.interactable = !value;
+            if (!value) intent = Intent.None;
+        }
+
+        /// <summary>
+        /// A fresh code for a creation that clashed with an existing room name. Returns false once
+        /// the retries are spent, so a server that rejects every name cannot loop forever.
+        /// </summary>
+        bool RetryWithNewCode(short returnCode)
+        {
+            if (returnCode != ErrorCode.GameIdAlreadyExists || createRetries >= 3) return false;
+            if (intent != Intent.CreatePrivate) return false;
+
+            createRetries++;
+            EnterRoom();
+            return true;
         }
 
         void Quit()
@@ -661,10 +780,14 @@ namespace TilesSkirmish
             AppExit.Quit();
         }
 
+        /// <summary>
+        /// The status line says nothing until there is something to report. It used to list the
+        /// lobby's keys, but the menus are meant to read as buttons, not shortcuts - the keys still
+        /// work, they are just no longer advertised.
+        /// </summary>
         void ShowIdleHint()
         {
-            statusText.text = "[1-4] or [arrows] choose a class        [Enter] enter the hall"
-                              + (AppExit.Supported ? "        [Esc] quit" : string.Empty);
+            statusText.text = string.Empty;
         }
 
         public override void OnConnectedToMaster()
@@ -677,7 +800,6 @@ namespace TilesSkirmish
                 return;
             }
 
-            statusText.text = "Entering the hall...";
             EnterRoom();
         }
 
@@ -689,14 +811,43 @@ namespace TilesSkirmish
 
         public override void OnJoinRoomFailed(short returnCode, string message)
         {
+            // A full or closed hall is not a failure, just a sign to try the next one along.
+            bool hallTaken = returnCode == ErrorCode.GameFull || returnCode == ErrorCode.GameClosed;
+            if (intent == Intent.Public && hallTaken && hallNumber < RoomCode.MaxHalls)
+            {
+                hallNumber++;
+                EnterRoom();
+                return;
+            }
+
+            string code = intent == Intent.Public ? RoomCode.HallName(hallNumber) : wantedCode;
             SetBusy(false);
-            statusText.text = "Could not join (" + returnCode + "): " + message;
+
+            // A code is typed by a person, so the common failures get a sentence rather than a number.
+            switch (returnCode)
+            {
+                case ErrorCode.GameDoesNotExist:
+                    statusText.text = Ink.Tint(Ink.Warn, "No room " + code + " is open.")
+                                      + Ink.Tint(Ink.Mute, " Codes only work between players on the same version.");
+                    break;
+                case ErrorCode.GameFull:
+                    statusText.text = Ink.Tint(Ink.Warn, "Room " + code + " is full.");
+                    break;
+                case ErrorCode.GameClosed:
+                    statusText.text = Ink.Tint(Ink.Warn, "Room " + code + " is closed.");
+                    break;
+                default:
+                    statusText.text = "Could not join (" + returnCode + "): " + message;
+                    break;
+            }
         }
 
         public override void OnCreateRoomFailed(short returnCode, string message)
         {
+            if (RetryWithNewCode(returnCode)) return;
+
             SetBusy(false);
-            statusText.text = "Could not create the hall (" + returnCode + "): " + message;
+            statusText.text = "Could not create the room (" + returnCode + "): " + message;
 
             // Both codes mean the dashboard application has a server plugin / WebHook configured.
             // A plain PUN game needs neither, so the App Id points at the wrong kind of app.

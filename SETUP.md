@@ -746,7 +746,8 @@ Mouse works throughout; the keyboard covers everything too.
 
 | Where | Keys |
 | --- | --- |
-| Lobby | `1`-`4` or `←` `→` pick a class, `Enter` enters the hall, `Esc` quits the game |
+| Lobby | `1`-`4` or `←` `→` pick a class, `Enter` enters a public hall, `Esc` quits the game |
+| Room code field | `Enter` creates a private room when empty, joins the typed code otherwise; `Esc` leaves the field |
 | Great Hall | `Enter` calls the muster (needs two players), `Esc` leaves the room |
 | Planning | `1` Move, `2` Attack, `3` Hold, `Q` / `W` skills |
 | Aiming | `←` `↑` `→` `↓` move the cursor, `Enter` commits, `Esc` backs out |
@@ -754,6 +755,15 @@ Mouse works throughout; the keyboard covers everything too.
 | Rules overlay | `Esc` closes it, and closes *only* it |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
 | Lobby | a **Quit** button sits in the bottom-left corner, and **How to Play** under the status line |
+
+The lobby and the hall show **no key hints at all** — not on the buttons, not in the status line or
+the line under the muster. The keys above still work there; the menus just read as buttons rather
+than shortcuts. Battle is different: the order bar keeps `[1]` `[2]` `[3]` and the planning prompt
+names its keys, because there the key is the quickest way to act under a five-second clock. The
+result screen's buttons and the rules overlay's controls section still show keys too.
+`TilesSkirmish/Rebuild Menu Buttons` owns those captions and colours: buttons that sit together never
+share a colour — green enters, blue opens a private room (gold once it would join one), slate
+explains, red leaves.
 
 ### How to Play
 
@@ -1179,8 +1189,33 @@ sprites directly. Replace the `icon_*.png` files to restyle without touching cod
 
 ## Matchmaking
 
-Everyone meets in one room named `GREAT_HALL`, but Photon partitions matchmaking by **two things
-beyond the room name**, and mismatching either puts players in separate rooms that share a name:
+The lobby offers two ways in, both built in [LobbyUI.cs](Assets/Scripts/LobbyUI.cs) with the room
+settings kept in [RoomCode.cs](Assets/Scripts/RoomCode.cs):
+
+- **Enter the Hall** — walks numbered halls in order: `JoinOrCreateRoom("GREAT HALL 1")`, and if
+  that answers *full* or *closed*, `OnJoinRoomFailed` tries `GREAT HALL 2`, up to `RoomCode.MaxHalls`.
+  While the first hall has a seat this is the single shared hall it always was, and the numbers stay
+  small and gap-free — a hall that empties is the first one refilled. Join-or-create is one server
+  operation, so two players arriving together share one new hall rather than making one each.
+- **The room code row** — one field, one button. Empty, the button is blue and reads *Create Private
+  Room*, which opens a room named with a five-character code (no `I`, `O`, `0` or `1`) and
+  `IsVisible = false`. Once anything is typed it turns gold and reads *Join Room*: the colour, not
+  an echo of the code, is the signal that its job changed, since the code is already in the field
+  beside it. `Enter` in the field does the same as the button.
+
+The roster header in the hall names the room — *GREAT HALL 1 (3/8)* or *Private room K7QXM (3/8)*.
+Hall names contain spaces and codes are letters and digits only, so a typed code can never reach a
+public hall. A private room is marked by the `priv` custom room property as well as by being
+invisible, because the roster needs a fact to read.
+
+A public hall stays joinable mid-match, as the single hall was: a late arrival spectates and joins the
+next muster. The cost is that a newcomer can be sent to watch a battle while the next hall along would
+have let them play. If that starts to matter, close the hall (`IsOpen = false`) during `Planning` and
+reopen it on `Finished` — the walk already treats a closed hall as one to step past.
+
+Neither hall numbers nor codes are a namespace of their own. Photon partitions matchmaking by **two things beyond the room
+name**, and mismatching either puts players in separate rooms that can share a name - which for codes
+means a code read out to a friend on a different version or region says *no room is open*:
 
 **App version.** `PhotonNetwork.ConnectUsingSettings` assigns `GameVersion` from the settings asset
 (where it is blank), so setting `PhotonNetwork.GameVersion` *before* connecting is silently
@@ -1245,8 +1280,8 @@ buttons are centred, so the entire left edge of that screen was empty anyway. Bu
 `TilesSkirmish/Rebuild Result Summary`.
 
 **Region.** With `FixedRegion` blank each client pings and picks its own lowest-latency region, and
-rooms do not span regions - two players in different parts of the world both "join GREAT_HALL" and
-never see each other. `LobbyUI.fixedRegion` pins everyone to one cluster (default `asia`). It is an
+rooms do not span regions - two players in different parts of the world both "enter the hall" and
+never see each other, and a room code from one region finds nothing in another. `LobbyUI.fixedRegion` pins everyone to one cluster (default `asia`). It is an
 inspector field on the **Lobby** object: set it to whichever region is closest to most of your
 players (`eu`, `us`, `usw`, `asia`, `jp`, `au`, `sa`, `in`, `ru`, `cae`), or blank it to go back to
 best-ping behaviour if all your players are in one place anyway.
@@ -1366,6 +1401,7 @@ that matter back under version control as intent rather than coordinates, behind
 | --- | --- |
 | `Rebuild Lobby Layout` | The two-column lobby and the character sheet |
 | `Rebuild Order Bar` | The three order buttons |
+| `Rebuild Menu Buttons` | Captions and colours of the lobby and hall buttons |
 | `Rebuild Unit Panel` | The in-battle unit panel, its row of skill tiles, and the tile inspector's stat row |
 | `Build Backdrops` | Backdrop + scrim behind the Great Hall |
 | `Convert UI to TextMeshPro` | One-shot migration; a no-op once there is no legacy `Text` left |

@@ -1659,8 +1659,9 @@ namespace TilesSkirmish
         readonly List<int> blastScratch = new List<int>();
 
         /// <summary>
-        /// Every tile a blast centred on <paramref name="center"/> lands on: the square of
-        /// <see cref="SkillDef.Radius"/> around it, clipped to the board.
+        /// Every tile a blast centred on <paramref name="center"/> lands on: everything within
+        /// <see cref="SkillDef.Radius"/> by <see cref="BattleMap.Distance"/>, clipped to the board.
+        /// Radius 1 is still the full 3x3; from 2 up the corners go, as they do for reach.
         ///
         /// Shared with the view, which washes these tiles while you are still aiming, for the same
         /// reason <see cref="CellsForOrder"/> is shared: two versions of "what does this hit" would
@@ -1681,7 +1682,10 @@ namespace TilesSkirmish
                 {
                     int x = cx + dx, y = cy + dy;
                     if (!Map.InBounds(x, y)) continue;
-                    into.Add(Map.Index(x, y));
+
+                    int cell = Map.Index(x, y);
+                    if (Map.Distance(center, cell) > skill.Radius) continue;
+                    into.Add(cell);
                 }
             }
         }
@@ -1799,7 +1803,7 @@ namespace TilesSkirmish
         /// constant here - the range it was thrown and the square it watches are both numbers you
         /// tune on the class asset, so neither should live in C#.
         ///
-        /// Chebyshev, so radius 2 is the 5x5 around it.
+        /// Measured by <see cref="BattleMap.Distance"/>, so radius 2 is the 5x5 around it less its corners.
         /// </summary>
         public int BirdVisionFor(int ownerActor)
         {

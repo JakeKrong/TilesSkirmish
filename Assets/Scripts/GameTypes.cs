@@ -85,7 +85,7 @@ namespace TilesSkirmish
         [Tooltip("How far it reaches. Dash and Teleport read this as a move distance.")]
         public int Range;
 
-        [Tooltip("Half-width of the affected square. 1 is a 3x3.")]
+        [Tooltip("Reach of the affected area, measured like range. 1 is a 3x3; 2 is a 5x5 without its corners.")]
         public int Radius;
 
         public int Damage;
@@ -127,8 +127,12 @@ namespace TilesSkirmish
         {
             string reach = Ink.Loud(Ink.Cool, Range.ToString());
             string tiles = Range == 1 ? " tile" : " tiles";
+            // Up to radius 1 an area is a true square. Past that its corners are cut (see
+            // BattleMap.Distance), and "5x5" would promise four tiles it does not cover.
             int span = Radius * 2 + 1;
-            string area = Ink.Loud(Ink.Cool, span + "x" + span);
+            string area = Radius <= 1
+                ? Ink.Loud(Ink.Cool, span + "x" + span)
+                : Ink.Loud(Ink.Cool, "radius " + Radius);
             string damage = Ink.Loud(Ink.Bad, Damage.ToString());
 
             switch (Kind)

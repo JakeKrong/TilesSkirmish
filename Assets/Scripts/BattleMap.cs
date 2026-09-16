@@ -74,10 +74,23 @@ namespace TilesSkirmish
         public bool IsPassable(int cell) { return InBounds(cell) && TerrainLibrary.IsPassable(cells[cell]); }
         public bool BlocksVision(int cell) { return TerrainLibrary.BlocksVision(cells[cell]); }
 
-        /// <summary>Chebyshev distance - movement and range are both 8-directional.</summary>
+        /// <summary>
+        /// Octile distance: a diagonal step costs one, but every second one costs two, so ranges are
+        /// octagons rather than squares.
+        ///
+        /// This was Chebyshev, and every range was a square - range 3 reached (3,3), over four tiles
+        /// as the eye measures it, and an archer's range 4 covered 80 tiles where a circle of that
+        /// size holds about 50. The corners were the best seat on the board and range numbers read
+        /// smaller than they were. Range 1 is still all eight neighbours, so melee is untouched.
+        ///
+        /// Everything that asks "how far" asks this - reach, sight, bird vision and blast areas - so
+        /// the offer, the resolve and the fog cannot disagree about a shape. Walking is the one
+        /// exception: <see cref="ReachableCells"/> counts steps, because it is a path, not a reach.
+        /// </summary>
         public int Distance(int a, int b)
         {
-            return Mathf.Max(Mathf.Abs(X(a) - X(b)), Mathf.Abs(Y(a) - Y(b)));
+            int dx = Mathf.Abs(X(a) - X(b)), dy = Mathf.Abs(Y(a) - Y(b));
+            return Mathf.Max(dx, dy) + Mathf.Min(dx, dy) / 2;
         }
 
         void Generate(int seed)
@@ -231,7 +244,7 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Cells within range, regardless of what is in the way. **What every targeting surface
+        /// Cells within range - the octagon <see cref="Distance"/> draws - regardless of what is in the way. **What every targeting surface
         /// offers**, and the only shape a range highlight is allowed to have.
         ///
         /// There used to be a second version of this, `CellsInReach`, that dropped any tile with a
@@ -255,7 +268,7 @@ namespace TilesSkirmish
                 {
                     if (!InBounds(x, y)) continue;
                     int cell = Index(x, y);
-                    if (cell != origin) result.Add(cell);
+                    if (cell != origin && Distance(origin, cell) <= range) result.Add(cell);
                 }
             }
         }

@@ -31,7 +31,8 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Opens a square of vision that owes nothing to line of sight, laid over whatever
+        /// Opens a patch of vision - the octagon every radius is, see BattleMap.Distance - that owes
+        /// nothing to line of sight, laid over whatever
         /// Recompute already worked out. This is what a scouting bird gives you: it is above the
         /// woods and the crag, so the rule that stops you seeing through them does not apply.
         /// </summary>
@@ -47,6 +48,8 @@ namespace TilesSkirmish
                     if (!map.InBounds(x, y)) continue;
 
                     int cell = map.Index(x, y);
+                    if (map.Distance(centre, cell) > radius) continue;
+
                     visible[cell] = true;
                     explored[cell] = true;
                 }

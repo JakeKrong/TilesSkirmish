@@ -298,11 +298,11 @@ namespace TilesSkirmish
             sb.AppendLine();
 
             sb.Append(Heading("YOUR ORDERS"));
-            sb.AppendLine(Key("1") + " " + Ink.Bold("Move") + Ink.Tint(Ink.Mute, " - one tile, any of the eight directions."));
-            sb.AppendLine(Key("2") + " " + Ink.Bold("Attack") + Ink.Tint(Ink.Mute, " - strike a tile within your reach. Counting range, every second diagonal step counts as two."));
-            sb.AppendLine(Key("3") + " " + Ink.Bold("Hold") + Ink.Tint(Ink.Mute, " - stand fast and recover health."));
-            sb.AppendLine(Key("Q") + " " + Key("W") + " " + Ink.Bold("Skills")
+            sb.AppendLine(Key("Q") + " " + Ink.Bold("Move") + Ink.Tint(Ink.Mute, " - one tile, any of the eight directions."));
+            sb.AppendLine(Key("W") + " " + Ink.Bold("Attack") + Ink.Tint(Ink.Mute, " - strike a tile within your reach. Counting range, every second diagonal step counts as two."));
+            sb.AppendLine(Key("E") + " " + Key("R") + " " + Ink.Bold("Skills")
                           + Ink.Tint(Ink.Mute, " - what your class can do that nobody else can, each on its own cooldown."));
+            sb.AppendLine(Key("Space") + " " + Ink.Bold("Hold") + Ink.Tint(Ink.Mute, " - stand fast and recover health."));
             sb.AppendLine();
             sb.Append("Pick the order, then the tile. Arrow keys move a cursor and " + Key("Enter")
                       + " commits it, so a mouse is never required.");

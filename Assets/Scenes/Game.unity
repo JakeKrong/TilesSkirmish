@@ -1876,7 +1876,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Move  [1]'
+  m_text: 'Move  [Q]'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 71c13be2e8210184997666ea0749eea5, type: 2}
   m_sharedMaterial: {fileID: 2831904973309175656, guid: 71c13be2e8210184997666ea0749eea5, type: 2}
@@ -4809,7 +4809,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Attack  [2]'
+  m_text: 'Attack  [W]'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 71c13be2e8210184997666ea0749eea5, type: 2}
   m_sharedMaterial: {fileID: 2831904973309175656, guid: 71c13be2e8210184997666ea0749eea5, type: 2}
@@ -7121,7 +7121,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Hold  [3]'
+  m_text: 'Hold  [Spc]'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 71c13be2e8210184997666ea0749eea5, type: 2}
   m_sharedMaterial: {fileID: 2831904973309175656, guid: 71c13be2e8210184997666ea0749eea5, type: 2}

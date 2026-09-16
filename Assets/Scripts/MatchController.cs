@@ -573,29 +573,36 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The three orders every class always has are the number row - 1 Move, 2 Attack, 3 Hold -
-        /// and skills are the letter row beside them, Q then W. Splitting them that way means the
-        /// keys that never change never move, whichever class you picked.
+        /// Every aimed order is one row under the fingers - Q Move, W Attack, then the skills on E
+        /// and R. It used to be 1 2 3 for the fixed orders and Q W for skills, which spread one
+        /// decision over two rows under a five-second clock. Move and Attack still never move
+        /// whichever class you picked; only the skill keys past them depend on the class.
         /// </summary>
-        static readonly KeyCode[] SkillKeys = { KeyCode.Q, KeyCode.W, KeyCode.E, KeyCode.R };
+        static readonly KeyCode[] SkillKeys = { KeyCode.E, KeyCode.R };
 
-        /// <summary>1-3 order, Q/W skills, arrows aim, Enter commits, Escape backs out.</summary>
+        /// <summary>
+        /// Q W E R order, Space holds, arrows aim, Enter commits, Escape backs out.
+        ///
+        /// Hold is on Space because it commits the instant it is pressed, and on 3 it sat beside
+        /// Attack where a slip spent the turn. Space does not also commit an aim any more: one key
+        /// meaning two things depending on whether a cursor is up is exactly that slip again.
+        /// </summary>
         void HandleKeyboard()
         {
             UnitState me = LocalUnit();
             if (me == null || !me.Alive) return;
 
-            if (Input.GetKeyDown(KeyCode.Alpha1))
+            if (Input.GetKeyDown(KeyCode.Q))
             {
                 SelectOrderType(OrderType.Move);
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Alpha2))
+            if (Input.GetKeyDown(KeyCode.W))
             {
                 SelectOrderType(OrderType.Attack);
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Alpha3))
+            if (Input.GetKeyDown(KeyCode.Space))
             {
                 SelectOrderType(OrderType.Wait);
                 return;
@@ -620,8 +627,7 @@ namespace TilesSkirmish
             else if (Input.GetKeyDown(KeyCode.RightArrow)) MoveCursor(1, 0);
             else if (Input.GetKeyDown(KeyCode.UpArrow)) MoveCursor(0, 1);
             else if (Input.GetKeyDown(KeyCode.DownArrow)) MoveCursor(0, -1);
-            else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
-                     || Input.GetKeyDown(KeyCode.Space))
+            else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
             {
                 if (CursorCell >= 0) SubmitOrder(PendingType, CursorCell);
             }

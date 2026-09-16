@@ -3,6 +3,7 @@ using System.Text;
 using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using TMPro;
 
@@ -132,9 +133,9 @@ namespace TilesSkirmish
             if (leaveHallButton != null) leaveHallButton.onClick.AddListener(Leave);
             if (forfeitButton != null) forfeitButton.onClick.AddListener(Leave);
 
-            moveButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Move); });
-            attackButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Attack); });
-            waitButton.onClick.AddListener(delegate { match.SelectOrderType(OrderType.Wait); });
+            moveButton.onClick.AddListener(delegate { PickOrder(OrderType.Move); });
+            attackButton.onClick.AddListener(delegate { PickOrder(OrderType.Attack); });
+            waitButton.onClick.AddListener(delegate { PickOrder(OrderType.Wait); });
 
             // A skill is chosen on its own tile now. The slot is captured per iteration rather than
             // read off the loop variable, which would hand every tile the last slot.
@@ -145,10 +146,21 @@ namespace TilesSkirmish
                     if (tile == null || tile.button == null) continue;
 
                     OrderType order = ClassLibrary.OrderForSlot(i);
-                    tile.button.onClick.AddListener(delegate { match.SelectOrderType(order); });
+                    tile.button.onClick.AddListener(delegate { PickOrder(order); });
                 }
 
             Refresh();
+        }
+
+        /// <summary>
+        /// A clicked button stays selected, and uGUI's Submit fires on Enter and Space. Left alone,
+        /// the next Enter re-picked the order instead of committing the aim, and Space clicked the
+        /// button again on top of holding - so an order button lets go of focus once it has spoken.
+        /// </summary>
+        void PickOrder(OrderType type)
+        {
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            match.SelectOrderType(type);
         }
 
         /// <summary>Same guard as the lobby: a broken scene should complain, not quietly render blanks.</summary>
@@ -214,13 +226,13 @@ namespace TilesSkirmish
         static string Key(string key) { return Ink.Loud(Ink.Keys, "[" + key + "]"); }
 
         /// <summary>
-        /// The key that casts a skill slot. Skills sit on the letter row so the three orders every
-        /// class always has can keep 1, 2 and 3 no matter who you picked - see
-        /// MatchController.SkillKeys, which is where the binding actually lives.
+        /// The key that casts a skill slot. Skills follow Move and Attack along the same row, so Q
+        /// and W mean the same thing no matter who you picked - see MatchController.SkillKeys,
+        /// which is where the binding actually lives.
         /// </summary>
         static string SkillKeyLabel(int slot)
         {
-            string[] keys = { "Q", "W", "E", "R" };
+            string[] keys = { "E", "R" };
             return slot >= 0 && slot < keys.Length ? keys[slot] : "?";
         }
 
@@ -673,21 +685,22 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The key line under the order bar, naming each skill rather than saying "Skill". Hold is
-        /// always [5] whether or not the class fills its second slot, so the one order that never
-        /// goes away never moves.
+        /// The key line under the order bar, naming each skill rather than saying "Skill". It reads
+        /// in keyboard order - Q W, the skills on E R - and Hold comes last because Space is off
+        /// that row.
         /// </summary>
         string OrderKeyHint(ClassDef def)
         {
             builder.Length = 0;
             builder.Append(Ink.Tint(Ink.Mute, "Choose an action:  "));
-            builder.Append(Key("1") + Ink.Tint(Ink.Mute, " Move   "));
-            builder.Append(Key("2") + Ink.Tint(Ink.Mute, " Attack   "));
-            builder.Append(Key("3") + Ink.Tint(Ink.Mute, " Hold   "));
+            builder.Append(Key("Q") + Ink.Tint(Ink.Mute, " Move   "));
+            builder.Append(Key("W") + Ink.Tint(Ink.Mute, " Attack   "));
 
             for (int slot = 0; slot < def.SkillCount; slot++)
                 builder.Append(Key(SkillKeyLabel(slot))
                                + Ink.Tint(Ink.Mute, " " + def.SkillAt(slot).Name + "   "));
+
+            builder.Append(Key("Space") + Ink.Tint(Ink.Mute, " Hold"));
 
             return builder.ToString();
         }

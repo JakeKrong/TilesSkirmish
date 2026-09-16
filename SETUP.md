@@ -69,7 +69,7 @@ it starts with.
 
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
-| Knight | 34 | 4 | 1 | 11 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
+| Knight | 34 | 4 | 1 | 10 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
 | Archer | 22 | 2 | 4 | 8 | 6 | **Volley** — 3×3 at range 5 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a 5×5 eye up to 3 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — walk two tiles instead of one (cd 1) |

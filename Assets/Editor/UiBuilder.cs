@@ -321,6 +321,50 @@ public static class UiBuilder
         Debug.Log("Rebuilt the menu and hall buttons.");
     }
 
+    /// <summary>
+    /// Add and remove a bot, in a short column beside the hall's roster - beside rather than under
+    /// it, because the gap between the roster and the muster button is where the eye goes to start
+    /// the match, and a second pair of buttons there competes with the one that matters.
+    ///
+    /// Cloned from the leave button so they inherit the hall's styling, and wired here like the
+    /// result summary is, since nothing else knows they exist.
+    /// </summary>
+    [MenuItem("TilesSkirmish/Rebuild Hall Bot Buttons")]
+    public static void RebuildHallBotButtons()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        var hud = FindBehaviour<TilesSkirmish.BattleHUD>(scene);
+        Transform hall = canvas != null ? canvas.Find("WaitingPanel") : null;
+        if (hall == null || hud == null) { Debug.LogError("Game scene is not as expected."); return; }
+
+        Transform template = hall.Find("LeaveHallButton");
+        if (template == null) { Debug.LogError("No LeaveHallButton to copy in " + GameScene); return; }
+
+        // The roster panel is 560 wide on the centre line, so its right edge is at 280.
+        BotButton(hall, template, "AddBotButton", "Add a Bot", HelpTint, 130f);
+        BotButton(hall, template, "RemoveBotButton", "Remove a Bot", LeaveTint, 70f);
+
+        var so = new SerializedObject(hud);
+        so.FindProperty("addBotButton").objectReferenceValue = Find<Button>(hall, "AddBotButton");
+        so.FindProperty("removeBotButton").objectReferenceValue = Find<Button>(hall, "RemoveBotButton");
+        so.ApplyModifiedPropertiesWithoutUndo();
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Hall bot buttons rebuilt.");
+    }
+
+    static void BotButton(Transform hall, Transform template, string name, string caption, Color tint, float y)
+    {
+        if (hall.Find(name) == null) CloneButton(template.gameObject, hall, name);
+
+        Place(hall, name, 420f, y, 220f, 46f);
+        RectTransform label = Place(hall.Find(name), "Label", 0f, 0f, 220f, 46f);
+        label.GetComponent<TMP_Text>().text = caption;
+        Tint(hall, name, tint);
+    }
+
     static void LobbyButtons(Transform canvas, TilesSkirmish.LobbyUI lobby)
     {
         SeedButtonCaption(canvas, "JoinButton", "Enter the Hall");
@@ -1166,6 +1210,8 @@ public static class UiBuilder
 
         SetText(so, canvas, "rosterText", "WaitingPanel/RosterPanel/Roster");
         SetText(so, canvas, "startHintText", "WaitingPanel/StartHint");
+        so.FindProperty("addBotButton").objectReferenceValue = Find<Button>(canvas, "WaitingPanel/AddBotButton");
+        so.FindProperty("removeBotButton").objectReferenceValue = Find<Button>(canvas, "WaitingPanel/RemoveBotButton");
 
         SetText(so, canvas, "turnText", "BattlePanel/TopBar/Turn");
         SetText(so, canvas, "aliveText", "BattlePanel/TopBar/Alive");

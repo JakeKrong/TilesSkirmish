@@ -79,7 +79,13 @@ namespace TilesSkirmish
                 // Invisible keeps a private room out of any room listing or random match, should
                 // either ever be added. It can still be joined by name, which is exactly the code.
                 IsVisible = !isPrivate,
-                CustomRoomProperties = new ExitGames.Client.Photon.Hashtable { { PrivateKey, isPrivate } },
+                // The bot roster starts present and empty so the first bot added is a
+                // compare-and-set like every other - see BotRoster.Write.
+                CustomRoomProperties = new ExitGames.Client.Photon.Hashtable
+                {
+                    { PrivateKey, isPrivate },
+                    { BotRoster.RoomKey, string.Empty },
+                },
             };
         }
 

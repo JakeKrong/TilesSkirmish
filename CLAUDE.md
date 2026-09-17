@@ -43,6 +43,7 @@ always safe:
 | `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel, its skill tiles, and the tile inspector's stat row |
 | `Rebuild How To Play` | `UiBuilder.cs` | The rules overlay and the lobby button that raises it |
 | `Rebuild Result Summary` | `UiBuilder.cs` | The match record in the result screen's corner |
+| `Rebuild Hall Bot Buttons` | `UiBuilder.cs` | Add / Remove a Bot beside the hall's roster |
 | `Rebuild Menu Buttons` | `UiBuilder.cs` | Captions and colours of the lobby and hall buttons |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
 | `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` / `BattleView` fields by path |
@@ -105,6 +106,14 @@ unless the whole line is known", which was over-cautious — cover only accumula
 reached on ground the player has already seen is a verdict that owes the unexplored tiles nothing.
 The rule is that the answer must not *depend* on hidden ground, not that hidden ground must be
 absent.
+
+**A bot perceives through its own fog, and estimates through the resolver's rules.** `BotBrain`
+runs on the host, which holds the whole board, so every fact it reads about another unit must pass
+its own `FogOfWar` and `IsHiddenFrom` first - the fog rule above applies to bots as much as to
+screens. And any damage it predicts goes through `DamageAfterCover` / `BlastCells` /
+`CellsForOrder`, never a local copy of the arithmetic, so a balance change cannot leave bots wanting
+shots the turn refuses. Bot actor numbers start at `BotRoster.ActorBase`; test `BotRoster.IsBot`,
+never a sign, because `-1` already means "nobody".
 
 **A client taking the room over proposes itself, never a neighbour.** `WatchTheHost` exists because
 a host that stopped running frames cannot resolve turns — so the replacement has to be a client that

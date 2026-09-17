@@ -1,0 +1,151 @@
+using Photon.Realtime;
+using UnityEngine;
+using Hashtable = ExitGames.Client.Photon.Hashtable;
+
+namespace TilesSkirmish
+{
+    /// <summary>
+    /// Bots seated in a hall. They are not Photon players - Photon has no such thing as a player
+    /// with no connection - so the roster lives in one room property that every client reads, and
+    /// the host plays every seat in it (see <see cref="BotBrain"/>).
+    ///
+    /// A room property rather than host-local state for the same reason the turn deadline is
+    /// broadcast: the hall shows the roster to everyone, a rematch has to muster the same bots, and
+    /// a host that is replaced mid-match must not take its bots with it.
+    /// </summary>
+    public static class BotRoster
+    {
+        /// <summary>
+        /// One character per bot, the class id as a digit. A string rather than a byte[] because
+        /// adding a bot is a compare-and-set on this value, and Photon compares strings by value.
+        /// </summary>
+        public const string RoomKey = "bots";
+
+        /// <summary>
+        /// Where bot actor numbers start. Photon numbers real actors upward from 1 within a room, and
+        /// -1 already means "nobody" all over the simulation (no winner, the mist), so bots take a
+        /// range neither will ever reach rather than negatives that collide with the sentinel.
+        /// </summary>
+        public const int ActorBase = 1000000;
+
+        static readonly string[] Names =
+        {
+            "Aldric", "Brenna", "Cedric", "Isolde", "Garrick", "Maude", "Osric", "Rowena",
+        };
+
+        public static bool IsBot(int actor)
+        {
+            return actor >= ActorBase;
+        }
+
+        public static int ActorFor(int seat)
+        {
+            return ActorBase + seat;
+        }
+
+        /// <summary>Prefixed, so a log line says plainly that the thing hitting you is not a friend.</summary>
+        public static string NickFor(int seat)
+        {
+            return "Bot " + Names[seat % Names.Length];
+        }
+
+        public static string Read(Room room)
+        {
+            object value;
+            if (room != null && room.CustomProperties != null
+                && room.CustomProperties.TryGetValue(RoomKey, out value) && value is string)
+                return (string)value;
+            return string.Empty;
+        }
+
+        public static int Count(Room room)
+        {
+            return Read(room).Length;
+        }
+
+        public static UnitClass ClassAt(string roster, int seat)
+        {
+            int id = roster[seat] - '0';
+            return (UnitClass)Mathf.Clamp(id, 0, ClassLibrary.Count - 1);
+        }
+
+        /// <summary>Humans and bots together - what "enough to muster" is counted against.</summary>
+        public static int Combatants(Room room)
+        {
+            return room == null ? 0 : room.PlayerCount + Count(room);
+        }
+
+        /// <summary>
+        /// A bot takes a seat a human could have had, so bots and players share the room's cap.
+        /// A human arriving after the seats filled still gets in - Photon does not know about bots -
+        /// and the muster drops bots from the end to make room (see MatchController.BeginMatch).
+        /// </summary>
+        public static bool CanAdd(Room room)
+        {
+            return room != null && Combatants(room) < room.MaxPlayers;
+        }
+
+        public static void Add(Room room)
+        {
+            if (!CanAdd(room)) return;
+
+            string roster = Read(room);
+            Write(room, roster, roster + (char)('0' + (int)PickClass(room, roster)));
+        }
+
+        public static void RemoveLast(Room room)
+        {
+            string roster = Read(room);
+            if (roster.Length == 0) return;
+
+            Write(room, roster, roster.Substring(0, roster.Length - 1));
+        }
+
+        /// <summary>
+        /// Anyone in the hall may seat or unseat a bot, as anyone may call the muster. The expected
+        /// value makes two clicks from two clients a compare-and-set: the second is refused rather
+        /// than both writing the same "one more", which would seat one bot for two requests.
+        /// </summary>
+        static void Write(Room room, string was, string now)
+        {
+            var props = new Hashtable { { RoomKey, now } };
+
+            // A room made before the key existed has nothing to compare against.
+            object present;
+            bool hasKey = room.CustomProperties != null && room.CustomProperties.TryGetValue(RoomKey, out present);
+
+            if (hasKey) room.SetCustomProperties(props, new Hashtable { { RoomKey, was } });
+            else room.SetCustomProperties(props);
+        }
+
+        /// <summary>
+        /// The class the hall has least of, humans included, with ties broken at random. Four
+        /// Knights against one player is a less interesting first match than one of everything.
+        /// </summary>
+        static UnitClass PickClass(Room room, string roster)
+        {
+            var counts = new int[ClassLibrary.Count];
+
+            for (int i = 0; i < roster.Length; i++) counts[(int)ClassAt(roster, i)]++;
+
+            foreach (Player player in room.Players.Values)
+            {
+                object value;
+                if (player.CustomProperties != null && player.CustomProperties.TryGetValue("cls", out value)
+                    && value is byte && (byte)value < ClassLibrary.Count)
+                    counts[(byte)value]++;
+            }
+
+            int fewest = int.MaxValue;
+            for (int i = 0; i < counts.Length; i++) fewest = Mathf.Min(fewest, counts[i]);
+
+            int start = Random.Range(0, ClassLibrary.Count);
+            for (int step = 0; step < ClassLibrary.Count; step++)
+            {
+                int id = (start + step) % ClassLibrary.Count;
+                if (counts[id] == fewest) return (UnitClass)id;
+            }
+            return UnitClass.Knight;
+        }
+    }
+}

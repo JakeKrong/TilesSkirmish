@@ -1,0 +1,660 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace TilesSkirmish
+{
+    /// <summary>
+    /// Plays the bot seats. Runs on the master client only, once per bot per turn, at the moment the
+    /// turn resolves - so a host that is replaced mid-match hands its bots over with the room rather
+    /// than taking them along, and a bot never needs a network message of its own.
+    ///
+    /// **A bot sees what a player in its seat would see.** The host holds the whole board, and a bot
+    /// reading it would walk straight to a hiding Rogue and aim at people behind a crag it has never
+    /// looked past. So each bot keeps its own <see cref="FogOfWar"/>, recomputed from its own eye,
+    /// bird and lit tile, and asks <see cref="MatchController.IsHiddenFrom"/> like the board does.
+    /// What it has seen and lost sight of it remembers for a few turns, as a person would.
+    ///
+    /// It decides by scoring every order it could give - every tile it could walk to, every tile it
+    /// could strike, every skill - and giving the best, with a little noise so two bots are not
+    /// deadlocked over the same tile forever. Scores are in rough hit points: damage it expects to
+    /// deal, minus damage it expects to take, minus what the mist would cost, plus a pull towards the
+    /// fight that fades as it gets hurt. Every damage figure comes from the rules the resolver uses
+    /// (<see cref="MatchController.DamageAfterCover"/>, <see cref="MatchController.BlastCells"/>,
+    /// <see cref="MatchController.CellsForOrder"/>) so a bot can never want a shot the turn refuses.
+    /// </summary>
+    public class BotBrain
+    {
+        /// <summary>How long a bot keeps hunting an enemy it has lost sight of.</summary>
+        const int MemoryTurns = 4;
+
+        /// <summary>Chance an enemy is still on the tile it was seen on when the blow lands.</summary>
+        const float HitChance = 0.7f;
+
+        /// <summary>A blast covers the tiles a target might step to, so it is harder to walk out of.</summary>
+        const float BlastHitChance = 0.85f;
+
+        /// <summary>What finishing someone is worth beyond the damage itself. Battle royales are won by kills.</summary>
+        const float KillBonus = 12f;
+
+        /// <summary>Upper bound on the noise added to each score, in hit points.</summary>
+        const float Noise = 0.6f;
+
+        class Sighting
+        {
+            public int Cell;
+            public int Turn;
+        }
+
+        class Memory
+        {
+            public FogOfWar Fog;
+            public readonly Dictionary<int, Sighting> Seen = new Dictionary<int, Sighting>();
+
+            /// <summary>
+            /// Somewhere to go while nobody is in sight. Without it a bot that knew of no enemy
+            /// drifted towards the centre by less than the noise, and the last two in a match could
+            /// stand four tiles apart, unseen behind the woods, until the mist decided it for them.
+            /// </summary>
+            public int Wander = -1;
+        }
+
+        /// <summary>An enemy this bot knows about: in sight now, or remembered.</summary>
+        struct Foe
+        {
+            public UnitState Unit;
+            public ClassDef Def;
+            public int Cell;
+            public int Age;   // 0 when in sight this turn
+        }
+
+        readonly MatchController match;
+        readonly Dictionary<int, Memory> memories = new Dictionary<int, Memory>();
+
+        readonly List<Foe> foes = new List<Foe>();
+        readonly List<int> candidates = new List<int>();
+        readonly List<int> area = new List<int>();
+
+        /// <summary>
+        /// Tiles bots have already chosen to walk to this turn. Two bots of equal Strength stepping
+        /// onto one tile both stay put, and without this they would keep choosing it together.
+        /// </summary>
+        readonly HashSet<int> claimed = new HashSet<int>();
+
+        UnitState me;
+        ClassDef def;
+        Memory memory;
+        float hpFrac;
+
+        Order best;
+        float bestScore;
+
+        public BotBrain(MatchController match)
+        {
+            this.match = match;
+        }
+
+        /// <summary>Drops every bot's memory. A new match is a new map.</summary>
+        public void Forget()
+        {
+            memories.Clear();
+        }
+
+        /// <summary>Called once before a turn's bots decide.</summary>
+        public void BeginTurn()
+        {
+            claimed.Clear();
+        }
+
+        public Order Decide(int index)
+        {
+            me = match.Units[index];
+            if (!me.Alive || match.Map == null) return new Order(OrderType.Wait, me.Cell);
+
+            def = ClassLibrary.Get(me.Class);
+            hpFrac = def.MaxHp <= 0 ? 1f : Mathf.Clamp01(me.Hp / (float)def.MaxHp);
+
+            if (!memories.TryGetValue(me.ActorNumber, out memory))
+            {
+                memory = new Memory { Fog = new FogOfWar(match.Map.CellCount) };
+                memories[me.ActorNumber] = memory;
+            }
+
+            Look();
+            PickWander();
+            MapSafety();
+
+            best = new Order(OrderType.Wait, me.Cell);
+            bestScore = float.MinValue;
+
+            ConsiderWait();
+            ConsiderMoves();
+            ConsiderAttacks();
+            for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++) ConsiderSkill(slot);
+
+            if (best.Type == OrderType.Move || (best.TargetCell != me.Cell && IsRelocation(best.Type)))
+                claimed.Add(best.TargetCell);
+
+            return best;
+        }
+
+        bool IsRelocation(OrderType type)
+        {
+            SkillDef skill = def.SkillAt(ClassLibrary.SkillSlot(type));
+            return skill != null && (skill.Kind == SkillKind.Dash || skill.Kind == SkillKind.Teleport
+                                     || skill.Kind == SkillKind.Vanish);
+        }
+
+        // ------------------------------------------------------------ perception
+
+        /// <summary>
+        /// The same sight a player in this seat gets from MatchController.RenderNow: its own eye,
+        /// its own bird, and the tile its bolt lit. Then updates what it remembers.
+        /// </summary>
+        void Look()
+        {
+            BattleMap map = match.Map;
+            memory.Fog.Recompute(map, me.Cell, def.Vision);
+
+            for (int i = 0; i < match.Birds.Count; i++)
+                if (match.Birds[i].OwnerActor == me.ActorNumber)
+                    memory.Fog.RevealAround(map, match.Birds[i].Cell, match.BirdVisionFor(me.ActorNumber));
+
+            if (me.RevealTurns > 0) memory.Fog.RevealAround(map, me.RevealCell, 0);
+
+            foes.Clear();
+            for (int i = 0; i < match.Units.Count; i++)
+            {
+                UnitState other = match.Units[i];
+                if (MatchController.IsFriendly(me.ActorNumber, other.ActorNumber)) continue;
+
+                if (!other.Alive)
+                {
+                    memory.Seen.Remove(other.ActorNumber);
+                    continue;
+                }
+
+                bool inSight = memory.Fog.IsVisible(other.Cell) && !match.IsHiddenFrom(other, me.ActorNumber);
+                Sighting seen;
+
+                if (inSight)
+                {
+                    if (!memory.Seen.TryGetValue(other.ActorNumber, out seen))
+                        memory.Seen[other.ActorNumber] = seen = new Sighting();
+                    seen.Cell = other.Cell;
+                    seen.Turn = match.TurnNumber;
+                }
+                else if (memory.Seen.TryGetValue(other.ActorNumber, out seen))
+                {
+                    // Looking at the spot and finding it empty is as good as forgetting.
+                    bool stale = match.TurnNumber - seen.Turn > MemoryTurns;
+                    if (stale || memory.Fog.IsVisible(seen.Cell))
+                    {
+                        memory.Seen.Remove(other.ActorNumber);
+                        continue;
+                    }
+                }
+                else
+                {
+                    continue;
+                }
+
+                foes.Add(new Foe
+                {
+                    Unit = other,
+                    Def = ClassLibrary.Get(other.Class),
+                    Cell = seen.Cell,
+                    Age = match.TurnNumber - seen.Turn,
+                });
+            }
+        }
+
+        /// <summary>
+        /// Keeps a passable tile well inside the ring to head for, and picks a new one once it is
+        /// reached, seen, or overtaken by the mist. Only read while no enemy is known.
+        /// </summary>
+        void PickWander()
+        {
+            BattleMap map = match.Map;
+            int target = memory.Wander;
+
+            bool spent = target < 0 || target == me.Cell || map.Distance(me.Cell, target) <= 1
+                         || !match.IsWithinZone(target, Mathf.Max(0, match.ZoneRadius - 2));
+            if (!spent) return;
+
+            int reach = Mathf.Max(1, match.ZoneRadius - 2);
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                int cell = Random.Range(0, map.CellCount);
+                if (!map.IsPassable(cell) || !match.IsWithinZone(cell, reach)) continue;
+                if (map.Distance(me.Cell, cell) <= 2) continue;
+
+                memory.Wander = cell;
+                return;
+            }
+            memory.Wander = match.ZoneCenter;
+        }
+
+        int[] stepsToSafety = new int[0];
+        readonly Queue<int> frontier = new Queue<int>();
+
+        /// <summary>
+        /// Walking steps from every tile to ground the mist will not have at the end of this turn,
+        /// or -1 where no path gets there. One breadth-first sweep outward from all the safe tiles
+        /// at once, so every candidate is then a lookup. The same across bots, but cheap enough on a
+        /// 14x14 board that sharing it is not worth a cache to invalidate.
+        /// </summary>
+        void MapSafety()
+        {
+            BattleMap map = match.Map;
+            if (stepsToSafety.Length != map.CellCount) stepsToSafety = new int[map.CellCount];
+
+            int radius = match.ZoneShrinksNextResolve ? match.ZoneRadius - 1 : match.ZoneRadius;
+            frontier.Clear();
+
+            for (int cell = 0; cell < map.CellCount; cell++)
+            {
+                bool safe = map.IsPassable(cell) && match.IsWithinZone(cell, radius);
+                stepsToSafety[cell] = safe ? 0 : -1;
+                if (safe) frontier.Enqueue(cell);
+            }
+
+            while (frontier.Count > 0)
+            {
+                int cell = frontier.Dequeue();
+                int cx = map.X(cell), cy = map.Y(cell);
+
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int nx = cx + dx, ny = cy + dy;
+                        if ((dx == 0 && dy == 0) || !map.InBounds(nx, ny)) continue;
+
+                        int next = map.Index(nx, ny);
+                        if (stepsToSafety[next] >= 0 || !map.IsPassable(next)) continue;
+
+                        stepsToSafety[next] = stepsToSafety[cell] + 1;
+                        frontier.Enqueue(next);
+                    }
+            }
+        }
+
+        // ------------------------------------------------------------ candidates
+
+        void Offer(OrderType type, int cell, float score)
+        {
+            score += Random.Range(0f, Noise);
+            if (score <= bestScore) return;
+
+            bestScore = score;
+            best = new Order(type, cell);
+        }
+
+        void ConsiderWait()
+        {
+            float heal = Mathf.Min(match.waitHeal, def.MaxHp - me.Hp);
+
+            // Healing only happens if nothing lands, so it is worth little under fire.
+            float threat = ThreatAt(me.Cell, false);
+            float score = Position(me.Cell, 1f, false) + heal * (threat > 0f ? 0.3f : 1.1f - hpFrac * 0.5f);
+            Offer(OrderType.Wait, me.Cell, score);
+        }
+
+        void ConsiderMoves()
+        {
+            match.CellsForOrder(me, OrderType.Move, candidates);
+            for (int i = 0; i < candidates.Count; i++)
+                Offer(OrderType.Move, candidates[i], Position(candidates[i], 1f, me.Hidden));
+        }
+
+        void ConsiderAttacks()
+        {
+            if (foes.Count == 0) return;
+
+            float stay = Position(me.Cell, 1f, false) - RevealCost();
+
+            match.CellsForOrder(me, OrderType.Attack, candidates);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                int target = candidates[i];
+                float value = StrikeValue(target, def.AttackDamage, CoverRule.AlongTheLine, HitChance);
+
+                // Sword Cleave: the two flanking tiles take the same blow. Asked of the ring the
+                // resolver walks, so a bot never counts a flank the swing will not reach.
+                if (def.Passive == PassiveKind.Cleave)
+                {
+                    int direction = match.Map.RingDirection(me.Cell, target);
+                    if (direction >= 0)
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            int flank = match.Map.RingStep(me.Cell, direction + side);
+                            if (flank >= 0)
+                                value += StrikeValue(flank, def.AttackDamage, CoverRule.AlongTheLine, HitChance);
+                        }
+                }
+
+                if (value <= 0f) continue;
+                Offer(OrderType.Attack, target, stay + value);
+            }
+        }
+
+        void ConsiderSkill(int slot)
+        {
+            SkillDef skill = def.SkillAt(slot);
+            if (skill == null || !MatchController.SkillReady(me, slot)) return;
+
+            OrderType order = ClassLibrary.OrderForSlot(slot);
+
+            // A skill spent now is not there next time, so it has to beat a plain order by a little.
+            float cost = 0.3f + skill.Cooldown * 0.25f;
+
+            switch (skill.Kind)
+            {
+                case SkillKind.SelfGuard:
+                {
+                    float threat = ThreatAt(me.Cell, false);
+                    if (threat <= 0f) return;
+                    Offer(order, me.Cell, Position(me.Cell, 0.5f, false) - cost);
+                    return;
+                }
+
+                case SkillKind.AreaBlast:
+                {
+                    if (foes.Count == 0) return;
+                    float stay = Position(me.Cell, 1f, false) - RevealCost() - cost;
+
+                    match.CellsForOrder(me, order, candidates);
+                    for (int i = 0; i < candidates.Count; i++)
+                    {
+                        int centre = candidates[i];
+                        if (!NearAFoe(centre, skill.Radius)) continue;
+
+                        // Thrown across the ground, a crag on the way stops the whole blast.
+                        if (skill.Cover != CoverRule.FromAbove && match.Map.CoverBetween(me.Cell, centre) >= 100)
+                            continue;
+
+                        match.BlastCells(skill, centre, area);
+                        float value = 0f;
+                        for (int c = 0; c < area.Count; c++)
+                            value += StrikeValue(area[c], skill.Damage, skill.Cover, BlastHitChance);
+
+                        if (value > 0f) Offer(order, centre, stay + value);
+                    }
+                    return;
+                }
+
+                case SkillKind.Bolt:
+                {
+                    if (foes.Count == 0) return;
+                    float stay = Position(me.Cell, 1f, false) - RevealCost() - cost;
+
+                    // Anywhere on the map, which is the point: it is the one blow that can reach a
+                    // remembered position, at odds that fall the longer ago it was seen.
+                    for (int i = 0; i < foes.Count; i++)
+                    {
+                        float chance = foes[i].Age == 0 ? 0.55f : 0.4f / foes[i].Age;
+                        float value = StrikeValue(foes[i].Cell, skill.Damage, skill.Cover, chance);
+                        if (value > 0f) Offer(order, foes[i].Cell, stay + value);
+                    }
+                    return;
+                }
+
+                case SkillKind.Dash:
+                case SkillKind.Teleport:
+                {
+                    match.CellsForOrder(me, order, candidates);
+                    for (int i = 0; i < candidates.Count; i++)
+                        Offer(order, candidates[i], Position(candidates[i], 1f, me.Hidden) - cost);
+                    return;
+                }
+
+                case SkillKind.Vanish:
+                {
+                    // Hiding again while hidden only wastes the cooldown.
+                    if (me.Hidden || ThreatAt(me.Cell, false) <= 0f) return;
+
+                    match.CellsForOrder(me, order, candidates);
+                    for (int i = 0; i < candidates.Count; i++)
+                        Offer(order, candidates[i], Position(candidates[i], 1f, true) - cost);
+                    return;
+                }
+
+                case SkillKind.Scout:
+                {
+                    // Worth sending while there is nobody to fight - it is how a bot finds someone.
+                    bool hasBird = false;
+                    for (int i = 0; i < match.Birds.Count; i++)
+                        if (match.Birds[i].OwnerActor == me.ActorNumber) hasBird = true;
+
+                    float stay = Position(me.Cell, 1f, false) - cost - (hasBird ? 1.5f : 0f);
+                    int sight = match.BirdVisionFor(me.ActorNumber);
+
+                    match.CellsForOrder(me, order, candidates);
+                    for (int i = 0; i < candidates.Count; i++)
+                    {
+                        int cell = candidates[i];
+                        if (!match.IsInZone(cell)) continue;   // the mist downs it at once
+
+                        float unseen = UnseenFraction(cell, sight);
+                        float value = unseen * (foes.Count == 0 ? 4f : 1.5f);
+                        Offer(order, cell, stay + value);
+                    }
+                    return;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ scoring
+
+        /// <summary>
+        /// Expected damage to known enemies on <paramref name="cell"/>, weighted by the chance they
+        /// are still there, plus a bonus for a blow that should finish them. Zero on a tile the bot
+        /// has no reason to think anyone is standing on.
+        /// </summary>
+        float StrikeValue(int cell, int damage, CoverRule cover, float chance)
+        {
+            float value = 0f;
+            for (int i = 0; i < foes.Count; i++)
+            {
+                if (foes[i].Cell != cell) continue;
+
+                float odds = foes[i].Age == 0 ? chance : chance * 0.4f / foes[i].Age;
+                int dealt = match.DamageAfterCover(damage, me.Cell, cell, cover, false);
+                if (dealt <= 0) continue;
+
+                value += odds * Mathf.Min(dealt, foes[i].Unit.Hp);
+                if (dealt >= foes[i].Unit.Hp) value += odds * KillBonus;
+            }
+            return value;
+        }
+
+        /// <summary>Fighting from hiding gives the hiding up.</summary>
+        float RevealCost()
+        {
+            return me.Hidden ? 2f : 0f;
+        }
+
+        /// <summary>
+        /// How good it is to end the turn standing on <paramref name="cell"/>: the mist, what the
+        /// known enemies could do to it, cover, and how well it sets up the next blow.
+        /// <paramref name="threatScale"/> is 0.5 behind a guard.
+        /// </summary>
+        float Position(int cell, float threatScale, bool hidden)
+        {
+            BattleMap map = match.Map;
+            float score = 0f;
+
+            // ---- the mist
+            int radius = match.ZoneShrinksNextResolve ? match.ZoneRadius - 1 : match.ZoneRadius;
+            float fromCentre = Euclid(cell, match.ZoneCenter);
+
+            if (fromCentre > radius)
+            {
+                // Certain, and it keeps coming every turn spent out there - so it outweighs a blow
+                // that only might land. Weighted as a guess, it left a Knight standing in the mist
+                // for five turns sooner than step past a Rogue, and the mist killed it.
+                //
+                // Measured in steps rather than as the crow flies: a bot behind a lake is further
+                // out than a straight line says, and the straight line walked it into the shore.
+                int steps = stepsToSafety[cell] < 0 ? 12 : stepsToSafety[cell];
+                score -= match.ZoneDamageThisTurn * 2.5f + steps * 3f;
+                if (match.ZoneDamageThisTurn >= me.Hp) score -= 25f;
+            }
+            else
+            {
+                // The ring keeps closing, so keep a margin that matters more as the next shrink nears.
+                float margin = radius - fromCentre;
+                float wanted = match.TurnsUntilShrink < 0 ? 0f : match.TurnsUntilShrink <= 1 ? 2f : 1f;
+                if (margin < wanted) score -= (wanted - margin) * 1.5f;
+            }
+
+            // ---- danger: fear grows as health drops
+            float threat = ThreatAt(cell, hidden) * threatScale;
+            score -= threat * (0.5f + (1f - hpFrac) * 1.2f);
+            if (threat >= me.Hp) score -= 10f;
+
+            // ---- cover, only worth much when there is someone to take cover from
+            score += map.CoverAt(cell) / 100f * (foes.Count > 0 ? 1.5f : 0.3f);
+
+            // ---- walking into someone or into a tile another bot took
+            if (cell != me.Cell)
+            {
+                int occupant = match.UnitAt(cell);
+                if (occupant >= 0 && !match.IsHiddenFrom(match.Units[occupant], me.ActorNumber)) score -= 3f;
+                if (claimed.Contains(cell)) score -= 3f;
+            }
+
+            // ---- the pull towards the fight, or towards the centre when there is none to find
+            int target = Quarry(cell);
+            if (target >= 0)
+            {
+                Foe foe = foes[target];
+                int distance = map.Distance(cell, foe.Cell);
+
+                // A ranged class keeps a melee one at arm's length plus one; everything else closes
+                // to the reach of its own attack.
+                int ideal = def.AttackRange;
+                if (def.AttackRange > 1 && foe.Def.AttackRange <= 1) ideal = Mathf.Max(2, def.AttackRange - 1);
+
+                float eagerness = 0.3f + hpFrac * 1.1f;
+                int gap = distance - ideal;
+                score -= Mathf.Abs(gap) * eagerness * (gap > 0 ? 1f : 0.6f);
+
+                // The blow this tile sets up for next turn, weighed against the one ThreatAt says it
+                // invites. Counting only the second made a healthy bot unwilling ever to step into
+                // reach first, and two melee bots circled each other out of range until the mist
+                // closed on them.
+                if (distance <= def.AttackRange)
+                {
+                    int dealt = match.DamageAfterCover(def.AttackDamage, cell, foe.Cell, CoverRule.AlongTheLine, false);
+                    score += dealt * 0.6f * (0.4f + hpFrac * 0.6f) * (foe.Age == 0 ? 1f : 0.5f);
+                }
+            }
+            else
+            {
+                int wander = memory.Wander >= 0 ? memory.Wander : match.ZoneCenter;
+                score -= map.Distance(cell, wander) * 0.8f;
+            }
+
+            return score;
+        }
+
+        /// <summary>
+        /// The damage known enemies could plausibly land on <paramref name="cell"/> next turn: the
+        /// best of each one's attack and damaging skills from where it stands, a fraction of that
+        /// for one who would have to close first, and less again for one who could not see the tile.
+        /// </summary>
+        float ThreatAt(int cell, bool hidden)
+        {
+            BattleMap map = match.Map;
+            float total = 0f;
+
+            for (int i = 0; i < foes.Count; i++)
+            {
+                Foe foe = foes[i];
+                int distance = map.Distance(foe.Cell, cell);
+                float worst = 0f;
+
+                if (distance <= foe.Def.AttackRange)
+                    worst = match.DamageAfterCover(foe.Def.AttackDamage, foe.Cell, cell, CoverRule.AlongTheLine, false);
+                else if (distance <= foe.Def.AttackRange + foe.Def.MoveRange + 1)
+                    worst = foe.Def.AttackDamage * 0.35f;
+
+                for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+                {
+                    SkillDef skill = foe.Def.SkillAt(s);
+                    if (skill == null || skill.Damage <= 0 || !MatchController.SkillReady(foe.Unit, s)) continue;
+
+                    if (skill.Kind == SkillKind.AreaBlast && distance <= skill.Range + skill.Radius)
+                        worst = Mathf.Max(worst, match.DamageAfterCover(skill.Damage, foe.Cell, cell, skill.Cover, false));
+                    else if (skill.Kind == SkillKind.Bolt)
+                        worst = Mathf.Max(worst, skill.Damage * 0.25f);
+                }
+
+                float weight = foe.Age == 0 ? 1f : 0.5f;
+
+                // People aim at what they can see. A hidden bot, or a tile out of that enemy's sight,
+                // is far less likely to be where the blow goes.
+                bool seen = distance <= foe.Def.Vision && map.HasLineOfSight(foe.Cell, cell);
+                if (hidden) weight *= 0.25f;
+                else if (!seen) weight *= 0.5f;
+
+                total += worst * weight;
+            }
+            return total;
+        }
+
+        /// <summary>
+        /// Which enemy to go after from <paramref name="cell"/>: the one that is cheapest to finish,
+        /// counting distance against it. Returns an index into foes, or -1.
+        /// </summary>
+        int Quarry(int cell)
+        {
+            int chosen = -1;
+            float cheapest = float.MaxValue;
+
+            for (int i = 0; i < foes.Count; i++)
+            {
+                float cost = foes[i].Unit.Hp + match.Map.Distance(me.Cell, foes[i].Cell) * 3f + foes[i].Age * 2f;
+                if (cost >= cheapest) continue;
+                cheapest = cost;
+                chosen = i;
+            }
+            return chosen;
+        }
+
+        bool NearAFoe(int cell, int radius)
+        {
+            for (int i = 0; i < foes.Count; i++)
+                if (match.Map.Distance(cell, foes[i].Cell) <= radius) return true;
+            return false;
+        }
+
+        float UnseenFraction(int centre, int radius)
+        {
+            BattleMap map = match.Map;
+            int total = 0, unseen = 0;
+            int ox = map.X(centre), oy = map.Y(centre);
+
+            for (int y = oy - radius; y <= oy + radius; y++)
+                for (int x = ox - radius; x <= ox + radius; x++)
+                {
+                    if (!map.InBounds(x, y)) continue;
+                    int cell = map.Index(x, y);
+                    if (map.Distance(centre, cell) > radius) continue;
+
+                    total++;
+                    if (!memory.Fog.IsVisible(cell)) unseen++;
+                }
+
+            return total == 0 ? 0f : unseen / (float)total;
+        }
+
+        /// <summary>The mist is a circle (see MatchController.IsWithinZone), so it is measured as one.</summary>
+        float Euclid(int a, int b)
+        {
+            BattleMap map = match.Map;
+            int dx = map.X(a) - map.X(b), dy = map.Y(a) - map.Y(b);
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+    }
+}

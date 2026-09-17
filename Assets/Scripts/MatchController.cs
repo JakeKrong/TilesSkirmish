@@ -1857,8 +1857,17 @@ namespace TilesSkirmish
             // The mist takes birds too, or a scout parked in dead ground would keep watching the
             // one part of the map its owner can never reach. It belongs to no one, so it spares
             // no one - hence the -1.
-            for (int i = Birds.Count - 1; i >= 0; i--)
-                if (!IsInZone(Birds[i].Cell)) DownBirdAt(Birds[i].Cell, -1, log);
+            //
+            // The cells are gathered before anything is downed. DownBirdAt clears the whole tile, so
+            // two archers' birds sharing a cell both go in one call, and a loop indexing Birds as it
+            // shrank walked off the end - throwing mid-ResolveTurn on the host, after the deadline
+            // was claimed and units had moved, so that turn never reached BroadcastTurn.
+            var deadGround = new List<int>();
+            for (int i = 0; i < Birds.Count; i++)
+                if (!IsInZone(Birds[i].Cell) && !deadGround.Contains(Birds[i].Cell))
+                    deadGround.Add(Birds[i].Cell);
+            for (int i = 0; i < deadGround.Count; i++)
+                DownBirdAt(deadGround[i], -1, log);
         }
 
         void ApplyDamage(Order[] acting, int[] damage, StringBuilder log)

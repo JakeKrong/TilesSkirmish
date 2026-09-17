@@ -79,7 +79,7 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 10 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 4 | 8 | 6 | **Volley** — 3×3 at range 4 for 6, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 3 tiles away (cd 3) |
+| Archer | 22 | 2 | 4 | 9 | 6 | **Volley** — 3×3 at range 4 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 2 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
 
@@ -220,7 +220,7 @@ narrower one than it was. Worth watching in a playtest rather than pre-emptively
 
 ### Scouting birds
 
-The Archer sends a bird up to 3 tiles away — **seen or not**, because being able to look behind the
+The Archer sends a bird up to 2 tiles away — **seen or not**, because being able to look behind the
 crag is the whole ability. It watches the radius-2 octagon around it and **ignores line of sight**: a scout
 bound by the same rule as a pair of eyes on the ground would be worth nothing.
 
@@ -404,8 +404,14 @@ Terrain stays drawn once explored; **enemies are only drawn while actually in si
 and spectators see everything. Your own scouting birds add their radius-2 patch on top, with no line-of-sight
 test — see [Scouting birds](#scouting-birds).
 
-The safe radius starts just inside the map corners and shrinks by 1 every 3 turns down to 2.
-Outside it you take `5 + turn/6` damage per turn.
+The safe radius starts just inside the map corners and shrinks by 1 every 3 turns down to
+`finalZoneRadius` (1 by default, and never below it) on the **Match** object. Outside it you take
+`5 + turn/6` damage per turn.
+
+The last shrink announces itself: the warning the turn before and the shrink itself both name it
+*the final ring* in the battle log, and the top bar's readout gains the word *final*.
+Until then the endgame looked exactly like the turns before it, and someone holding the centre could
+not tell whether to brace for another shrink or start fighting for the ground they were on.
 
 ### Reading the ring
 
@@ -449,7 +455,9 @@ grey is the wording around the figure that matters.
 | Colour | Line |
 |---|---|
 | `#FFB13C` bold | "The mists close in. Safe ground shrinks to *n*." |
+| `#FFB13C` bold | "The mists close in. Safe ground shrinks to *n* - the final ring." |
 | `#E8C46A` | "The mists stir. Safe ground shrinks at the end of this turn." |
+| `#E8C46A` | "The mists stir. Safe ground shrinks to the final ring at the end of this turn." |
 | `#FF6B5A` | "*name* is withering in the mist (*n*)." |
 
 The warning line is appended after `TurnNumber++` in `ResolveTurn`, so it describes the turn
@@ -467,6 +475,8 @@ rebuilt from script (see [Layout as code](#layout-as-code)).
 | [GameTypes.cs](Assets/Scripts/GameTypes.cs) | Enums, class table, terrain rules, event codes |
 | [BattleMap.cs](Assets/Scripts/BattleMap.cs) | Terrain generation, line of sight, BFS reachability |
 | [MatchController.cs](Assets/Scripts/MatchController.cs) | Networking, turn loop, order resolution, zone |
+| [BotRoster.cs](Assets/Scripts/BotRoster.cs) | The hall's bots: room property, seats, actor numbers |
+| [BotBrain.cs](Assets/Scripts/BotBrain.cs) | Plays the bot seats on the master - see [Bots](#bots) |
 | [FogOfWar.cs](Assets/Scripts/FogOfWar.cs) | Per-client visibility and explored memory |
 | [BattleView.cs](Assets/Scripts/BattleView.cs) | Board, fog, zone, units, targeting overlays |
 | [BattleHUD.cs](Assets/Scripts/BattleHUD.cs) | Waiting room, order bar, result screen |
@@ -494,7 +504,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 
 ## Knobs
 
-- Turn length, map size, zone pacing → the **Match** object in the Game scene.
+- Turn length, map size, zone pacing and the final safe radius (`finalZoneRadius`) → the **Match**
+  object in the Game scene.
 - Class stats, skills and passives → `Assets/Resources/Classes/Class_*.asset`, in the Inspector.
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
@@ -508,6 +519,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`).
   The beat they meet on is `MatchController.ShoveAt`, shared with the thud rather than duplicated.
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
+- How bots weigh risk against reward → the constants at the top of
+  [BotBrain.cs](Assets/Scripts/BotBrain.cs) and the multipliers in its `Position` (see [Bots](#bots)).
 
 ## Turn playback
 
@@ -1265,6 +1278,64 @@ memory and does not reliably re-read that file when something else edits it, so 
 YAML while the editor is open gives you a repository that says `0.1.0` and a running editor that
 still says `1.0` - and a build made from that session ships the stale one. Which is the same
 mismatched-version bug this whole arrangement exists to prevent, arriving through a different door.
+
+### Bots
+
+**Add a Bot** and **Remove a Bot** sit in a column beside the hall's roster (`+` and `-` do the
+same, unadvertised). Anyone in the hall may use them, as anyone may call the muster, and a lone
+player plus one bot is enough to start. Built by `TilesSkirmish/Rebuild Hall Bot Buttons`.
+
+**Where they live.** Photon has no notion of a player without a connection, so a bot is not a Photon
+player. The roster is one room property, `bots` ([BotRoster.cs](Assets/Scripts/BotRoster.cs)): a
+string with one class-id digit per bot. A room property rather than host-local state because the
+hall shows it to everyone, a rematch musters the same bots, and a replaced host must not take its bots
+with it. Adding a bot is a compare-and-set on the old string, so two clicks from two clients seat one
+bot each rather than both writing the same "one more". A new bot takes whichever class the hall has
+fewest of, humans included.
+
+**Seats.** Bots and humans share `RoomCode.MaxPlayers`. Photon does not count bots, so a human can
+still join a hall the bots have filled - and at the muster it is the bot who stands down: `BeginMatch`
+seats players first, then only as many bots as seats remain.
+
+**Actor numbers** start at `BotRoster.ActorBase` (1,000,000). Every unit is keyed by actor number, so
+bots needed numbers of their own; Photon numbers real actors upward from 1, and `-1` already means
+"nobody" (no winner, the mist that downs birds for no side), so negatives would have collided with
+the sentinel. `DropDepartedPlayers` skips bots - they are never in the room to be missed.
+
+**Who plays them.** The master, at the moment the turn resolves: `ResolveTurn` asks
+[BotBrain.cs](Assets/Scripts/BotBrain.cs) for each bot's order where it would otherwise read
+`submittedOrders`. Nothing about a bot travels on the wire except its unit in the ordinary payload, and
+a host takeover hands the bots over with the room. It decides against the pre-turn board, never
+against the orders the humans have already sent.
+
+**A bot sees what a player in its seat would.** It keeps its own `FogOfWar`, recomputed from its eye,
+its bird and its bolt's lit tile exactly as `RenderNow` does for a person, and asks `IsHiddenFrom`
+like the board. Without that it would walk straight to a hiding Rogue and aim at people behind a crag
+it had never looked past. What it saw and lost it remembers for four turns, and forgets early if it
+looks at the spot and finds it empty.
+
+**How it chooses.** It scores every order it could give - every tile it could walk to, every tile it
+could strike, every skill aimed everywhere it can go - and gives the best, plus a little noise so two
+bots are not deadlocked over one tile forever. Scores are rough hit points:
+
+- **Offence** - expected damage to known enemies on the struck tiles (cleave flanks and blast areas
+  included), times the chance they are still there, plus a bonus for a kill.
+- **Danger** - what each known enemy could land on the tile next turn from where it stands, less for
+  one who could not see the tile or when the bot is hidden, multiplied by a fear that grows as health
+  drops. Healthy bots trade blows; hurt ones back off, hold for the heal, or vanish.
+- **The mist** - certain damage, so weighed above a blow that only might land, and measured in walking
+  steps to safe ground rather than as the crow flies, so a bot behind a lake goes round it.
+- **The fight** - a pull to its own attack range from the enemy cheapest to finish, and credit for the
+  blow a tile sets up next turn. With nobody known it heads for a wandering point inside the ring.
+
+Every damage figure comes from the resolver's own rules - `DamageAfterCover` (which `ApplyCover` now
+calls), `BlastCells`, `CellsForOrder` - so a bot can never want a shot the turn would refuse, and a
+balance change reaches the bots without touching them.
+
+The first test matches found two failures the notes above now guard against: two healthy melee bots
+circling out of each other's reach because only the blow they would *take* for closing was counted,
+and a Knight standing in the mist until it died rather than step past a Rogue. Watch for both when
+tuning the weights; they are the constants at the top of `BotBrain` and the multipliers in `Position`.
 
 ## Match summary
 

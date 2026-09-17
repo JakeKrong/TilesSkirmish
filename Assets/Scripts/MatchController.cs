@@ -30,6 +30,11 @@ namespace TilesSkirmish
         public float resolveSeconds = 1.15f;
         public float warnAtSeconds = 2f;
         public int zoneShrinkEveryTurns = 3;
+
+        [Tooltip("The safe radius the mist stops at. Measured as a circle, so 2 is 13 tiles, 1 is " +
+                 "the centre and its four neighbours, and anything lower is clamped to 1 - the " +
+                 "centre alone might be a crag, leaving nowhere safe to stand.")]
+        public int finalZoneRadius = 1;
         public int zoneBaseDamage = 5;
         public int waitHeal = 2;
 
@@ -138,6 +143,16 @@ namespace TilesSkirmish
         /// </summary>
         public int[] ShovedOff { get; private set; }
 
+        /// <summary>
+        /// Whether a unit was alive when the turn now playing began. Only meaningful during
+        /// playback; the view asks it so a unit that fell on some earlier turn is not drawn back
+        /// onto its death tile just because it is still in the start-of-turn snapshot.
+        /// </summary>
+        public bool AliveAtTurnStart(int index)
+        {
+            return prevAlive != null && index >= 0 && index < prevAlive.Length && prevAlive[index];
+        }
+
         bool pendingFinish;
         int pendingWinner = -1;
         bool[] prevAlive;
@@ -191,9 +206,13 @@ namespace TilesSkirmish
         readonly List<int> scratch = new List<int>();
         Camera cam;
 
+        /// <summary>Plays the bot seats. Only ever consulted on the master - see ResolveTurn.</summary>
+        BotBrain bots;
+
         void Awake()
         {
             Instance = this;
+            bots = new BotBrain(this);
             Units = new List<UnitState>();
             Birds = new List<BirdState>();
             HighlightCells = new List<int>();
@@ -967,7 +986,7 @@ namespace TilesSkirmish
         public void RequestStart()
         {
             if (Phase == MatchPhase.Planning) return;
-            if (!PhotonNetwork.InRoom || PhotonNetwork.CurrentRoom.PlayerCount < 2) return;
+            if (!PhotonNetwork.InRoom || BotRoster.Combatants(PhotonNetwork.CurrentRoom) < 2) return;
 
             if (PhotonNetwork.IsMasterClient) BeginMatch();
             else
@@ -988,7 +1007,7 @@ namespace TilesSkirmish
             {
                 case NetEvent.RequestStart:
                     if (PhotonNetwork.IsMasterClient && Phase != MatchPhase.Planning
-                        && PhotonNetwork.CurrentRoom.PlayerCount >= 2) BeginMatch();
+                        && BotRoster.Combatants(PhotonNetwork.CurrentRoom) >= 2) BeginMatch();
                     break;
 
                 case NetEvent.MatchState:
@@ -1031,11 +1050,19 @@ namespace TilesSkirmish
             }
         }
 
-        /// <summary>Master builds the roster and the map seed, then broadcasts the opening state.</summary>
+        /// <summary>
+        /// Master builds the roster and the map seed, then broadcasts the opening state.
+        ///
+        /// Bots are seated after the players, and only as many as the room has seats left for. A
+        /// human can join a hall the bots had filled - Photon does not count them - and it is the
+        /// bot who stands down, not the person who came to play.
+        /// </summary>
         void BeginMatch()
         {
             Player[] players = PhotonNetwork.PlayerList;
-            int count = players.Length;
+            string botClasses = BotRoster.Read(PhotonNetwork.CurrentRoom);
+            int botCount = Mathf.Clamp(PhotonNetwork.CurrentRoom.MaxPlayers - players.Length, 0, botClasses.Length);
+            int count = players.Length + botCount;
             int seed = Random.Range(int.MinValue, int.MaxValue);
 
             var map = new BattleMap(mapWidth, mapHeight, seed);
@@ -1051,17 +1078,21 @@ namespace TilesSkirmish
 
             for (int i = 0; i < count; i++)
             {
-                byte classId = ReadClass(players[i]);
+                int seat = i - players.Length;
+                bool isBot = seat >= 0;
+
+                byte classId = isBot ? (byte)BotRoster.ClassAt(botClasses, seat) : ReadClass(players[i]);
                 ClassDef def = ClassLibrary.Get((UnitClass)classId);
 
-                actors[i] = players[i].ActorNumber;
+                actors[i] = isBot ? BotRoster.ActorFor(seat) : players[i].ActorNumber;
                 classes[i] = classId;
                 cells[i] = PickSpawn(map, i, count, taken);
                 hps[i] = def.MaxHp;
                 alive[i] = 1;
-                nicks[i] = string.IsNullOrEmpty(players[i].NickName)
-                    ? def.Name + " " + players[i].ActorNumber
-                    : players[i].NickName;
+                nicks[i] = isBot ? BotRoster.NickFor(seat)
+                    : string.IsNullOrEmpty(players[i].NickName)
+                        ? def.Name + " " + players[i].ActorNumber
+                        : players[i].NickName;
 
                 taken.Add(cells[i]);
             }
@@ -1172,6 +1203,7 @@ namespace TilesSkirmish
             UnpackMarks((int[])d[14]);
 
             submittedOrders.Clear();
+            bots.Forget();
             HitCells.Clear();
             HighlightCells.Clear();
             fellOnTurn.Clear();
@@ -1321,7 +1353,7 @@ namespace TilesSkirmish
                 announceTakeover = false;
                 log.AppendLine(Ink.Loud(Ink.Zone, "The banners change hands.")
                                + Ink.Tint(Ink.Mute, " Orders sent to the old host went with it - this turn, "
-                                                    + "only the new host's own stands."));
+                                                    + "only the new host's own and the bots' stand."));
             }
 
             var damage = new int[count];
@@ -1338,12 +1370,20 @@ namespace TilesSkirmish
 
             DropDepartedPlayers(log);
 
+            // Bots decide here, against the board as it stands before anything resolves - the same
+            // board the players planned against - and never against submittedOrders, which would be
+            // reading everyone's hand.
+            bots.BeginTurn();
+
             for (int i = 0; i < count; i++)
             {
                 Order order;
-                acting[i] = submittedOrders.TryGetValue(Units[i].ActorNumber, out order)
-                    ? order
-                    : new Order(OrderType.Wait, Units[i].Cell);
+                if (BotRoster.IsBot(Units[i].ActorNumber))
+                    acting[i] = bots.Decide(i);
+                else
+                    acting[i] = submittedOrders.TryGetValue(Units[i].ActorNumber, out order)
+                        ? order
+                        : new Order(OrderType.Wait, Units[i].Cell);
                 Units[i].Guarding = false;
                 usedSlot[i] = -1;
                 shoved[i] = -1;
@@ -1376,8 +1416,9 @@ namespace TilesSkirmish
             // Evaluated after the increment, so this is a warning about the turn players are about
             // to plan - not the one just resolved.
             if (ZoneShrinksNextResolve)
-                log.AppendLine(Ink.Tint(Ink.ZoneWarn,
-                    "The mists stir. Safe ground shrinks at the end of this turn."));
+                log.AppendLine(Ink.Tint(Ink.ZoneWarn, ZoneRadius - 1 <= FinalZoneRadius
+                    ? "The mists stir. Safe ground shrinks to the final ring at the end of this turn."
+                    : "The mists stir. Safe ground shrinks at the end of this turn."));
 
             BroadcastTurn(acting, hits, log.ToString(), startCells, startAlive, shoved);
             CheckForWinner();
@@ -1387,7 +1428,7 @@ namespace TilesSkirmish
         {
             for (int i = 0; i < Units.Count; i++)
             {
-                if (!Units[i].Alive) continue;
+                if (!Units[i].Alive || BotRoster.IsBot(Units[i].ActorNumber)) continue;
                 if (PhotonNetwork.CurrentRoom.GetPlayer(Units[i].ActorNumber) != null) continue;
 
                 Units[i].Alive = false;
@@ -1841,11 +1882,16 @@ namespace TilesSkirmish
             if (ZoneShrinksNextResolve)
             {
                 ZoneRadius--;
-                log.AppendLine(Ink.Loud(Ink.Zone,
-                    "The mists close in. Safe ground shrinks to " + ZoneRadius + "."));
+
+                // The last shrink says it is the last. Otherwise the endgame looked exactly like the
+                // turns before it, and a player holding the centre could not tell whether to keep
+                // bracing for another shrink or start fighting for the ground they were on.
+                log.AppendLine(Ink.Loud(Ink.Zone, ZoneRadius <= FinalZoneRadius
+                    ? "The mists close in. Safe ground shrinks to " + ZoneRadius + " - the final ring."
+                    : "The mists close in. Safe ground shrinks to " + ZoneRadius + "."));
             }
 
-            int turnDamage = zoneBaseDamage + TurnNumber / 6;
+            int turnDamage = ZoneDamageThisTurn;
             for (int i = 0; i < Units.Count; i++)
             {
                 if (!Units[i].Alive || IsInZone(Units[i].Cell)) continue;
@@ -1868,6 +1914,12 @@ namespace TilesSkirmish
                     deadGround.Add(Birds[i].Cell);
             for (int i = 0; i < deadGround.Count; i++)
                 DownBirdAt(deadGround[i], -1, log);
+        }
+
+        /// <summary>What standing in the mist costs at the end of the turn being planned. Bots read it too.</summary>
+        public int ZoneDamageThisTurn
+        {
+            get { return zoneBaseDamage + TurnNumber / 6; }
         }
 
         void ApplyDamage(Order[] acting, int[] damage, StringBuilder log)
@@ -2063,7 +2115,13 @@ namespace TilesSkirmish
         /// </summary>
         public bool ZoneShrinksNextResolve
         {
-            get { return TurnNumber > 0 && TurnNumber % zoneShrinkEveryTurns == 0 && ZoneRadius > 2; }
+            get { return TurnNumber > 0 && TurnNumber % zoneShrinkEveryTurns == 0 && ZoneRadius > FinalZoneRadius; }
+        }
+
+        /// <summary>The radius the mist stops at - <see cref="finalZoneRadius"/>, never below 1.</summary>
+        public int FinalZoneRadius
+        {
+            get { return Mathf.Max(1, finalZoneRadius); }
         }
 
         /// <summary>
@@ -2074,7 +2132,7 @@ namespace TilesSkirmish
         {
             get
             {
-                if (ZoneRadius <= 2) return -1;
+                if (ZoneRadius <= FinalZoneRadius) return -1;
                 if (TurnNumber == 0) return zoneShrinkEveryTurns;
 
                 int since = TurnNumber % zoneShrinkEveryTurns;
@@ -2096,19 +2154,28 @@ namespace TilesSkirmish
         /// </summary>
         int ApplyCover(int baseDamage, int fromCell, UnitState victim, CoverRule rule)
         {
+            return DamageAfterCover(baseDamage, fromCell, victim.Cell, rule, victim.Guarding);
+        }
+
+        /// <summary>
+        /// <see cref="ApplyCover"/> for a tile rather than a unit, so a bot weighing a shot or a
+        /// threat asks the rule the resolver uses instead of keeping a copy that drifts from it.
+        /// </summary>
+        public int DamageAfterCover(int baseDamage, int fromCell, int victimCell, CoverRule rule, bool guarding)
+        {
             float dealt = baseDamage;
             if (rule != CoverRule.Ignored)
             {
                 // A blow from overhead never crossed the ground between the two of them, so nothing
                 // on that ground gets a say. Only what the victim is standing in does.
                 int cover = rule == CoverRule.FromAbove
-                    ? Map.CoverAt(victim.Cell)
-                    : Map.CoverBetween(fromCell, victim.Cell);
+                    ? Map.CoverAt(victimCell)
+                    : Map.CoverBetween(fromCell, victimCell);
 
                 if (cover >= 100) return 0;
                 dealt *= (100 - cover) / 100f;
             }
-            if (victim.Guarding) dealt *= 0.5f;
+            if (guarding) dealt *= 0.5f;
             return Mathf.Max(1, Mathf.RoundToInt(dealt));
         }
 
@@ -2195,6 +2262,12 @@ namespace TilesSkirmish
         }
 
         public int CurrentSeed { get; private set; }
+
+        /// <summary>The hall's bot roster is a room property, so seating one arrives here on every client.</summary>
+        public override void OnRoomPropertiesUpdate(Hashtable changed)
+        {
+            if (changed != null && changed.ContainsKey(BotRoster.RoomKey)) hud.Refresh();
+        }
 
         public override void OnPlayerLeftRoom(Player otherPlayer)
         {

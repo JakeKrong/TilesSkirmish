@@ -25,6 +25,10 @@ namespace TilesSkirmish
         public Button leaveHallButton;
         public TMP_Text startHintText;
 
+        [Tooltip("Seat and unseat bots. Either works for anyone in the hall, like the muster itself.")]
+        public Button addBotButton;
+        public Button removeBotButton;
+
         [Header("Top bar")]
         public TMP_Text turnText;
         public Image timerFill;
@@ -136,6 +140,8 @@ namespace TilesSkirmish
             leaveButton.onClick.AddListener(match.LeaveToLobby);
             if (leaveHallButton != null) leaveHallButton.onClick.AddListener(Leave);
             if (forfeitButton != null) forfeitButton.onClick.AddListener(Leave);
+            if (addBotButton != null) addBotButton.onClick.AddListener(AddBot);
+            if (removeBotButton != null) removeBotButton.onClick.AddListener(RemoveBot);
 
             moveButton.onClick.AddListener(delegate { PickOrder(OrderType.Move); });
             attackButton.onClick.AddListener(delegate { PickOrder(OrderType.Attack); });
@@ -182,6 +188,8 @@ namespace TilesSkirmish
             if (inspectStatRange == null) missing.Add("inspectStatRange");
             if (leaveHallButton == null) missing.Add("leaveHallButton");
             if (forfeitButton == null) missing.Add("forfeitButton");
+            if (addBotButton == null) missing.Add("addBotButton");
+            if (removeBotButton == null) missing.Add("removeBotButton");
             if (terrainIcons == null || terrainIcons.Length == 0) missing.Add("terrainIcons");
             if (missing.Count == 0) return;
 
@@ -195,6 +203,36 @@ namespace TilesSkirmish
         {
             AudioBank.PlayUiCancel();
             match.LeaveToLobby();
+        }
+
+        /// <summary>
+        /// The roster lives in a room property, so nothing changes here until the server echoes it
+        /// back through MatchController.OnRoomPropertiesUpdate - which is also what redraws the hall.
+        /// </summary>
+        void AddBot()
+        {
+            if (!PhotonNetwork.InRoom || !BotRoster.CanAdd(PhotonNetwork.CurrentRoom))
+            {
+                AudioBank.PlayUiCancel();
+                return;
+            }
+
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            AudioBank.PlayUiConfirm();
+            BotRoster.Add(PhotonNetwork.CurrentRoom);
+        }
+
+        void RemoveBot()
+        {
+            if (!PhotonNetwork.InRoom || BotRoster.Count(PhotonNetwork.CurrentRoom) == 0)
+            {
+                AudioBank.PlayUiCancel();
+                return;
+            }
+
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            AudioBank.PlayUiCancel();
+            BotRoster.RemoveLast(PhotonNetwork.CurrentRoom);
         }
 
         void Update()
@@ -264,6 +302,15 @@ namespace TilesSkirmish
                 {
                     Leave();
                 }
+                // Unadvertised, like the rest of the hall's keys.
+                else if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus))
+                {
+                    AddBot();
+                }
+                else if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus))
+                {
+                    RemoveBot();
+                }
                 return;
             }
 
@@ -305,7 +352,7 @@ namespace TilesSkirmish
             Room room = PhotonNetwork.CurrentRoom;
             builder.AppendLine((RoomCode.IsPrivate(room) ? Ink.Tint(Ink.Mute, "Private room ") : string.Empty)
                                + Ink.Loud(Ink.Warn, room.Name)
-                               + Ink.Tint(Ink.Mute, "  (" + room.PlayerCount + "/" + room.MaxPlayers + "):"));
+                               + Ink.Tint(Ink.Mute, "  (" + BotRoster.Combatants(room) + "/" + room.MaxPlayers + "):"));
 
             Player[] players = PhotonNetwork.PlayerList;
             for (int i = 0; i < players.Length; i++)
@@ -328,14 +375,24 @@ namespace TilesSkirmish
                                        ? Ink.Tint(Ink.Warn, "  (host)")
                                        : string.Empty));
             }
+            // Bots after the players, in the order they will be seated - and so in the order they
+            // stand down if a late human needs the seat.
+            string bots = BotRoster.Read(room);
+            for (int i = 0; i < bots.Length; i++)
+                builder.AppendLine("  " + Ink.Loud(Ink.Cool, BotRoster.NickFor(i))
+                                   + Ink.Tint(Ink.Mute, "  -  " + ClassLibrary.Get(BotRoster.ClassAt(bots, i)).Name));
+
             rosterText.text = builder.ToString();
 
-            bool enough = PhotonNetwork.CurrentRoom.PlayerCount >= 2;
+            bool enough = BotRoster.Combatants(room) >= 2;
             startButton.interactable = enough;
+            if (addBotButton != null) addBotButton.interactable = BotRoster.CanAdd(room);
+            if (removeBotButton != null) removeBotButton.interactable = bots.Length > 0;
+
             // No key hints here, as in the lobby: the keys still work, the hall just doesn't list them.
             startHintText.text = enough
                 ? Ink.Tint(Ink.Mute, "Anyone may call the muster.")
-                : Ink.Tint(Ink.Warn, "At least two combatants are needed.");
+                : Ink.Tint(Ink.Warn, "At least two combatants are needed - add a bot to fight alone.");
         }
 
         void RefreshBattle()
@@ -401,8 +458,10 @@ namespace TilesSkirmish
             int alive = match.AliveCount();
             aliveText.text = Ink.Loud(alive <= 2 ? Ink.Warn : Ink.Good, alive.ToString())
                              + Ink.Tint(Ink.Mute, " / " + match.Units.Count);
+            // "final" once the mist has stopped, so the readout answers whether it will shrink again.
             zoneText.text = Ink.Tint(Ink.Mute, "safe radius ")
-                            + Ink.Loud(Ink.Warn, match.ZoneRadius.ToString());
+                            + Ink.Loud(Ink.Warn, match.ZoneRadius.ToString())
+                            + (match.TurnsUntilShrink < 0 ? Ink.Tint(Ink.Mute, " final") : string.Empty);
             logText.text = match.Log;
         }
 
@@ -855,7 +914,7 @@ namespace TilesSkirmish
 
         void RefreshResult()
         {
-            rematchButton.interactable = PhotonNetwork.InRoom && PhotonNetwork.CurrentRoom.PlayerCount >= 2;
+            rematchButton.interactable = PhotonNetwork.InRoom && BotRoster.Combatants(PhotonNetwork.CurrentRoom) >= 2;
 
             if (match.WinnerActor < 0)
             {

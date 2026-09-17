@@ -1784,7 +1784,13 @@ namespace TilesSkirmish
             UnitState unit = match.Units[index];
 
             // A unit that dies this turn stays on screen until the playback finishes.
-            bool existed = playing && match.PrevCells != null && index < match.PrevCells.Length;
+            //
+            // "Existed" means alive when the turn began, not merely present in the snapshot. Every
+            // unit is in PrevCells, the long dead included, so this used to raise each fallen
+            // fighter back onto its death tile for the length of every playback - and a spectator,
+            // whose fog is lifted, watched every corpse on the map blink in and out all match.
+            bool existed = playing && match.PrevCells != null && index < match.PrevCells.Length
+                           && match.AliveAtTurnStart(index);
             if (!unit.Alive && !existed) return false;
 
             // Hiding beats line of sight: a vanished enemy is not drawn even standing in the open

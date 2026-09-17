@@ -79,7 +79,7 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 10 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 4 | 9 | 6 | **Volley** — 3×3 at range 4 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 2 tiles away (cd 3) |
+| Archer | 22 | 2 | 5 | 9 | 6 | **Volley** — 3×3 at range 5 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
 
@@ -220,7 +220,7 @@ narrower one than it was. Worth watching in a playtest rather than pre-emptively
 
 ### Scouting birds
 
-The Archer sends a bird up to 2 tiles away — **seen or not**, because being able to look behind the
+The Archer sends a bird up to 4 tiles away — **seen or not**, because being able to look behind the
 crag is the whole ability. It watches the radius-2 octagon around it and **ignores line of sight**: a scout
 bound by the same rule as a pair of eyes on the ground would be worth nothing.
 
@@ -310,8 +310,8 @@ what is on it. Measured over 40 seeds, expected damage delivered to a random rea
 | --- | --- | --- | --- |
 | 1 — Knight, Rogue | 96.1% | 96.1% | unchanged, and necessarily so |
 | 2 — Mage | 89.6% | 92.3% | |
-| 4 — Archer | 79.7% | 84.7% | |
-| 5 — Volley | 75.5% | 81.3% | measured when Volley reached 5; it is now 4, same as the Archer's attack |
+| 4 | 79.7% | 84.7% | the Archer's attack when measured; it has since reached 5 |
+| 5 — Archer, Volley | 75.5% | 81.3% | measured on Volley, which has been 5, then 4, and is 5 again alongside the attack |
 
 Range 1 being *exactly* unchanged is not a coincidence and is worth keeping as a check on any future
 edit here: at one tile the only thing on the line is the target's own square, so the sum has to

@@ -17,7 +17,7 @@ MonoBehaviour:
   Blurb: Long sight, longer reach.
   MaxHp: 22
   MoveRange: 1
-  AttackRange: 4
+  AttackRange: 5
   AttackDamage: 9
   Vision: 6
   Strength: 2
@@ -25,7 +25,7 @@ MonoBehaviour:
   - Name: Volley
     Kind: 1
     Text: Arrows rain down on the whole area.
-    Range: 4
+    Range: 5
     Radius: 1
     Damage: 7
     Cover: 1
@@ -35,7 +35,7 @@ MonoBehaviour:
     Kind: 4
     Text: Sent out seen or not, it watches through woods and crag alike until something
       strikes it down.
-    Range: 2
+    Range: 4
     Radius: 2
     Damage: 0
     Cover: 0

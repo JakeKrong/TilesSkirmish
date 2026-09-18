@@ -411,8 +411,21 @@ and spectators see everything. Your own scouting birds add their radius-2 patch 
 test — see [Scouting birds](#scouting-birds).
 
 The safe radius starts just inside the map corners and shrinks by 1 every 3 turns down to
-`finalZoneRadius` (1 by default, and never below it) on the **Match** object. Outside it you take
+`finalZoneRadius` on the **Match** object - 0 by default, which is **one tile**. Outside it you take
 `5 + turn/6` damage per turn.
+
+One tile holds one unit, so the last ring is a fight for a single square: whoever holds it is safe,
+and everyone else withers until they take it. The radius used to stop at 1 (the centre and its four
+neighbours), which two fighters could share while trading misses for as long as they liked - see
+[Bots](#bots).
+
+The ring closes on the passable tile nearest the middle of the map (`SafeCentre`), not on the middle
+itself. That is what made the clamp at 1 unnecessary: it existed because the middle might be a crag,
+and a one-tile ring on a crag is a map with nowhere safe at all. The host picks it and broadcasts it,
+so no client has to repeat the search. Over 1,000 generated maps the middle itself was impassable
+on 97, which is how often the clamp was earning its keep. Nothing guarantees the chosen tile is
+*reachable* on foot, but in the same sample it always sat in the main body of the map (the smallest
+region it was part of was 155 tiles).
 
 The last shrink announces itself: the warning the turn before and the shrink itself both name it
 *the final ring* in the battle log, and the top bar's readout gains the word *final*.
@@ -464,8 +477,10 @@ grey is the wording around the figure that matters.
 |---|---|
 | `#FFB13C` bold | "The mists close in. Safe ground shrinks to *n*." |
 | `#FFB13C` bold | "The mists close in. Safe ground shrinks to *n* - the final ring." |
+| `#FFB13C` bold | "The mists close in. One tile is left - the final ring." (radius 0; "shrinks to 0" read as nothing) |
 | `#E8C46A` | "The mists stir. Safe ground shrinks at the end of this turn." |
 | `#E8C46A` | "The mists stir. Safe ground shrinks to the final ring at the end of this turn." |
+| `#E8C46A` | "The mists stir. At the end of this turn, one tile is all that stays safe." |
 | `#FF6B5A` | "*name* is withering in the mist for **n**." |
 | `#E5736A` bold | "*name* falls to *name*." - the killer is `KillerOf`, the rule the match record counts kills by |
 | `#FF6B5A` bold | "*name* is taken by the mist." |
@@ -1453,12 +1468,14 @@ last seen (`HidingReach`: the vanish step, plus its longest stride for each othe
 tiles the bot can see someone else standing on, with the mist weighed at a fifth
 (`MistHiding`) because it would be paying to stand there. Every blow a bot considers reads that
 spread through `Whereabouts`, and the Mage's Bolt is weighed on each tile of it. In the open it is a
-thin guess and rarely worth a blind swing; in the final ring it is a handful of tiles, worth a
-blind swing.
+thin guess and rarely worth a blind swing; in the last rings it is a handful of tiles, worth a
+blind swing - and once the ring is one tile, a Rogue hiding safely can only be on it.
 
-**Endgames can still stall.** The final ring never closes, and waiting heals, so two dodgers inside it
-can outlast the mist. About 2% of 4-player bot matches pass 300 turns, nearly all of them two melee
-fighters or two Mages dancing. That is a rule gap, not a bot bug: people can do it too.
+**Endgames used to stall.** With the final ring at radius 1 it never closed any further, and waiting
+heals, so two dodgers inside it could outlast the mist: about 2% of 4-player bot matches passed 300
+turns, nearly all of them two melee fighters or two Mages dancing. That was a rule gap rather than a
+bot bug, and the fix was the rule - the ring now ends on one tile, which two units cannot share, so
+someone is always standing in the mist and its damage grows every six turns. Not yet re-measured.
 
 ## Match summary
 

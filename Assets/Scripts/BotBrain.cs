@@ -319,7 +319,7 @@ namespace TilesSkirmish
                          || !match.IsWithinZone(target, Mathf.Max(0, match.ZoneRadius - 2));
             if (!spent) return;
 
-            int reach = Mathf.Max(1, match.ZoneRadius - 2);
+            int reach = Mathf.Max(0, match.ZoneRadius - 2);
             for (int attempt = 0; attempt < 20; attempt++)
             {
                 int cell = Random.Range(0, map.CellCount);

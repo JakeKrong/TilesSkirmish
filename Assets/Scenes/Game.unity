@@ -153,10 +153,11 @@ MonoBehaviour:
   mapWidth: 14
   mapHeight: 14
   planningSeconds: 5
+  botsOnlyPlanningSeconds: 1.5
   resolveSeconds: 1.15
   warnAtSeconds: 2
   zoneShrinkEveryTurns: 3
-  finalZoneRadius: 1
+  finalZoneRadius: 0
   zoneBaseDamage: 5
   waitHeal: 2
   latencyAllowanceMs: 150

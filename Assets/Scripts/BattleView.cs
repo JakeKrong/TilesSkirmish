@@ -55,11 +55,9 @@ namespace TilesSkirmish
         [Tooltip("How far dead ground is burned down on top of the tint. Lower is darker.")]
         public Vector2 outsideZoneBurn = new Vector2(0.42f, 0.62f);
 
-        [Tooltip("Outline on the innermost ring of safe tiles - the wall you must not step past.")]
-        public Color zoneWallColor = new Color(1f, 0.55f, 0.46f, 0.95f);
-
-        [Tooltip("Outline on safe ground the next shrink will swallow. Only shown on the turn it matters.")]
-        public Color zoneDoomedColor = new Color(1f, 0.78f, 0.26f, 0.85f);
+        [Tooltip("Blinking outline on safe ground the next shrink will swallow. Only shown on the turn " +
+                 "before it goes - the one warning the board gives.")]
+        public Color zoneDoomedColor = new Color(1f, 0.32f, 0.28f, 0.9f);
 
         [Header("Targeting")]
         public Color moveHighlight = new Color(0.42f, 0.82f, 0.95f, 0.50f);
@@ -126,6 +124,36 @@ namespace TilesSkirmish
 
         /// <summary>Made on demand by EnsureAimCover and kept, the way the overlay pool is.</summary>
         TMPro.TextMeshPro aimLabel;
+
+        [Header("Health pop-ups")]
+        [Tooltip("How long a damage or healing figure stays up, in seconds. Real time rather than a slice of " +
+                 "the playback beat, so it outlives the turn's animation and is still readable " +
+                 "once the next planning window opens.")]
+        [Range(0.3f, 3f)] public float popupSeconds = 1.4f;
+
+        [Tooltip("Size of the figure. World-space text, like the cover badge, so a transform scale.")]
+        [Range(0.1f, 0.8f)] public float popupScale = 0.5f;
+
+        [Tooltip("How far it drifts up while fading, in tiles.")]
+        [Range(0f, 1.5f)] public float popupRise = 0.55f;
+
+        /// <summary>A figure's layer: over the units at 10 and the aim marks at 12.</summary>
+        const int PopupOrder = 13;
+
+        /// <summary>One label per figure on screen, made on demand and kept, like the overlay pool.</summary>
+        readonly List<TMPro.TextMeshPro> popupLabels = new List<TMPro.TextMeshPro>();
+
+        struct Popup
+        {
+            public Vector3 At;
+            public int Amount;
+        }
+
+        readonly List<Popup> popups = new List<Popup>();
+
+        /// <summary>The turn's damage array the current figures came from, so each turn pops once.</summary>
+        int[] poppedFrom;
+        float poppedAt = -1f;
 
         /// <summary>
         /// Sorting layer for the reticle and its two badges. Above the units, which sit at 10:
@@ -304,6 +332,123 @@ namespace TilesSkirmish
             RenderTiles(match, fog);
             RenderOverlays(match, fog);
             RenderUnits(match, fog);
+            RenderHealthPopups(match, fog);
+        }
+
+        /// <summary>
+        /// A figure over everyone whose health moved this turn, rising and fading: red for damage
+        /// taken, green for health recovered by holding.
+        ///
+        /// Taken once, on the beat the blows land, and then left to play out in real time - so the
+        /// figure holds its place and value even though the turn it came from has finished and the
+        /// next planning window is open underneath it.
+        ///
+        /// Who gets a figure is the same question as who gets drawn: <see cref="Drawn"/>, asked at
+        /// that instant. A number over a tile the viewer cannot see says someone is standing there
+        /// as plainly as drawing them would, so a blow landing in the fog - or on a unit still
+        /// hidden - pops nothing on this screen, though the log may still name it.
+        /// </summary>
+        void RenderHealthPopups(MatchController match, FogOfWar fog)
+        {
+            bool inBattle = match.Phase == MatchPhase.Planning || match.Phase == MatchPhase.Resolving;
+            if (!inBattle || aimFont == null)
+            {
+                popups.Clear();
+                HidePopups(0);
+                return;
+            }
+
+            int[] change = match.TurnHealthChange;
+            if (match.Phase == MatchPhase.Resolving && change != null && !ReferenceEquals(change, poppedFrom)
+                && match.ResolveT >= hitFlashStart)
+            {
+                poppedFrom = change;
+                poppedAt = Time.time;
+                popups.Clear();
+
+                for (int i = 0; i < match.Units.Count && i < change.Length; i++)
+                {
+                    if (change[i] == 0 || !Drawn(match, fog, i, true)) continue;
+                    popups.Add(new Popup { At = CellToWorld(match.Units[i].Cell), Amount = change[i] });
+                }
+            }
+
+            float k = popupSeconds <= 0f ? 1f : (Time.time - poppedAt) / popupSeconds;
+            if (poppedAt < 0f || k >= 1f)
+            {
+                HidePopups(0);
+                return;
+            }
+
+            // Out fast and easing to a stop, then held solid for the first half before it fades, so
+            // the number is still whole when the eye gets to it.
+            float rise = 1f - Mathf.Pow(1f - k, 3f);
+            float alpha = k < 0.5f ? 1f : 1f - (k - 0.5f) / 0.5f;
+            float pop = k < 0.12f ? Mathf.Lerp(1.35f, 1f, k / 0.12f) : 1f;
+
+            // Ink's colours, applied as the label's own rather than as markup: the fade has to reach
+            // them, and a colour tag's alpha is not something the label's alpha reliably overrides.
+            Color hurt = InkColour(Ink.Bad, alpha);
+            Color mend = InkColour(Ink.Good, alpha);
+
+            for (int i = 0; i < popups.Count; i++)
+            {
+                int amount = popups[i].Amount;
+                TMPro.TextMeshPro label = EnsurePopup(i);
+                label.gameObject.SetActive(true);
+                label.text = amount < 0 ? amount.ToString() : "+" + amount;
+                label.color = amount < 0 ? hurt : mend;
+                label.transform.position = popups[i].At
+                                           + new Vector3(0f, tileSize * (0.42f + popupRise * rise), 0f);
+                label.transform.localScale = Vector3.one * popupScale * pop;
+            }
+
+            HidePopups(popups.Count);
+        }
+
+        static Color InkColour(string hex, float alpha)
+        {
+            Color colour;
+            if (!ColorUtility.TryParseHtmlString(hex, out colour)) colour = Color.white;
+            colour.a = alpha;
+            return colour;
+        }
+
+        void HidePopups(int from)
+        {
+            for (int i = from; i < popupLabels.Count; i++)
+                if (popupLabels[i] != null && popupLabels[i].gameObject.activeSelf)
+                    popupLabels[i].gameObject.SetActive(false);
+        }
+
+        /// <summary>Styled like the cover badge - dilated face, dark rim - since it sits on the same busy ground.</summary>
+        TMPro.TextMeshPro EnsurePopup(int index)
+        {
+            while (popupLabels.Count <= index)
+            {
+                var go = new GameObject("Damage " + popupLabels.Count, typeof(RectTransform));
+                go.transform.SetParent(overlayRoot, false);
+
+                var label = go.AddComponent<TMPro.TextMeshPro>();
+                label.font = aimFont;
+                label.fontSize = 12f;
+                label.alignment = TMPro.TextAlignmentOptions.Center;
+                label.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                label.raycastTarget = false;
+                label.richText = false;
+                label.fontStyle = TMPro.FontStyles.Bold;
+                label.outlineWidth = 0.3f;
+                label.outlineColor = new Color32(20, 12, 6, 255);
+                label.fontMaterial.SetFloat(TMPro.ShaderUtilities.ID_FaceDilate, 0.3f);
+
+                ((RectTransform)go.transform).sizeDelta = new Vector2(4f, 1.4f);
+
+                var mesh = go.GetComponent<MeshRenderer>();
+                if (mesh != null) mesh.sortingOrder = PopupOrder;
+
+                popupLabels.Add(label);
+            }
+            return popupLabels[index];
         }
 
         void RenderTiles(MatchController match, FogOfWar fog)
@@ -714,15 +859,19 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The wall of the closing ring, plus - only on the turn the mist is about to move - the band
-        /// of safe ground it is about to take. Both are drawn under the targeting highlights so aiming
-        /// still reads clearly on top of them.
+        /// The band of safe ground the mist is about to take, blinking red - and only on the turn it
+        /// is about to move. Drawn under the targeting highlights so aiming still reads on top of it.
+        ///
+        /// There used to be a second, permanent outline on the innermost safe ring, the "wall". With
+        /// both on the board it read as a ring about to close every turn, and the one warning that
+        /// meant *this* turn had to compete with a marking that meant nothing new. The burnt ground
+        /// already shows where the mist is; this is only for where it is going next.
         /// </summary>
         void RenderZone(MatchController match, FogOfWar fog, ref int used)
         {
             if (match.Map == null || highlightSprite == null) return;
+            if (!match.ZoneShrinksNextResolve) return;
 
-            bool closing = match.ZoneShrinksNextResolve;
             int doomedRadius = match.ZoneRadius - 1;
 
             // Faster than the mist's own breath: this band has one turn left, and it should feel it.
@@ -735,27 +884,9 @@ namespace TilesSkirmish
                 // not ours to annotate.
                 if (!fog.IsExplored(cell) || !match.IsInZone(cell)) continue;
 
-                if (closing && !match.IsWithinZone(cell, doomedRadius))
+                if (!match.IsWithinZone(cell, doomedRadius))
                     Paint(overlayRoot, highlightSprite, ref used, cell, doomed, 1, 1f);
-                else if (IsZoneWall(match, cell))
-                    Paint(overlayRoot, highlightSprite, ref used, cell, zoneWallColor, 1, 1f);
             }
-        }
-
-        /// <summary>
-        /// A safe tile with dead ground orthogonally beside it. Only on-map neighbours count, or the
-        /// whole border of the board would light up once the mist has passed it.
-        /// </summary>
-        bool IsZoneWall(MatchController match, int cell)
-        {
-            int x = cell % width, y = cell / width;
-
-            if (x > 0 && !match.IsInZone(cell - 1)) return true;
-            if (x < width - 1 && !match.IsInZone(cell + 1)) return true;
-            if (y > 0 && !match.IsInZone(cell - width)) return true;
-            if (y < height - 1 && !match.IsInZone(cell + width)) return true;
-
-            return false;
         }
 
         /// <summary>

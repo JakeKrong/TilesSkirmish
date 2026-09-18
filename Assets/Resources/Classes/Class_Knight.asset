@@ -18,7 +18,7 @@ MonoBehaviour:
   MaxHp: 34
   MoveRange: 1
   AttackRange: 1
-  AttackDamage: 10
+  AttackDamage: 8
   Vision: 4
   Strength: 4
   Skills:

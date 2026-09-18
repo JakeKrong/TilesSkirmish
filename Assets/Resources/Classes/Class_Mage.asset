@@ -18,15 +18,16 @@ MonoBehaviour:
   MaxHp: 20
   MoveRange: 1
   AttackRange: 2
-  AttackDamage: 7
+  AttackDamage: 9
   Vision: 5
   Strength: 1
   Skills:
   - Name: Fireball
     Kind: 1
-    Text: A burst of flame on the target tile and all around it.
+    Text: A burst of flame on the target tile and the four beside it.
     Range: 4
     Radius: 1
+    Shape: 1
     Damage: 11
     Cover: 2
     Cooldown: 4
@@ -36,7 +37,7 @@ MonoBehaviour:
     Text: Seen or not, and it lights the tile for a moment.
     Range: 0
     Radius: 0
-    Damage: 5
+    Damage: 7
     Cover: 1
     Cooldown: 4
     Icon: {fileID: 21300000, guid: 9fd2138735bc2d3469fbf73a24aea24d, type: 3}

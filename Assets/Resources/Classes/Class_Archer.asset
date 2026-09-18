@@ -18,7 +18,7 @@ MonoBehaviour:
   MaxHp: 22
   MoveRange: 1
   AttackRange: 5
-  AttackDamage: 9
+  AttackDamage: 10
   Vision: 6
   Strength: 2
   Skills:
@@ -27,7 +27,8 @@ MonoBehaviour:
     Text: Arrows rain down on the whole area.
     Range: 5
     Radius: 1
-    Damage: 7
+    Shape: 0
+    Damage: 8
     Cover: 1
     Cooldown: 3
     Icon: {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
@@ -37,6 +38,7 @@ MonoBehaviour:
       strikes it down.
     Range: 4
     Radius: 2
+    Shape: 0
     Damage: 0
     Cover: 0
     Cooldown: 3

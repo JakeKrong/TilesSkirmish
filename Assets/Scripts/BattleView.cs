@@ -360,7 +360,7 @@ namespace TilesSkirmish
 
             int[] change = match.TurnHealthChange;
             if (match.Phase == MatchPhase.Resolving && change != null && !ReferenceEquals(change, poppedFrom)
-                && match.ResolveT >= hitFlashStart)
+                && match.BlowT >= hitFlashStart)
             {
                 poppedFrom = change;
                 poppedAt = Time.time;
@@ -528,9 +528,9 @@ namespace TilesSkirmish
 
             RenderAim(match, fog, ref used);
 
-            if (match.Phase == MatchPhase.Resolving && match.ResolveT >= hitFlashStart)
+            if (match.Phase == MatchPhase.Resolving && match.BlowT >= hitFlashStart)
             {
-                float t = Mathf.InverseLerp(hitFlashStart, 1f, match.ResolveT);
+                float t = Mathf.InverseLerp(hitFlashStart, 1f, match.BlowT);
                 float scale = 0.75f + 0.55f * Mathf.Sin(t * Mathf.PI);
                 var flash = new Color(1f, 0.78f, 0.32f, 1f - t * 0.7f);
 
@@ -1033,7 +1033,9 @@ namespace TilesSkirmish
             if (match.Phase != MatchPhase.Resolving) return;
             if (match.TurnActions == null || match.PrevCells == null || match.TurnTargets == null) return;
 
-            float t = match.ResolveT;
+            // The blow clock, except for the effects that travel with a figure: those stay on the
+            // walk's clock so they leave and arrive when it does.
+            float t = match.BlowT;
 
             for (int i = 0; i < match.Units.Count; i++)
             {
@@ -1099,7 +1101,7 @@ namespace TilesSkirmish
                 }
                 else if (skill.Kind == SkillKind.Teleport)
                 {
-                    DrawBlink(ref used, origin, CellToWorld(match.Units[i].Cell), t);
+                    DrawBlink(ref used, origin, CellToWorld(match.Units[i].Cell), match.ResolveT);
                 }
                 else if (skill.Kind == SkillKind.Scout)
                 {
@@ -1112,7 +1114,7 @@ namespace TilesSkirmish
                     // they left is public - an onlooker is meant to see someone disappear - but the
                     // puff at the far end is a signpost to the tile they are now standing on, and
                     // the whole point of the ability is that nobody has that.
-                    DrawVanish(ref used, origin, CellToWorld(match.Units[i].Cell), t,
+                    DrawVanish(ref used, origin, CellToWorld(match.Units[i].Cell), match.ResolveT,
                         match.Units[i].ActorNumber == match.LocalActorNumber);
                 }
                 else if (skill.Kind == SkillKind.Bolt)
@@ -1434,7 +1436,7 @@ namespace TilesSkirmish
         /// </summary>
         bool StillInFlight(MatchController match, BirdState bird)
         {
-            if (match.Phase != MatchPhase.Resolving || match.ResolveT >= BirdLandsAt) return false;
+            if (match.Phase != MatchPhase.Resolving || match.BlowT >= BirdLandsAt) return false;
             if (match.TurnActions == null || match.TurnTargets == null) return false;
 
             for (int i = 0; i < match.Units.Count; i++)
@@ -1765,15 +1767,17 @@ namespace TilesSkirmish
 
         void DrawBlink(ref int used, Vector3 from, Vector3 to, float t)
         {
-            if (t < 0.45f)
+            // The puff changes tiles as the figure does, so it is never left marking an empty one.
+            const float gone = MatchController.ArriveAt;
+            if (t < gone)
             {
-                float k = Mathf.InverseLerp(0f, 0.45f, t);
+                float k = Mathf.InverseLerp(0f, gone, t);
                 PaintAt(overlayRoot, puffSprite, ref used, from,
                     new Color(0.55f, 0.45f, 0.70f, 1f - k), 7, tileSize * (0.6f + k * 0.6f), 0f);
                 return;
             }
 
-            float j = Mathf.InverseLerp(0.45f, 1f, t);
+            float j = Mathf.InverseLerp(gone, 1f, t);
             PaintAt(overlayRoot, puffSprite, ref used, to,
                 new Color(0.55f, 0.45f, 0.70f, 1f - j), 7, tileSize * (0.6f + j * 0.6f), 0f);
         }
@@ -1988,33 +1992,20 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Whether this unit is the one that won a contested tile, and so should get there first.
-        ///
-        /// Derived rather than sent: the winner is whoever is standing on a tile somebody else was
-        /// shouldered off, and having walked there rules out the case where the pair were both
-        /// refused a tile a third unit was holding all along.
-        ///
-        /// Gated on the loser being drawn for the same reason the loser's own bounce is. Arriving
-        /// early is only legible as *barging in*, so on its own it would say a fighter you cannot
-        /// see was reaching for that tile.
+        /// How far along its walk a mover is, 0 to 1, at this point in the beat. One curve for the
+        /// figure and everything that follows it, so the fade into the woods cannot finish a
+        /// third of a second after the unit it is fading.
         /// </summary>
-        static bool BargedIn(MatchController match, FogOfWar fog, int index, bool playing)
+        static float WalkProgress(float t)
         {
-            if (!playing || match.ShovedOff == null || !Walked(match, index)) return false;
-
-            int cell = match.Units[index].Cell;
-            for (int j = 0; j < match.ShovedOff.Length && j < match.Units.Count; j++)
-            {
-                if (j == index || match.ShovedOff[j] != cell) continue;
-                if (Drawn(match, fog, j, playing)) return true;
-            }
-            return false;
+            float m = Mathf.Clamp01(t / MatchController.ArriveAt);
+            return m * m * (3f - 2f * m);
         }
 
         /// <summary>
         /// How deep in cover the unit is right now: 0 in the open, 1 in the woods.
         ///
-        /// Interpolated across the beat rather than switched at the end of it. The sprite slides
+        /// Interpolated along the walk rather than switched at the end of it. The sprite slides
         /// between its old and new cell during playback, so snapping the opacity on arrival would
         /// read as a flicker halfway through a move.
         /// </summary>
@@ -2025,7 +2016,7 @@ namespace TilesSkirmish
             float arriving = InCover(match.Map, match.Units[index].Cell);
             if (!playing || match.PrevCells == null || index >= match.PrevCells.Length) return arriving;
 
-            return Mathf.Lerp(InCover(match.Map, match.PrevCells[index]), arriving, t);
+            return Mathf.Lerp(InCover(match.Map, match.PrevCells[index]), arriving, WalkProgress(t));
         }
 
         static float InCover(BattleMap map, int cell)
@@ -2059,14 +2050,10 @@ namespace TilesSkirmish
             // a dash, a blink. A skill that does not move at all lerps from a cell to itself.
             if (action == OrderType.Move || ClassLibrary.SkillSlot(action) >= 0)
             {
-                // Winning a contested tile means getting there first, so the walk is compressed into
-                // the run-up to the collision instead of filling the beat. An uncontested walk keeps
-                // the whole beat: arriving early is the thing that reads as barging in, and spending
-                // it on every move would spend it on nothing.
-                float span = BargedIn(match, fog, index, playing) ? MatchController.ShoveAt : 1f;
-                float m = Mathf.Clamp01(t / span);
-                float eased = m * m * (3f - 2f * m);
-                return Vector3.Lerp(from, target, eased);
+                // Over by ArriveAt, before any blow lands, because that is the order the resolver
+                // settles them in: a step out of an arrow's path is a dodge, and has to be drawn
+                // clear of the tile before the arrow gets there.
+                return Vector3.Lerp(from, target, WalkProgress(t));
             }
 
             if (action == OrderType.Attack && match.TurnTargets != null && index < match.TurnTargets.Length)
@@ -2074,8 +2061,8 @@ namespace TilesSkirmish
                 Vector3 toward = CellToWorld(match.TurnTargets[index]) - from;
                 if (toward.sqrMagnitude > 0.0001f)
                 {
-                    // Out on the first half of the beat, back on the second.
-                    float lunge = Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI);
+                    // Out on the first half of the blow, back on the second.
+                    float lunge = Mathf.Sin(match.BlowT * Mathf.PI);
                     return from + toward.normalized * lunge * lungeDistance * tileSize;
                 }
             }

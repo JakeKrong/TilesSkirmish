@@ -127,6 +127,17 @@ namespace TilesSkirmish
 
         /// <summary>Playback state, valid while Phase is Resolving. ResolveT runs 0 -> 1.</summary>
         public float ResolveT { get; private set; }
+
+        /// <summary>
+        /// The clock every blow is drawn and heard on: <see cref="ResolveT"/> held back by
+        /// <see cref="BlowDelay"/> and then run over what is left of the beat. Walks keep the plain
+        /// clock. One remap rather than every effect constant nudged by hand, so the gap between the
+        /// last step and the first blow is a single number and nothing can be left on the old one.
+        /// </summary>
+        public float BlowT
+        {
+            get { return Mathf.Clamp01((ResolveT - BlowDelay) / (1f - BlowDelay)); }
+        }
         public int[] PrevCells { get; private set; }
         public byte[] TurnActions { get; private set; }
         public int[] TurnTargets { get; private set; }
@@ -195,13 +206,29 @@ namespace TilesSkirmish
         const float ImpactAt = 0.42f;
 
         /// <summary>
-        /// The beat on which two units contesting one tile meet. The winner's walk is compressed to
-        /// arrive here and the loser is thrown back from here, so this is the instant of the shove -
+        /// The beat by which every walk, dash and blink has reached its tile. Movement resolves
+        /// before any blow, so a unit that stepped out of an arrow's path was never there when it
+        /// landed - and the playback has to say so. Walks used to fill the whole beat, which left a
+        /// fighter who had dodged still two-thirds of the way onto the struck tile when the burst
+        /// went off over him, and a dodge read as a hit. Kept ahead of the earliest blow (the
+        /// volley's first arrow and the slash, both at 0.32 on <see cref="BlowT"/>, so 0.40 here).
+        ///
+        /// 0.30 on an undelayed blow clock was tried first and read as scurrying; the walk got its
+        /// time back from holding the blows a moment instead.
+        /// </summary>
+        public const float ArriveAt = 0.40f;
+
+        /// <summary>How far into the beat the blow clock starts. See <see cref="BlowT"/>.</summary>
+        public const float BlowDelay = 0.12f;
+
+        /// <summary>
+        /// The beat on which two units contesting one tile meet: the winner arrives here like any
+        /// other walker, and the loser is thrown back from here, so this is the instant of the shove -
         /// and the instant its thud has to sound. Shared with the view rather than kept as a second
         /// number in <see cref="BattleView"/>, because a sound drifting off the frame it belongs to
         /// is the one thing everybody notices.
         /// </summary>
-        public const float ShoveAt = 0.55f;
+        public const float ShoveAt = ArriveAt;
 
         /// <summary>
         /// Both counters tick down on the turn they are set, so the number is inclusive of the cast
@@ -287,8 +314,8 @@ namespace TilesSkirmish
             {
                 ResolveT = Mathf.Clamp01(1f - playbackLeft / (float)ResolveMs);
 
-                if (!swingPlayed && ResolveT >= SwingAt) { swingPlayed = true; PlaySwingSounds(); }
-                if (!impactPlayed && ResolveT >= ImpactAt) { impactPlayed = true; PlayImpactSounds(); }
+                if (!swingPlayed && BlowT >= SwingAt) { swingPlayed = true; PlaySwingSounds(); }
+                if (!impactPlayed && BlowT >= ImpactAt) { impactPlayed = true; PlayImpactSounds(); }
                 if (!shovePlayed && ResolveT >= ShoveAt) { shovePlayed = true; PlayShoveSounds(); }
 
                 RenderNow();

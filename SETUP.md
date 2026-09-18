@@ -535,11 +535,12 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `resolveSeconds`
 (default 1.15s) while the view plays it out:
 
-- movers walk from their old tile to the new one on a smoothstep curve
+- movers walk from their old tile to the new one on a smoothstep curve, arriving by
+  `MatchController.ArriveAt` (40% through) — before any blow lands
 - attackers lunge toward their target and settle back
 - two fighters who wanted one tile collide on it, and the loser is thrown back off
 - units switch to their **attack** or **guard** artwork for the beat
-- hit bursts flash at 42% through, so the blow lands after the swing
+- hit bursts flash at 42% through the *blow clock*, so the blow lands after the swing — see below
 - a unit killed this turn stays on screen, faded, until playback ends
 - a win is held back until the killing blow has finished playing
 
@@ -550,18 +551,36 @@ ground and the weaker stays put — but *staying put* is what Hold looks like, s
 made, fought for and lost was drawn as no move at all. The only word for it was a line in the log,
 and the board contradicted it.
 
-Both of them now walk onto the tile. The winner's walk is **compressed into the run-up** so it
-arrives at `MatchController.ShoveAt` (55% through the beat) instead of filling it, because getting
-there first is what winning the tile means. The loser reaches `shoveReach` — just over half way,
+Both of them now walk onto the tile. The winner arrives at `MatchController.ShoveAt` like any other
+walker — it is the same beat as `ArriveAt`, see below — and the loser reaches `shoveReach` — just over half way,
 far enough to put a foot on the tile and stand shoulder to shoulder — and is thrown back from
 exactly that moment: hard and decelerating for `shoveThrow` of what is left, out past its own
-ground by `shoveRecoil`, then a short step back onto the tile it started on. An uncontested walk is
-untouched and still spends the whole beat.
+ground by `shoveRecoil`, then a short step back onto the tile it started on.
 
 The overshoot is the part that carries it. A single ease back to the starting tile reads as a
 fighter *thinking better of it*; being hurled past your own ground and having to walk back is what
 being hit looks like. A deadlock — equal Strength, so neither takes the tile — plays as both of
 them doing this at once, which is exactly the fact the rules are stating.
+
+### Moves land before blows
+
+Movement resolves before any attack, so a unit that stepped off the tile an arrow was aimed at was
+never there when it landed. Walks used to fill the whole beat while blows landed from t 0.32, which
+left a fighter who had dodged still most of the way onto the struck tile when the burst went off
+over him — a dodge read as a hit.
+
+Two clocks fix it. Every walk, dash and blink arrives by `MatchController.ArriveAt` (t 0.40) on the
+plain `ResolveT`, and the fade into or out of the woods follows the same curve
+(`BattleView.WalkProgress`). Everything that is a *blow* — projectiles, slashes, blasts, bolts, the
+lunge, hit flashes, pop-ups, the swing and impact sounds, the bird — runs on `MatchController.BlowT`
+instead: `ResolveT` held back by `BlowDelay` (0.12) and then run over the rest of the beat. The
+earliest blow, at 0.32 on that clock, lands at 0.40 on the plain one, as the last step settles.
+Every effect timing in this document is on the blow clock except the shove, the blink puff and the
+vanish shroud, which travel with a figure and so stay on the walk's.
+
+Arriving by 0.30 with no delay was tried first and read as scurrying; the walk bought its time back
+by holding the blows a moment. The shove shares `ArriveAt`: the winner used to be the only walker who
+arrived early, and once every walk is brisk there is nothing left to arrive early *relative to*.
 
 `ShovedOff` carries the contested tile per unit in the turn payload. It is there for the view alone:
 by the time the turn is resolved a fighter that lost a tile and one that never moved are the same
@@ -861,9 +880,9 @@ gets a blast in its own colour without another branch in the renderer.
 | Bird launch | flies straight to the scouted tile over t 0.08 - 0.68, mirrored to its heading but never rotated - a banking bird flying west would be upside down |
 | Blast | a white core snapping open at t 0.42, two shockwaves out to t 0.86, embers thrown clear, and fire on every covered tile burning down to smoke by t 0.94 |
 | Volley | the shot climbs away over t 0.04 - 0.20, then one arrow falls on each struck tile, landing over t 0.32 - 0.46 and standing in the ground until t 0.68 |
-| Shove | both fighters converge on the contested tile by t 0.55, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
+| Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
 | Ward | pulses on the guarding unit for the whole beat |
-| Blink puff | at the old tile before t 0.45, at the new tile after |
+| Blink puff | at the old tile before t 0.40, at the new tile after — it changes tiles as the figure does |
 | Vanish shroud | a cloud and a ring closing *in* on the caster to t 0.45, then a puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
 | Wayward Bolt | a spark gathers on the caster's staff to t 0.24 and is let go upward by t 0.36; over the target, a ring collapses to t 0.38 and lightning falls - three strokes flashed hard, dim, hard, out by t 0.56 |
 
@@ -1379,6 +1398,26 @@ Playtesting found two more:
   reliably (`AmbushHitChance`, since the target cannot see it coming), a hidden bot closes in whatever
   its health, and Shadowstep can be used to approach as well as to escape. "Hidden" in the danger
   term means hidden *next* turn (`HiddenNextTurn`), so a bot on its last unseen turn plans to be seen.
+
+And then the dodge, which is two halves that only work together:
+
+- **Knights stood still and were shot.** Moves resolve before blows, and blows land on *tiles*, so an
+  enemy who can see a bot aims at the tile it is on, and any step off it is a dodge. `ThreatAt` scored
+  every tile in reach alike, which made stepping aside look no safer than standing. A hurt Knight at
+  the edge of a Mage's range saw a step closer as walking into the fire, so it held and was hit on
+  every turn it waited: standing Knights took a blow on 48% of turns, moving ones 7%. A tile other
+  than the one the bot stands on now carries only `LeadChance` of the threat, or the full blast if it
+  is inside the footprint aimed at the bot's own tile (`BlastSpill`).
+- **Then nobody hit anybody.** With only that half, every bot under fire stepped and every blow went
+  to the tile its target had just left. Matches doubled in length and one in eleven ran past 300
+  turns. `Whereabouts` is the attacking half: a foe that can see it is in the bot's reach is expected
+  to move (`FlinchStay` it holds), and one still out of its own reach to step towards the bot
+  (`ChaseShare`). So a Knight walking straight at an Archer gets the arrow on the tile it walks onto,
+  as a person leading the shot would place it.
+
+**Endgames can still stall.** The final ring never closes, and waiting heals, so two dodgers inside it
+can outlast the mist. About 2% of 4-player bot matches pass 300 turns, nearly all of them two melee
+fighters or two Mages dancing. That is a rule gap, not a bot bug: people can do it too.
 
 ## Match summary
 

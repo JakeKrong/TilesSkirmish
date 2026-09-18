@@ -1459,6 +1459,41 @@ wants to land on its own; the other is a record to be read at leisure. The `Resu
 buttons are centred, so the entire left edge of that screen was empty anyway. Built by
 `TilesSkirmish/Rebuild Result Summary`.
 
+Rows are in the order people **lasted**: the winner, anyone still standing, then everyone else by
+the turn they fell or left, latest first (`StandingOrder`). They used to be in seat order, which is
+the order people happened to join the hall and put the winner wherever they had sat down.
+
+### Damage and kills
+
+The **bottom-right corner** holds the viewer's own damage dealt, damage taken and kills
+(`YourTallies`), and nothing for a spectator, since a row of zeros would say they fought and did
+nothing. The log gets the table for every seat, in the record's order (`MatchTallies`), because it is
+what a playtest pastes, and balance is read across the room rather than from one seat:
+
+```
+                       Dealt  Taken  Kills
+  Bot Brenna              39      0      0
+  Bot Cedric              44     29      1
+```
+
+These, unlike the rest of the summary, are **not** derivable on every client: only the host knows
+who landed which blow. `Strike` records it per attacker and victim for the turn (`blowsBy`), and
+`Tally` folds that into three running totals on each `UnitState`, which travel **whole** in every
+turn payload (and in the resync a late joiner gets) rather than as the turn's increment. So a host
+that takes the room over mid-match carries on from the last numbers everyone received instead of
+from zero.
+
+- **Damage** is as landed, after cover and guard, and uncapped by the health that was left, which
+  is the figure the pop-ups show. Taken includes the mist. Waiting heals, so a unit can take more
+  than its maximum over a match.
+- **A kill** belongs to whoever landed the most on the fallen that turn. Blows are simultaneous, so
+  "the last hit" means nothing, and crediting everyone who touched them would count one death
+  several times. Ties go to the lower seat. A death the mist alone caused is nobody's kill.
+
+The opening broadcast sends these, and the hiding marks, as empty arrays. At the muster `Units` is
+still the previous match's roster, so packing it handed the last match's hiding timers to whoever
+now sat in each seat.
+
 **Region.** With `FixedRegion` blank each client pings and picks its own lowest-latency region, and
 rooms do not span regions - two players in different parts of the world both "enter the hall" and
 never see each other, and a room code from one region finds nothing in another. `LobbyUI.fixedRegion` pins everyone to one cluster (default `asia`). It is an

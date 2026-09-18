@@ -114,6 +114,10 @@ namespace TilesSkirmish
                  "result text so turn counts do not sit directly under 'Victory.'")]
         public TMP_Text matchSummaryText;
 
+        [Tooltip("Your own damage dealt, damage taken and kills, in the bottom-right corner of the " +
+                 "result screen.")]
+        public TMP_Text matchStatsText;
+
         [Header("Icons")]
         public Sprite[] terrainIcons;   // indexed by TerrainType
 
@@ -190,6 +194,8 @@ namespace TilesSkirmish
             if (forfeitButton == null) missing.Add("forfeitButton");
             if (addBotButton == null) missing.Add("addBotButton");
             if (removeBotButton == null) missing.Add("removeBotButton");
+            if (matchSummaryText == null) missing.Add("matchSummaryText");
+            if (matchStatsText == null) missing.Add("matchStatsText");
             if (terrainIcons == null || terrainIcons.Length == 0) missing.Add("terrainIcons");
             if (missing.Count == 0) return;
 
@@ -952,8 +958,8 @@ namespace TilesSkirmish
         /// </summary>
         void ShowSummary()
         {
-            if (matchSummaryText == null) return;
-            matchSummaryText.text = Ink.Tint(Ink.Mute, match.MatchSummary());
+            if (matchSummaryText != null) matchSummaryText.text = Ink.Tint(Ink.Mute, match.MatchSummary());
+            if (matchStatsText != null) matchStatsText.text = Ink.Tint(Ink.Mute, match.YourTallies());
         }
 
         static string ResultKeys()

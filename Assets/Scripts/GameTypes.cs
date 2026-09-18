@@ -509,6 +509,13 @@ namespace TilesSkirmish
         /// </summary>
         public const string Cover = "#D97828";
 
+        /// <summary>
+        /// Someone going where you cannot see them, and coming back. Its own colour so a hiding
+        /// reads as one thread through the log: you can find the line it started on and see
+        /// whether the line that ends it has come yet.
+        /// </summary>
+        public const string Shadow = "#B39DDB";
+
         /// <summary>A measurement with no good or bad in it: range, sight, distance.</summary>
         public const string Cool = "#7FC7E8";
 
@@ -533,5 +540,45 @@ namespace TilesSkirmish
         }
 
         public static string Bold(string body) { return "<b>" + body + "</b>"; }
+
+        /// <summary>
+        /// Stable per-player colour, so you can tell two Knights apart. It is the ring under the
+        /// unit on the board and the name in the log, which is what lets you read "the Knight
+        /// with the teal ring hit you" off the log without cross-referencing a roster.
+        /// </summary>
+        public static Color PlayerColor(int actorNumber)
+        {
+            float hue = Mathf.Repeat(actorNumber * 0.37f, 1f);
+            Color c = Color.HSVToRGB(hue, 0.62f, 0.95f);
+            c.a = 0.85f;
+            return c;
+        }
+
+        /// <summary>
+        /// A name in the log: bold, in the colour of that unit's ring. Nicknames are typed by
+        /// players, so the name itself is not parsed - a nick of "&lt;size=300&gt;" is a nick,
+        /// not an instruction to the log.
+        ///
+        /// The log is one string built on the host, so this cannot know who is reading it and
+        /// colours everyone as others see them. <see cref="MarkYou"/> repaints the reader's own
+        /// name on arrival, which only works because this is deterministic: the client rebuilds
+        /// the exact string the host wrote and swaps it.
+        /// </summary>
+        public static string Name(int actorNumber, string nick)
+        {
+            return NameIn("#" + ColorUtility.ToHtmlStringRGB(PlayerColor(actorNumber)), nick);
+        }
+
+        /// <summary>Your own name in the log, in the gold of your own ring.</summary>
+        public static string MarkYou(string log, int actorNumber, string nick)
+        {
+            if (string.IsNullOrEmpty(log) || string.IsNullOrEmpty(nick)) return log;
+            return log.Replace(Name(actorNumber, nick), NameIn(You, nick));
+        }
+
+        static string NameIn(string hex, string nick)
+        {
+            return "<b><color=" + hex + "><noparse>" + nick + "</noparse></color></b>";
+        }
     }
 }

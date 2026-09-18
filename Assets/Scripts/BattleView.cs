@@ -1012,7 +1012,7 @@ namespace TilesSkirmish
                 // above - the ring is what pins it down.
                 Color ring = bird.OwnerActor == localActor
                     ? new Color(1f, 0.85f, 0.30f, 0.75f)
-                    : PlayerColor(bird.OwnerActor) * new Color(1f, 1f, 1f, 0.75f);
+                    : Ink.PlayerColor(bird.OwnerActor) * new Color(1f, 1f, 1f, 0.75f);
 
                 PaintAt(overlayRoot, markerSprite, ref used, ground + new Vector3(0f, -tileSize * 0.10f, 0f),
                     ring, 8, new Vector2(tileSize * 0.40f, tileSize * 0.17f), 0f);
@@ -1901,7 +1901,7 @@ namespace TilesSkirmish
                 rings[i].transform.localScale = new Vector3(tileSize * 0.62f, tileSize * 0.26f, 1f);
                 // The ring fades with the figure. Leaving it solid would keep pointing at exactly the
                 // unit the woods are meant to be hiding.
-                Color ring = isLocal ? new Color(1f, 0.85f, 0.30f, 0.95f) : PlayerColor(unit.ActorNumber);
+                Color ring = isLocal ? new Color(1f, 0.85f, 0.30f, 0.95f) : Ink.PlayerColor(unit.ActorNumber);
                 ring.a *= hidden * vanished;
                 rings[i].color = ring;
             }
@@ -2146,15 +2146,6 @@ namespace TilesSkirmish
         static Sprite SpriteForUnit(UnitClass unitClass, UnitPose pose)
         {
             return ClassLibrary.Get(unitClass).SpriteFor(pose);
-        }
-
-        /// <summary>Stable per-player colour so you can tell two Knights apart.</summary>
-        public static Color PlayerColor(int actorNumber)
-        {
-            float hue = Mathf.Repeat(actorNumber * 0.37f, 1f);
-            Color c = Color.HSVToRGB(hue, 0.62f, 0.95f);
-            c.a = 0.85f;
-            return c;
         }
     }
 }

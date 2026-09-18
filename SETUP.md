@@ -466,10 +466,25 @@ grey is the wording around the figure that matters.
 | `#FFB13C` bold | "The mists close in. Safe ground shrinks to *n* - the final ring." |
 | `#E8C46A` | "The mists stir. Safe ground shrinks at the end of this turn." |
 | `#E8C46A` | "The mists stir. Safe ground shrinks to the final ring at the end of this turn." |
-| `#FF6B5A` | "*name* is withering in the mist (*n*)." |
+| `#FF6B5A` | "*name* is withering in the mist for **n**." |
+| `#E5736A` bold | "*name* falls to *name*." - the killer is `KillerOf`, the rule the match record counts kills by |
+| `#FF6B5A` bold | "*name* is taken by the mist." |
+| `#B39DDB` (`Shadow`) | "*name* melts into shadow." / "*name* is out of the shadows." |
+| `#9AA0AB` (`Mute`) | Blocked shots, shielded blows, shoves, downed birds, someone leaving |
 
 The warning line is appended after `TurnNumber++` in `ResolveTurn`, so it describes the turn
 players are about to plan rather than the one just resolved.
+
+Inside the lines, three things always look the same:
+
+- **Names** (`Ink.Name`) are bold, in the colour of the ring under that unit on the board
+  (`Ink.PlayerColor`, which the ring reads too), so a log line can be matched to a piece without a
+  roster. Your own name is gold, as your ring is. The host writes one log for everyone, so it
+  cannot know who is reading; it colours everyone as others see them, and each client swaps its
+  own name for the gold one on arrival (`Ink.MarkYou`). That swap is an exact string replace, which
+  is why `Name` must stay deterministic. Nicknames are wrapped in `<noparse>` because players type them.
+- **Damage figures** are bold `Bad` red: "*name* hits *name* for **7**."
+- **Skill names** are bold: "*name* looses **Fireball**."
 
 ## Architecture
 
@@ -513,7 +528,7 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 ## Knobs
 
 - Turn length, map size, zone pacing and the final safe radius (`finalZoneRadius`) → the **Match**
-  object in the Game scene.
+  object in the Game scene. `botsOnlyPlanningSeconds` is the shorter window once only bots stand.
 - Class stats, skills and passives → `Assets/Resources/Classes/Class_*.asset`, in the Inspector.
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
@@ -1049,6 +1064,19 @@ While the room is being claimed the top bar reads *"waiting for the host..."* in
 frozen at 0.0s. That is the part that matters most: the stall was always survivable, but it was
 never legible.
 
+### When only bots are left
+
+Once every unit still standing is a bot, the planning window drops from `planningSeconds` to
+`botsOnlyPlanningSeconds` (1.5s): nobody alive is choosing anything, and the fallen are only
+watching. Playback is untouched.
+
+The length is derived, not sent - `PlanningSeconds` reads only who is alive and who is a bot - and
+that has one consequence. Every client splits the shared deadline into playback and planning with
+this figure, so it must agree everywhere, and clients judge it from the board *after* the turn.
+The host therefore sets the deadline a second time at the end of `ResolveTurn`, once its own board
+matches what it is about to send. Claimed only from the pre-turn board, the turn the last person
+fell would have given the host a five-second window and everyone else a 1.5-second one.
+
 ## Tile inspector
 
 The panel under your unit describes whatever the pointer is over - or, while aiming by keyboard,
@@ -1414,6 +1442,19 @@ And then the dodge, which is two halves that only work together:
   to move (`FlinchStay` it holds), and one still out of its own reach to step towards the bot
   (`ChaseShare`). So a Knight walking straight at an Archer gets the arrow on the tile it walks onto,
   as a person leading the shot would place it.
+
+**Rogues vanished from the bots' minds, too.** A bot forgets someone it lost sight of when it looks
+at the tile they were on and finds it empty - and a hidden unit's tile always looks empty. So the
+bot watching a Rogue vanish looked at the tile, saw nobody, and forgot the Rogue the same turn it
+hid. That the Rogue is hidden is public (the log says *melts into shadow* and *out of the shadows*,
+and the shroud lasts a fixed three turns), so a bot may know it; *where* is not. A hidden foe is now
+kept, not forgotten by looking, and spread evenly over every tile it could have reached since it was
+last seen (`HidingReach`: the vanish step, plus its longest stride for each other turn), less the
+tiles the bot can see someone else standing on, with the mist weighed at a fifth
+(`MistHiding`) because it would be paying to stand there. Every blow a bot considers reads that
+spread through `Whereabouts`, and the Mage's Bolt is weighed on each tile of it. In the open it is a
+thin guess and rarely worth a blind swing; in the final ring it is a handful of tiles, worth a
+blind swing.
 
 **Endgames can still stall.** The final ring never closes, and waiting heals, so two dodgers inside it
 can outlast the mist. About 2% of 4-player bot matches pass 300 turns, nearly all of them two melee

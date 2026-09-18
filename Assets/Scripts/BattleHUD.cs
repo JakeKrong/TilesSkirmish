@@ -255,7 +255,8 @@ namespace TilesSkirmish
 
             if (match.Phase != MatchPhase.Planning) return;
 
-            float fraction = match.planningSeconds <= 0f ? 0f : match.TimeLeft / match.planningSeconds;
+            float window = match.PlanningSeconds;
+            float fraction = window <= 0f ? 0f : match.TimeLeft / window;
             timerFill.fillAmount = Mathf.Clamp01(fraction);
 
             // A host that has stopped resolving leaves the clock sitting on 0.0s, which reads as

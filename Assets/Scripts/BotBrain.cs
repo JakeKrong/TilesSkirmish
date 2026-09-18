@@ -56,6 +56,12 @@ namespace TilesSkirmish
         /// <summary>Upper bound on the noise added to each score, in hit points.</summary>
         const float Noise = 0.6f;
 
+        /// <summary>
+        /// How much less likely a hidden enemy is to be waiting in the mist than on safe ground.
+        /// Not zero - a Rogue can spend a turn of it to stay unseen - but it is paying to stand there.
+        /// </summary>
+        const float MistHiding = 0.2f;
+
         class Sighting
         {
             public int Cell;
@@ -82,6 +88,16 @@ namespace TilesSkirmish
             public ClassDef Def;
             public int Cell;
             public int Age;   // 0 when in sight this turn
+
+            /// <summary>
+            /// Unseen by the rules rather than out of sight, so it could be on any tile it can reach
+            /// from <see cref="Cell"/> - see <see cref="HidingWeight"/>. Reach and Spread only mean
+            /// anything while this is set: how far it could have got, and the total weight of the
+            /// tiles it could be on, so each tile's share is one division.
+            /// </summary>
+            public bool Hidden;
+            public int Reach;
+            public float Spread;
         }
 
         readonly MatchController match;
@@ -196,7 +212,11 @@ namespace TilesSkirmish
                     continue;
                 }
 
-                bool inSight = memory.Fog.IsVisible(other.Cell) && !match.IsHiddenFrom(other, me.ActorNumber);
+                // Whether an enemy is hidden is public even though where it is is not: the log says
+                // when it melts into shadow and when it comes out, and the shroud lasts a fixed
+                // number of turns. So a bot may know that much, as anyone reading the log does.
+                bool hidden = match.IsHiddenFrom(other, me.ActorNumber);
+                bool inSight = !hidden && memory.Fog.IsVisible(other.Cell);
                 Sighting seen;
 
                 if (inSight)
@@ -208,9 +228,13 @@ namespace TilesSkirmish
                 }
                 else if (memory.Seen.TryGetValue(other.ActorNumber, out seen))
                 {
-                    // Looking at the spot and finding it empty is as good as forgetting.
+                    // Looking at the spot and finding it empty is as good as forgetting - except for
+                    // someone hidden, whose tile looks empty whether they are on it or not. Without
+                    // that exception a bot looked straight at the tile a Rogue had just vanished
+                    // from, saw nobody, and forgot it existed the turn it hid - the one moment a
+                    // person watching would be surest it was close by.
                     bool stale = match.TurnNumber - seen.Turn > MemoryTurns;
-                    if (stale || memory.Fog.IsVisible(seen.Cell))
+                    if (stale || (!hidden && memory.Fog.IsVisible(seen.Cell)))
                     {
                         memory.Seen.Remove(other.ActorNumber);
                         continue;
@@ -221,14 +245,65 @@ namespace TilesSkirmish
                     continue;
                 }
 
-                foes.Add(new Foe
+                var foe = new Foe
                 {
                     Unit = other,
                     Def = ClassLibrary.Get(other.Class),
                     Cell = seen.Cell,
                     Age = match.TurnNumber - seen.Turn,
-                });
+                    Hidden = hidden,
+                };
+
+                if (hidden)
+                {
+                    foe.Reach = HidingReach(foe.Def, foe.Age);
+                    match.Map.CellsInRange(foe.Cell, foe.Reach, area);
+                    for (int c = 0; c < area.Count; c++) foe.Spread += HidingWeight(foe, area[c]);
+                }
+
+                foes.Add(foe);
             }
+        }
+
+        /// <summary>
+        /// How far a hidden enemy can be from where it was last seen: the step it vanished with,
+        /// plus its longest stride for every other turn since. Only one of those turns can have
+        /// been the vanish - the cooldown outlasts the memory.
+        /// </summary>
+        static int HidingReach(ClassDef foe, int age)
+        {
+            int step = 0, stride = foe.MoveRange;
+            for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+            {
+                SkillDef skill = foe.SkillAt(s);
+                if (skill == null) continue;
+                if (skill.Kind == SkillKind.Vanish) step = Mathf.Max(step, skill.Range);
+                else if (skill.Kind == SkillKind.Dash || skill.Kind == SkillKind.Teleport)
+                    stride = Mathf.Max(stride, skill.Range);
+            }
+            return step + Mathf.Max(0, age - 1) * stride;
+        }
+
+        /// <summary>
+        /// How much a hidden enemy's whereabouts favour <paramref name="cell"/>: nothing where it
+        /// cannot be, less in the mist it would be paying to stand in.
+        ///
+        /// The mist is what makes this worth having. In the final ring the tiles a Rogue can hide
+        /// on without withering are a handful, less the ones the bot can see someone else standing
+        /// on, so a blind swing there has real odds - and a person in the bot's seat would take it.
+        /// </summary>
+        float HidingWeight(Foe foe, int cell)
+        {
+            BattleMap map = match.Map;
+            if (!map.IsPassable(cell) || map.Distance(foe.Cell, cell) > foe.Reach) return 0f;
+
+            // Two units never share a tile, so one the bot can see standing there rules it out.
+            int occupant = match.UnitAt(cell);
+            if (occupant >= 0 && memory.Fog.IsVisible(cell)
+                && !match.IsHiddenFrom(match.Units[occupant], me.ActorNumber))
+                return 0f;
+
+            return match.IsInZone(cell) ? 1f : MistHiding;
         }
 
         /// <summary>
@@ -421,6 +496,20 @@ namespace TilesSkirmish
                     // remembered position, at odds that fall the longer ago it was seen.
                     for (int i = 0; i < foes.Count; i++)
                     {
+                        // And it is the answer to hiding - any blow drags a hidden unit out - so
+                        // against one it is weighed on every tile the unit could be on, not only
+                        // the one it vanished from.
+                        if (foes[i].Hidden)
+                        {
+                            match.Map.CellsInRange(foes[i].Cell, foes[i].Reach, area);
+                            for (int c = 0; c < area.Count; c++)
+                            {
+                                float guess = StrikeValue(area[c], skill.Damage, skill.Cover, 0.55f);
+                                if (guess > 0f) Offer(order, area[c], stay + guess);
+                            }
+                            continue;
+                        }
+
                         float chance = foes[i].Age == 0 ? 0.55f : 0.4f / foes[i].Age;
                         float value = StrikeValue(foes[i].Cell, skill.Damage, skill.Cover, chance);
                         if (value > 0f) Offer(order, foes[i].Cell, stay + value);
@@ -514,6 +603,9 @@ namespace TilesSkirmish
         float Whereabouts(Foe foe, int cell)
         {
             BattleMap map = match.Map;
+
+            // Hidden: an even guess across everywhere it could have slipped to since.
+            if (foe.Hidden) return foe.Spread > 0f ? HidingWeight(foe, cell) / foe.Spread : 0f;
 
             // A memory is a guess at the one tile it was seen on, fading with age.
             if (foe.Age > 0) return cell == foe.Cell ? 0.4f / foe.Age : 0f;
@@ -795,7 +887,8 @@ namespace TilesSkirmish
         bool NearAFoe(int cell, int radius)
         {
             for (int i = 0; i < foes.Count; i++)
-                if (match.Map.Distance(cell, foes[i].Cell) <= radius) return true;
+                if (match.Map.Distance(cell, foes[i].Cell) <= radius + (foes[i].Hidden ? foes[i].Reach : 0))
+                    return true;
             return false;
         }
 

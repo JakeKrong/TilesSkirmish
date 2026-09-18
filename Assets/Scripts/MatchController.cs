@@ -202,6 +202,13 @@ namespace TilesSkirmish
         readonly Dictionary<int, int> fellOnTurn = new Dictionary<int, int>();
         readonly Dictionary<int, int> leftOnTurn = new Dictionary<int, int>();
 
+        /// <summary>
+        /// What each attacker landed on each victim this turn, victim-major, sized to the roster. Set
+        /// only while the host resolves: it is what turns a death into a kill for someone, and
+        /// <see cref="Strike"/> is the one place that knows who hit whom.
+        /// </summary>
+        int[] blowsBy;
+
         const float SwingAt = 0.15f;
         const float ImpactAt = 0.42f;
 
@@ -465,7 +472,7 @@ namespace TilesSkirmish
 
             // Also to the log, so it survives on whichever client can be bothered to look: the
             // player log on a desktop build, the browser console on WebGL.
-            Debug.Log(MatchSummary());
+            Debug.Log(MatchSummary() + "\n" + MatchTallies());
         }
 
         /// <summary>
@@ -493,9 +500,10 @@ namespace TilesSkirmish
               .Append(TurnNumber).Append(TurnNumber == 1 ? " turn" : " turns")
               .Append(" (~").Append(seconds / 60).Append("m").Append(seconds % 60).Append("s)");
 
-            for (int i = 0; i < Units.Count; i++)
+            int[] order = StandingOrder();
+            for (int k = 0; k < order.Length; k++)
             {
-                UnitState unit = Units[i];
+                UnitState unit = Units[order[k]];
                 sb.Append('\n').Append("  ").Append(unit.Nick)
                   .Append(" (").Append(ClassLibrary.Get(unit.Class).Name).Append(") ");
 
@@ -508,6 +516,83 @@ namespace TilesSkirmish
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Seats in the order they lasted: the winner, anyone still standing, then everyone else by
+        /// the turn they fell or left, latest first. Seat order was the order people happened to
+        /// join the hall, which put the winner wherever they had sat down. Ties keep seat order.
+        /// </summary>
+        int[] StandingOrder()
+        {
+            var order = new int[Units.Count];
+            var lasted = new int[Units.Count];
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                order[i] = i;
+
+                int turn;
+                UnitState unit = Units[i];
+                if (unit.ActorNumber == WinnerActor) lasted[i] = int.MaxValue;
+                else if (leftOnTurn.TryGetValue(unit.ActorNumber, out turn)) lasted[i] = turn;
+                else if (fellOnTurn.TryGetValue(unit.ActorNumber, out turn)) lasted[i] = turn;
+                else if (unit.Alive) lasted[i] = int.MaxValue - 1;
+                else lasted[i] = -1;
+            }
+
+            // Insertion sort: eight seats at most, and it is stable, which Array.Sort is not.
+            for (int i = 1; i < order.Length; i++)
+            {
+                int seat = order[i], j = i - 1;
+                while (j >= 0 && lasted[order[j]] < lasted[seat]) { order[j + 1] = order[j]; j--; }
+                order[j + 1] = seat;
+            }
+            return order;
+        }
+
+        /// <summary>
+        /// Damage dealt, damage taken and kills for every seat, in the order of
+        /// <see cref="MatchSummary"/>, padded into columns for the log. The screen shows only the
+        /// viewer's own (<see cref="YourTallies"/>); the log keeps the whole table because it is
+        /// what a playtest pastes, and balance is read across the room, not from one seat.
+        /// </summary>
+        public string MatchTallies()
+        {
+            var sb = new StringBuilder();
+            AppendTallyRow(sb, "", "Dealt", "Taken", "Kills");
+
+            int[] order = StandingOrder();
+            for (int k = 0; k < order.Length; k++)
+            {
+                UnitState unit = Units[order[k]];
+                sb.Append('\n');
+                AppendTallyRow(sb, unit.Nick, unit.DamageDealt.ToString(),
+                    unit.DamageTaken.ToString(), unit.Kills.ToString());
+            }
+            return sb.ToString();
+        }
+
+        static void AppendTallyRow(StringBuilder sb, string name, string dealt, string taken, string kills)
+        {
+            sb.Append("  ").Append(name.PadRight(20)).Append(dealt.PadLeft(6))
+              .Append(taken.PadLeft(7)).Append(kills.PadLeft(7));
+        }
+
+        /// <summary>
+        /// The viewer's own damage dealt, damage taken and kills, for the result screen's corner,
+        /// with the figures in a column of their own. Empty for anyone without a unit in the match -
+        /// a spectator has no numbers, and a row of zeros would say they fought and did nothing.
+        /// </summary>
+        public string YourTallies()
+        {
+            int index = LocalUnitIndex();
+            if (index < 0 || index >= Units.Count) return string.Empty;
+
+            UnitState unit = Units[index];
+            return "Damage dealt<pos=80%>" + unit.DamageDealt
+                   + "\nDamage taken<pos=80%>" + unit.DamageTaken
+                   + "\nKills<pos=80%>" + unit.Kills;
         }
 
         bool AudibleAt(int index)
@@ -1153,10 +1238,17 @@ namespace TilesSkirmish
             int[] birdOwners, birdCells;
             PackBirds(out birdOwners, out birdCells);
 
+            // At the muster Units is still the *previous* match's roster - ApplyMatchState replaces it
+            // when this arrives - so packing it would hand the last match's hiding timers and totals to
+            // whoever now sits in each seat. On turn 0 nothing has happened yet, so nothing is sent.
+            bool opening = turn == 0;
+
             var payload = new object[]
             {
                 seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, turn, nextDeadline,
-                birdOwners, birdCells, PackMarks()
+                birdOwners, birdCells,
+                opening ? new int[0] : PackMarks(),
+                opening ? new int[0] : PackTallies()
             };
 
             var options = targetActor > 0
@@ -1237,6 +1329,7 @@ namespace TilesSkirmish
 
             UnpackBirds((int[])d[12], (int[])d[13]);
             UnpackMarks((int[])d[14]);
+            if (d.Length > 15) UnpackTallies((int[])d[15]);
 
             submittedOrders.Clear();
             bots.Forget();
@@ -1326,6 +1419,65 @@ namespace TilesSkirmish
             }
         }
 
+        /// <summary>
+        /// Adds the turn to the running totals. A death is a kill for whoever landed the most on
+        /// the fallen this turn - blows are simultaneous, so "the last hit" means nothing here, and
+        /// crediting everyone who touched them would count one death several times. The mist is
+        /// nobody, so a death it alone caused is nobody's kill; ties go to the lower seat, which is
+        /// arbitrary but agreed, since only the host decides it.
+        /// </summary>
+        void Tally(int[] damage, byte[] startAlive)
+        {
+            int count = Units.Count;
+            for (int victim = 0; victim < count; victim++)
+            {
+                Units[victim].DamageTaken += damage[victim];
+
+                int killer = -1, most = 0;
+                for (int attacker = 0; attacker < count; attacker++)
+                {
+                    int landed = blowsBy[victim * count + attacker];
+                    Units[attacker].DamageDealt += landed;
+                    if (landed > most) { most = landed; killer = attacker; }
+                }
+
+                bool fell = startAlive[victim] != 0 && !Units[victim].Alive;
+                if (fell && killer >= 0) Units[killer].Kills++;
+            }
+        }
+
+        // The totals ride as one flat array of three per unit, like the marks below, so a fourth
+        // figure is a wider stride rather than another field in two payloads.
+
+        const int TalliesStride = 3;
+
+        int[] PackTallies()
+        {
+            var packed = new int[Units.Count * TalliesStride];
+            for (int i = 0; i < Units.Count; i++)
+            {
+                packed[i * TalliesStride] = Units[i].DamageDealt;
+                packed[i * TalliesStride + 1] = Units[i].DamageTaken;
+                packed[i * TalliesStride + 2] = Units[i].Kills;
+            }
+            return packed;
+        }
+
+        void UnpackTallies(int[] packed)
+        {
+            if (packed == null) return;
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                int at = i * TalliesStride;
+                if (at + 2 >= packed.Length) break;
+
+                Units[i].DamageDealt = packed[at];
+                Units[i].DamageTaken = packed[at + 1];
+                Units[i].Kills = packed[at + 2];
+            }
+        }
+
         /// <summary>Only living birds are sent; a bird that died this turn simply stops appearing.</summary>
         void PackBirds(out int[] owners, out int[] cells)
         {
@@ -1405,6 +1557,8 @@ namespace TilesSkirmish
             // nothing here - it travels in the payload for the view to animate.
             var shoved = new int[count];
 
+            blowsBy = new int[count * count];
+
             DropDepartedPlayers(log);
 
             // Bots decide here, against the board as it stands before anything resolves - the same
@@ -1432,6 +1586,8 @@ namespace TilesSkirmish
             ResolveZone(damage, log);
             var healed = new int[count];
             ApplyDamage(acting, damage, healed, log);
+            Tally(damage, startAlive);
+            blowsBy = null;
 
             // Birds are placed after the blows land, so one cast the same turn an enemy happens to
             // strike that tile is not thrown away before it has seen anything. Birds already on the
@@ -1820,6 +1976,7 @@ namespace TilesSkirmish
             }
 
             damage[victim] += dealt;
+            if (blowsBy != null) blowsBy[victim * Units.Count + attacker] += dealt;
             log.AppendLine(Units[attacker].Nick + " " + verb + " " + Units[victim].Nick + " for " + dealt + ".");
         }
 
@@ -2030,7 +2187,8 @@ namespace TilesSkirmish
             var payload = new object[]
             {
                 TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
-                nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks(), shoved, healthChange
+                nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks(), shoved, healthChange,
+                PackTallies()
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -2116,6 +2274,7 @@ namespace TilesSkirmish
 
             UnpackBirds((int[])d[13], (int[])d[14]);
             UnpackMarks((int[])d[15]);
+            if (d.Length > 18) UnpackTallies((int[])d[18]);
 
             HitCells.Clear();
             HitCells.AddRange(hits);

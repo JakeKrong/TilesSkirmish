@@ -552,7 +552,8 @@ public static class UiBuilder
     }
 
     /// <summary>
-    /// The match record in the bottom-left corner of the result screen.
+    /// The match record in the bottom-left corner of the result screen, and your own damage and
+    /// kills in the bottom-right.
     ///
     /// A corner rather than the middle: the ResultCard and both buttons are centred, so the whole
     /// left edge of that screen is empty, and a turn-by-turn record has no business sitting under
@@ -576,8 +577,15 @@ public static class UiBuilder
         RectTransform summary = Place(panel, "MatchSummary", 30f, 28f, 520f, 150f, bottomLeft, bottomLeft);
         Label(summary, body, 15, "", TextAlignmentOptions.BottomLeft, new Color(0.62f, 0.61f, 0.58f));
 
+        // Its twin in the other corner: the same inset, type and colour, narrower because it only
+        // ever holds three short rows.
+        var bottomRight = new Vector2(1f, 0f);
+        RectTransform stats = Place(panel, "MatchStats", -30f, 28f, 190f, 150f, bottomRight, bottomRight);
+        Label(stats, body, 15, "", TextAlignmentOptions.BottomLeft, new Color(0.62f, 0.61f, 0.58f));
+
         var so = new SerializedObject(hud);
         so.FindProperty("matchSummaryText").objectReferenceValue = summary.GetComponent<TMP_Text>();
+        so.FindProperty("matchStatsText").objectReferenceValue = stats.GetComponent<TMP_Text>();
         so.ApplyModifiedPropertiesWithoutUndo();
 
         EditorSceneManager.MarkSceneDirty(scene);

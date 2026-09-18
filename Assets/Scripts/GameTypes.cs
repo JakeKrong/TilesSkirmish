@@ -271,6 +271,17 @@ namespace TilesSkirmish
         /// <summary>Turns left on each skill slot, indexed the same way as ClassDef.Skills.</summary>
         public int[] Cooldowns = new int[ClassLibrary.MaxSkills];
 
+        /// <summary>
+        /// Running totals for the result screen. Counted by the host as blows land and carried
+        /// whole in every turn payload rather than as the turn's increment, so a host that takes the
+        /// room over mid-match carries on from the last numbers everyone received instead of from
+        /// zero. Damage is as landed, after cover - the same figure the pop-ups show - and taken
+        /// includes the mist. Nothing reads these during a turn.
+        /// </summary>
+        public int DamageDealt;
+        public int DamageTaken;
+        public int Kills;
+
         public bool Hidden { get { return Alive && InvisibleTurns > 0; } }
     }
 

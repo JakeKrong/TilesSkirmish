@@ -39,6 +39,20 @@ namespace TilesSkirmish
         /// <summary>What finishing someone is worth beyond the damage itself. Battle royales are won by kills.</summary>
         const float KillBonus = 12f;
 
+        /// <summary>
+        /// Chance an enemy who can see the bot aims at the tile it steps to rather than the one it
+        /// was seen on. Not zero: a player who has watched a Knight close for three turns leads it.
+        /// </summary>
+        const float LeadChance = 0.3f;
+
+        /// <summary>
+        /// The same guess from the attacking side: how likely a foe that sees the bot's threat is
+        /// to hold its ground anyway, and how much of the rest goes to the steps that close on the
+        /// bot when the foe is out of its own reach. See <see cref="Whereabouts"/>.
+        /// </summary>
+        const float FlinchStay = 0.4f;
+        const float ChaseShare = 0.7f;
+
         /// <summary>Upper bound on the noise added to each score, in hit points.</summary>
         const float Noise = 0.6f;
 
@@ -76,6 +90,12 @@ namespace TilesSkirmish
         readonly List<Foe> foes = new List<Foe>();
         readonly List<int> candidates = new List<int>();
         readonly List<int> area = new List<int>();
+
+        /// <summary>
+        /// BlastSpill's own list, so scoring a position can never clobber a footprint
+        /// <see cref="ConsiderSkill"/> is still reading.
+        /// </summary>
+        readonly List<int> spillArea = new List<int>();
 
         /// <summary>
         /// Tiles bots have already chosen to walk to this turn. Two bots of equal Strength stepping
@@ -467,9 +487,10 @@ namespace TilesSkirmish
             float value = 0f;
             for (int i = 0; i < foes.Count; i++)
             {
-                if (foes[i].Cell != cell) continue;
+                float whereabouts = Whereabouts(foes[i], cell);
+                if (whereabouts <= 0f) continue;
 
-                float odds = foes[i].Age == 0 ? chance : chance * 0.4f / foes[i].Age;
+                float odds = chance * whereabouts;
                 int dealt = match.DamageAfterCover(damage, me.Cell, cell, cover, false);
                 if (dealt <= 0) continue;
 
@@ -477,6 +498,85 @@ namespace TilesSkirmish
                 if (dealt >= foes[i].Unit.Hp) value += odds * KillBonus;
             }
             return value;
+        }
+
+        /// <summary>
+        /// How likely <paramref name="foe"/> is to be standing on <paramref name="cell"/> once moves
+        /// resolve - the other half of the dodge <see cref="ThreatAt"/> credits.
+        ///
+        /// With only that half, bots learned that a step aside beats standing in the line of fire
+        /// and never learned that the other side knows it too. Everyone under threat stepped, every
+        /// blow went to the tile its target had just left, and the last two in the final ring could
+        /// trade misses for two hundred turns. A foe who can see it is in the bot's reach is now
+        /// expected to move, and one still closing on the bot to step towards it, which is what
+        /// a player leading a shot is reasoning.
+        /// </summary>
+        float Whereabouts(Foe foe, int cell)
+        {
+            BattleMap map = match.Map;
+
+            // A memory is a guess at the one tile it was seen on, fading with age.
+            if (foe.Age > 0) return cell == foe.Cell ? 0.4f / foe.Age : 0f;
+
+            if (!Pressed(foe)) return cell == foe.Cell ? 1f : 0f;
+            if (cell == foe.Cell) return FlinchStay;
+
+            int step = map.Distance(foe.Cell, cell);
+            if (step > foe.Def.MoveRange || !CouldStepTo(foe, cell)) return 0f;
+
+            // Where it could go, and which of those close on the bot.
+            bool closing = map.Distance(foe.Cell, me.Cell) > foe.Def.AttackRange;
+            int nearest = int.MaxValue, nearestCount = 0, total = 0;
+
+            match.Map.CellsInRange(foe.Cell, foe.Def.MoveRange, stepScratch);
+            for (int i = 0; i < stepScratch.Count; i++)
+            {
+                int c = stepScratch[i];
+                if (c == foe.Cell || !CouldStepTo(foe, c)) continue;
+                total++;
+
+                int d = map.Distance(c, me.Cell);
+                if (d < nearest) { nearest = d; nearestCount = 1; }
+                else if (d == nearest) nearestCount++;
+            }
+            if (total == 0) return 0f;
+
+            float moving = 1f - FlinchStay;
+            if (!closing || nearestCount == total) return moving / total;
+
+            bool towards = map.Distance(cell, me.Cell) == nearest;
+            return towards
+                ? moving * ChaseShare / nearestCount
+                : moving * (1f - ChaseShare) / (total - nearestCount);
+        }
+
+        readonly List<int> stepScratch = new List<int>();
+
+        /// <summary>
+        /// Whether the foe can see that the bot could hit it this turn, and so has a reason to
+        /// step. Reach is the longest of the bot's attack and damaging skills.
+        /// </summary>
+        bool Pressed(Foe foe)
+        {
+            if (!SeesMe(foe)) return false;
+
+            // A Bolt reaches anywhere, so it presses nobody in particular and is left out.
+            int reach = def.AttackRange;
+            for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+            {
+                SkillDef skill = def.SkillAt(s);
+                if (skill != null && skill.Damage > 0 && skill.Kind != SkillKind.Bolt
+                    && MatchController.SkillReady(me, s))
+                    reach = Mathf.Max(reach, skill.Range + skill.Radius);
+            }
+            return match.Map.Distance(me.Cell, foe.Cell) <= reach;
+        }
+
+        bool CouldStepTo(Foe foe, int cell)
+        {
+            if (!match.Map.IsPassable(cell)) return false;
+            int occupant = match.UnitAt(cell);
+            return occupant < 0 || match.Units[occupant] == foe.Unit;
         }
 
         /// <summary>
@@ -623,6 +723,15 @@ namespace TilesSkirmish
 
                 float weight = foe.Age == 0 ? 1f : 0.5f;
 
+                // Blows are aimed at tiles, and moves resolve before them - so an enemy who can see
+                // the bot aims at the tile it is standing on, and any other tile is only hit by a
+                // guess or by the edge of a blast aimed at this one. Scoring every tile in reach
+                // alike made stepping aside look no safer than standing still: a hurt Knight at the
+                // edge of a Mage's range saw a step closer as walking into the fire, stood where it
+                // was, and was shot on every turn it waited.
+                if (cell != me.Cell && SeesMe(foe))
+                    worst = Mathf.Max(worst * LeadChance, BlastSpill(foe, cell));
+
                 // People aim at what they can see. A hidden bot, or a tile out of that enemy's sight,
                 // is far less likely to be where the blow goes.
                 bool seen = distance <= foe.Def.Vision && map.HasLineOfSight(foe.Cell, cell);
@@ -632,6 +741,36 @@ namespace TilesSkirmish
                 total += worst * weight;
             }
             return total;
+        }
+
+        /// <summary>Whether this enemy can see the bot where it stands now, and so knows where to aim.</summary>
+        bool SeesMe(Foe foe)
+        {
+            if (me.Hidden) return false;
+            return match.Map.Distance(foe.Cell, me.Cell) <= foe.Def.Vision
+                   && match.Map.HasLineOfSight(foe.Cell, me.Cell);
+        }
+
+        /// <summary>
+        /// What a ready blast from this enemy, aimed at the bot's current tile, would still do on
+        /// <paramref name="cell"/>. A step out of a Fireball's centre can still be a step into its
+        /// cross, and only the resolver's own footprint can say which.
+        /// </summary>
+        float BlastSpill(Foe foe, int cell)
+        {
+            float spill = 0f;
+            for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+            {
+                SkillDef skill = foe.Def.SkillAt(s);
+                if (skill == null || skill.Kind != SkillKind.AreaBlast || skill.Damage <= 0
+                    || !MatchController.SkillReady(foe.Unit, s)) continue;
+                if (match.Map.Distance(foe.Cell, me.Cell) > skill.Range) continue;
+
+                match.BlastCells(skill, me.Cell, spillArea);
+                if (spillArea.Contains(cell))
+                    spill = Mathf.Max(spill, match.DamageAfterCover(skill.Damage, foe.Cell, cell, skill.Cover, false));
+            }
+            return spill;
         }
 
         /// <summary>

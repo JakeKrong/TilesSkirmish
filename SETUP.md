@@ -78,9 +78,9 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
-| Knight | 34 | 4 | 1 | 10 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 5 | 9 | 6 | **Volley** — 3×3 at range 5 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
-| Mage | 20 | 1 | 2 | 7 | 5 | **Fireball** — 3×3 at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 5 damage to any tile on the map, called down from above, and lights it (cd 4) |
+| Knight | 34 | 4 | 1 | 8 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
+| Archer | 22 | 2 | 5 | 10 | 6 | **Volley** — 3×3 at range 5 for 8, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
+| Mage | 20 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
@@ -146,6 +146,12 @@ count off in five seconds while also reading the board, and the difference betwe
 enemies and one is usually a single tile of placement.
 
 So the whole footprint lights up as you move the cursor, and stays lit once the order is in.
+
+The footprint's outline is the skill's own `SkillDef.Shape`: `Round` is everything within the
+radius, `Cross` keeps only the tiles in line with the centre. Fireball is a `Cross` - the target and
+its four neighbours. `MatchController.BlastCells` is the only reader, and the resolver, this
+preview, the fire drawn on impact and the bots all ask it, so changing a shape is an Inspector tick
+with nothing else to keep in step.
 
 **It is lighter, not fainter — and that distinction is the whole trick.** The obvious move is the
 one the cleave preview makes, dropping the tint's alpha, and here it produces nothing you can see:
@@ -416,25 +422,27 @@ not tell whether to brace for another shrink or start fighting for the ground th
 ### Reading the ring
 
 Standing in the mist costs health every single turn, so the board is emphatic about where it is
-rather than merely suggestive. Three cues, all in `BattleView`:
+rather than merely suggestive. Two cues, both in `BattleView`:
 
 | Cue | What it marks | Where |
 |---|---|---|
 | Burnt, slowly pulsing ground | Already dead — you lose HP here every turn | `RenderTiles` |
-| Salmon tile outline | The innermost safe ring: the wall you must not step past | `RenderZone` → `IsZoneWall` |
-| Amber pulsing outline | Safe *now*, gone at the end of this turn | `RenderZone`, only when `ZoneShrinksNextResolve` |
+| Red blinking outline | Safe *now*, gone at the end of this turn | `RenderZone`, only when `ZoneShrinksNextResolve` |
 
 Dead ground is pulled 85% of the way to `outsideZoneTint` and then multiplied down to 42–62%
 brightness on a shared 2.1 rad/s breath — one breath for the whole field, so it reads as a single
 moving thing instead of a per-tile shimmer. The earlier treatment was a flat 45% tint, which over
 varied terrain was close to invisible.
 
-The doomed band only appears on the turn it matters. Showing it permanently would put a second
-ring on the board at all times and dilute the wall.
+The doomed band only appears on the turn it matters, and it is the only outline the ring has. There
+used to be a second, permanent salmon outline on the innermost safe ring - "the wall". With both on
+the board it read as a ring about to close every turn, and the one warning that meant *this* turn had
+to compete with a marking that meant nothing new. The burnt ground already says where the mist is;
+the outline is only for where it is going next.
 
-Both outlines reuse `highlightSprite` (a hollow rounded square) at sorting order 1, under the
-targeting highlights at 2+, so aiming still reads clearly on top of them. Neither needs a new
-sprite asset, and neither annotates unexplored ground — fog wins over the mist.
+The outline reuses `highlightSprite` (a hollow rounded square) at sorting order 1, under the
+targeting highlights at 2+, so aiming still reads clearly on top of it. It never annotates
+unexplored ground — fog wins over the mist.
 
 `ZoneShrinksNextResolve` is the single predicate behind both the warning band and the actual
 shrink in `ResolveZone`, so the board cannot promise a shrink that does not happen. Read during
@@ -515,7 +523,7 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - How far the blast footprint outshines the range wash it sits on → the **Board** object
   (`blastPreviewLift`, `blastPreviewBoost`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
-  (`outsideZoneStrength`, `outsideZoneBurn`, `zoneWallColor`, `zoneDoomedColor`).
+  (`outsideZoneStrength`, `outsideZoneBurn`, `zoneDoomedColor`).
 - How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`).
   The beat they meet on is `MatchController.ShoveAt`, shared with the thud rather than duplicated.
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
@@ -887,6 +895,27 @@ Fifteen sound effects are synthesised by the setup script into `Assets/Audio` - 
 filtered noise written straight to WAV, no external assets. `AudioBank` plays them through a
 five-voice pool. Battle sounds are **deduplicated per turn**, so eight players swinging produce one
 sword sound rather than eight, and sounds only play for action visible through the fog.
+
+### Health pop-ups
+
+Everyone whose health moved in a turn gets a figure over their tile on the beat the blows land, which
+rises and fades over `popupSeconds` (the **Board** object, with `popupScale` and `popupRise`). Damage
+is red - `-8`, blows and mist together, after cover and guarding - and health recovered by holding is
+green - `+2`, only what was actually recovered, so a unit already at full health holding shows
+nothing. A unit that is hit does not heal, so there is one figure per unit per turn.
+
+The amounts travel in the turn payload as one signed number per unit
+(`MatchController.TurnHealthChange`) rather than being worked out from the health change, for two
+reasons. Health floors at zero, so a killing blow of ten on someone
+with three left would have read `-3`. And the host has already applied the damage by the time it
+handles its own result - the same reason the start-of-turn snapshot is broadcast.
+
+The timing is real time, not a slice of the playback beat, so the figure outlives the turn's
+animation and is still readable once the next planning window has opened under it.
+
+**Who gets a figure is who gets drawn**: it asks `BattleView.Drawn` at that instant. A number over a
+tile the viewer cannot see says someone is standing there as plainly as drawing them would, so a
+blow landing in the fog pops nothing on that screen, even when the battle log names it.
 
 ## The clock
 
@@ -1337,6 +1366,20 @@ circling out of each other's reach because only the blow they would *take* for c
 and a Knight standing in the mist until it died rather than step past a Rogue. Watch for both when
 tuning the weights; they are the constants at the top of `BotBrain` and the multipliers in `Position`.
 
+Playtesting found two more:
+
+- **Archers never volleyed.** Every skill was charged a small toll for spending its cooldown, which
+  is right for Shield Wall and wrong for a damage skill. Volley shares the attack's range and hit for
+  less, so it never beat the arrow it replaced unless it caught two people at once. A skill that deals
+  damage now leans the other way: a ready one unused is a turn of its damage thrown away, while the
+  attack is there every turn.
+- **Rogues went passive once hidden.** Striking from hiding cost a flat penalty for giving the
+  hiding up, and nerve scaled with health - and a Rogue usually vanishes because it is hurt. It spent
+  every unseen turn waiting. Now a blow from hiding is a bonus (`AmbushBonus`) that lands more
+  reliably (`AmbushHitChance`, since the target cannot see it coming), a hidden bot closes in whatever
+  its health, and Shadowstep can be used to approach as well as to escape. "Hidden" in the danger
+  term means hidden *next* turn (`HiddenNextTurn`), so a bot on its last unseen turn plans to be seen.
+
 ## Match summary
 
 The result screen carries a plain-text account of the match in its **bottom-left corner**, and
@@ -1634,7 +1677,8 @@ time the master handles its own broadcast the "previous" position is already the
 Inferring it locally therefore worked on every client except the host, where `from == to` and units
 teleported with no walk, no blink puff at the origin, and no death sound. The start-of-turn cells and
 alive flags now travel in the turn payload, so every client - master included - plays back from the
-same authoritative snapshot instead of guessing from local state.
+same authoritative snapshot instead of guessing from local state. The damage each unit took rides
+along for the same reason - see [Health pop-ups](#health-pop-ups).
 
 ### And why the host applies its own result rather than receiving it
 

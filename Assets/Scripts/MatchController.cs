@@ -144,6 +144,15 @@ namespace TilesSkirmish
         public int[] ShovedOff { get; private set; }
 
         /// <summary>
+        /// What each unit's health did in the turn now playing, indexed like Units: negative for
+        /// damage taken - blows and mist together, after cover and guarding - and positive for
+        /// health recovered by holding. A unit that is hit does not heal, so one signed number
+        /// covers both. Null before the first turn resolves. Presentation only: the view pops it
+        /// over the unit, and nothing in the simulation reads it back.
+        /// </summary>
+        public int[] TurnHealthChange { get; private set; }
+
+        /// <summary>
         /// Whether a unit was alive when the turn now playing began. Only meaningful during
         /// playback; the view asks it so a unit that fell on some earlier turn is not drawn back
         /// onto its death tile just because it is still in the start-of-turn snapshot.
@@ -1222,6 +1231,7 @@ namespace TilesSkirmish
             CursorShown = false;
             PrevCells = null;
             ShovedOff = null;
+            TurnHealthChange = null;
             TurnActions = null;
             TurnTargets = null;
             ResolveT = 1f;
@@ -1393,7 +1403,8 @@ namespace TilesSkirmish
             ResolveMovement(acting, usedSlot, shoved, log);
             ResolveOffence(acting, usedSlot, damage, hits, log);
             ResolveZone(damage, log);
-            ApplyDamage(acting, damage, log);
+            var healed = new int[count];
+            ApplyDamage(acting, damage, healed, log);
 
             // Birds are placed after the blows land, so one cast the same turn an enemy happens to
             // strike that tile is not thrown away before it has seen anything. Birds already on the
@@ -1420,7 +1431,10 @@ namespace TilesSkirmish
                     ? "The mists stir. Safe ground shrinks to the final ring at the end of this turn."
                     : "The mists stir. Safe ground shrinks at the end of this turn."));
 
-            BroadcastTurn(acting, hits, log.ToString(), startCells, startAlive, shoved);
+            var healthChange = new int[count];
+            for (int i = 0; i < count; i++) healthChange[i] = healed[i] - damage[i];
+
+            BroadcastTurn(acting, hits, log.ToString(), startCells, startAlive, shoved, healthChange);
             CheckForWinner();
         }
 
@@ -1708,7 +1722,9 @@ namespace TilesSkirmish
         /// <summary>
         /// Every tile a blast centred on <paramref name="center"/> lands on: everything within
         /// <see cref="SkillDef.Radius"/> by <see cref="BattleMap.Distance"/>, clipped to the board.
-        /// Radius 1 is still the full 3x3; from 2 up the corners go, as they do for reach.
+        /// Radius 1 is still the full 3x3; from 2 up the corners go, as they do for reach. A
+        /// <see cref="AreaShape.Cross"/> keeps only the tiles in line with the centre - radius 1 is
+        /// the target and its four neighbours.
         ///
         /// Shared with the view, which washes these tiles while you are still aiming, for the same
         /// reason <see cref="CellsForOrder"/> is shared: two versions of "what does this hit" would
@@ -1729,6 +1745,8 @@ namespace TilesSkirmish
                 {
                     int x = cx + dx, y = cy + dy;
                     if (!Map.InBounds(x, y)) continue;
+
+                    if (skill.Shape == AreaShape.Cross && dx != 0 && dy != 0) continue;
 
                     int cell = Map.Index(x, y);
                     if (Map.Distance(center, cell) > skill.Radius) continue;
@@ -1922,7 +1940,12 @@ namespace TilesSkirmish
             get { return zoneBaseDamage + TurnNumber / 6; }
         }
 
-        void ApplyDamage(Order[] acting, int[] damage, StringBuilder log)
+        /// <summary>
+        /// Lands the turn's damage, and heals whoever held without being hit. <paramref name="healed"/>
+        /// comes back holding what each unit actually recovered, after the cap, for the pop-ups - a
+        /// full-health unit that holds recovers nothing and should not claim "+2".
+        /// </summary>
+        void ApplyDamage(Order[] acting, int[] damage, int[] healed, StringBuilder log)
         {
             for (int i = 0; i < Units.Count; i++)
             {
@@ -1939,7 +1962,9 @@ namespace TilesSkirmish
                 else if (acting[i].Type == OrderType.Wait)
                 {
                     int max = ClassLibrary.Get(Units[i].Class).MaxHp;
+                    int before = Units[i].Hp;
                     Units[i].Hp = Mathf.Min(max, Units[i].Hp + waitHeal);
+                    healed[i] = Units[i].Hp - before;
                 }
 
                 if (Units[i].Hp <= 0)
@@ -1952,7 +1977,7 @@ namespace TilesSkirmish
         }
 
         void BroadcastTurn(Order[] acting, List<int> hits, string log, int[] startCells,
-            byte[] startAlive, int[] shoved)
+            byte[] startAlive, int[] shoved, int[] healthChange)
         {
             int count = Units.Count;
             var cells = new int[count];
@@ -1978,7 +2003,7 @@ namespace TilesSkirmish
             var payload = new object[]
             {
                 TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
-                nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks(), shoved
+                nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks(), shoved, healthChange
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -2039,6 +2064,11 @@ namespace TilesSkirmish
             // Same reason as PrevCells: the master has already thrown away the fact that anybody
             // was refused a tile, so it comes back off its own wire like everyone else's.
             ShovedOff = (int[])d[16];
+
+            // What each unit took or recovered, for the pop-ups. Sent rather than derived from the
+            // difference in health: health floors at zero, so a killing blow of ten on someone with
+            // three left would have read "-3", and the host has already applied it before this runs.
+            TurnHealthChange = d.Length > 17 ? (int[])d[17] : null;
 
             prevAlive = new bool[startAlive.Length];
             for (int i = 0; i < startAlive.Length; i++) prevAlive[i] = startAlive[i] != 0;

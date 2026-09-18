@@ -61,6 +61,20 @@ namespace TilesSkirmish
     }
 
     /// <summary>
+    /// The outline of a blast's area, read by <c>MatchController.BlastCells</c> and nowhere else -
+    /// the resolver, the aim preview, the fire drawn on impact and the bots all ask that one call,
+    /// so a shape change is a tick in the Inspector rather than four edits that could disagree.
+    /// </summary>
+    public enum AreaShape : byte
+    {
+        /// <summary>Everything within the radius, measured like range: radius 1 is the full 3x3.</summary>
+        Round = 0,
+
+        /// <summary>A plus: the target and the tiles straight out from it, no diagonals.</summary>
+        Cross = 1,
+    }
+
+    /// <summary>
     /// An always-on rule attached to a class. Unlike <see cref="AbilityDef"/> these are real
     /// mechanics, so the character sheet describes them from this enum rather than from authored
     /// text - a passive that says one thing and does another is worse than no passive at all.
@@ -85,8 +99,13 @@ namespace TilesSkirmish
         [Tooltip("How far it reaches. Dash and Teleport read this as a move distance.")]
         public int Range;
 
-        [Tooltip("Reach of the affected area, measured like range. 1 is a 3x3; 2 is a 5x5 without its corners.")]
+        [Tooltip("Reach of the affected area, measured like range. For a round Shape 1 is a 3x3 and " +
+                 "2 is a 5x5 without its corners; for a cross, 1 is the target and its four neighbours.")]
         public int Radius;
+
+        [Tooltip("Outline of a blast's area. Round is everything within the radius; cross is the " +
+                 "target and the tiles straight out from it, no diagonals.")]
+        public AreaShape Shape;
 
         public int Damage;
 
@@ -142,7 +161,11 @@ namespace TilesSkirmish
             // BattleMap.Distance), and "5x5" would promise four tiles it does not cover. A single
             // target has no area to speak of.
             int span = Radius * 2 + 1;
-            if (Radius >= 2)
+            // A cross is named by its shape and counted, since "radius 1" alone would read as the
+            // 3x3 every other area of that radius is. Four arms of Radius tiles, plus the centre.
+            if (Shape == AreaShape.Cross && Radius >= 1)
+                parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, "cross, " + (Radius * 4 + 1) + " tiles"));
+            else if (Radius >= 2)
                 parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, "radius " + Radius));
             else if (Radius == 1)
                 parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, span + "x" + span));

@@ -30,6 +30,9 @@ namespace TilesSkirmish
         /// <summary>Chance an enemy is still on the tile it was seen on when the blow lands.</summary>
         const float HitChance = 0.7f;
 
+        /// <summary>A target that cannot see the bot has no reason to step away from it.</summary>
+        const float AmbushHitChance = 0.9f;
+
         /// <summary>A blast covers the tiles a target might step to, so it is harder to walk out of.</summary>
         const float BlastHitChance = 0.85f;
 
@@ -303,20 +306,21 @@ namespace TilesSkirmish
         {
             match.CellsForOrder(me, OrderType.Move, candidates);
             for (int i = 0; i < candidates.Count; i++)
-                Offer(OrderType.Move, candidates[i], Position(candidates[i], 1f, me.Hidden));
+                Offer(OrderType.Move, candidates[i], Position(candidates[i], 1f, HiddenNextTurn()));
         }
 
         void ConsiderAttacks()
         {
             if (foes.Count == 0) return;
 
-            float stay = Position(me.Cell, 1f, false) - RevealCost();
+            float stay = Position(me.Cell, 1f, false) + AmbushBonus();
+            float chance = me.Hidden ? AmbushHitChance : HitChance;
 
             match.CellsForOrder(me, OrderType.Attack, candidates);
             for (int i = 0; i < candidates.Count; i++)
             {
                 int target = candidates[i];
-                float value = StrikeValue(target, def.AttackDamage, CoverRule.AlongTheLine, HitChance);
+                float value = StrikeValue(target, def.AttackDamage, CoverRule.AlongTheLine, chance);
 
                 // Sword Cleave: the two flanking tiles take the same blow. Asked of the ring the
                 // resolver walks, so a bot never counts a flank the swing will not reach.
@@ -328,7 +332,7 @@ namespace TilesSkirmish
                         {
                             int flank = match.Map.RingStep(me.Cell, direction + side);
                             if (flank >= 0)
-                                value += StrikeValue(flank, def.AttackDamage, CoverRule.AlongTheLine, HitChance);
+                                value += StrikeValue(flank, def.AttackDamage, CoverRule.AlongTheLine, chance);
                         }
                 }
 
@@ -345,7 +349,13 @@ namespace TilesSkirmish
             OrderType order = ClassLibrary.OrderForSlot(slot);
 
             // A skill spent now is not there next time, so it has to beat a plain order by a little.
-            float cost = 0.3f + skill.Cooldown * 0.25f;
+            //
+            // Except a damaging one, which is worth nothing held. The attack is there every turn;
+            // a ready Volley unused is a turn of its damage thrown away. Charged the same toll as
+            // Shield Wall, a Volley that shares the Archer's range was never worth more than the
+            // arrow it replaced, and a lone target was shot at every time - so these lean the
+            // other way, towards spending it and attacking on the turns it is cooling.
+            float cost = skill.Damage > 0 ? -0.5f : 0.3f + skill.Cooldown * 0.25f;
 
             switch (skill.Kind)
             {
@@ -360,7 +370,7 @@ namespace TilesSkirmish
                 case SkillKind.AreaBlast:
                 {
                     if (foes.Count == 0) return;
-                    float stay = Position(me.Cell, 1f, false) - RevealCost() - cost;
+                    float stay = Position(me.Cell, 1f, false) + AmbushBonus() - cost;
 
                     match.CellsForOrder(me, order, candidates);
                     for (int i = 0; i < candidates.Count; i++)
@@ -385,7 +395,7 @@ namespace TilesSkirmish
                 case SkillKind.Bolt:
                 {
                     if (foes.Count == 0) return;
-                    float stay = Position(me.Cell, 1f, false) - RevealCost() - cost;
+                    float stay = Position(me.Cell, 1f, false) + AmbushBonus() - cost;
 
                     // Anywhere on the map, which is the point: it is the one blow that can reach a
                     // remembered position, at odds that fall the longer ago it was seen.
@@ -403,14 +413,16 @@ namespace TilesSkirmish
                 {
                     match.CellsForOrder(me, order, candidates);
                     for (int i = 0; i < candidates.Count; i++)
-                        Offer(order, candidates[i], Position(candidates[i], 1f, me.Hidden) - cost);
+                        Offer(order, candidates[i], Position(candidates[i], 1f, HiddenNextTurn()) - cost);
                     return;
                 }
 
                 case SkillKind.Vanish:
                 {
-                    // Hiding again while hidden only wastes the cooldown.
-                    if (me.Hidden || ThreatAt(me.Cell, false) <= 0f) return;
+                    // Hiding again while hidden only wastes the cooldown. It is no longer kept for
+                    // escapes only: stepping unseen towards someone is how a Rogue gets its
+                    // first blow in, and Position now credits that.
+                    if (me.Hidden || foes.Count == 0) return;
 
                     match.CellsForOrder(me, order, candidates);
                     for (int i = 0; i < candidates.Count; i++)
@@ -467,10 +479,23 @@ namespace TilesSkirmish
             return value;
         }
 
-        /// <summary>Fighting from hiding gives the hiding up.</summary>
-        float RevealCost()
+        /// <summary>
+        /// Striking from hiding. This was a penalty - "fighting gives the hiding up" - and a Rogue
+        /// that had just vanished, usually hurt, then spent every unseen turn doing nothing, which
+        /// is the one thing hiding is not for. A blow nobody saw coming is the best one it has.
+        /// </summary>
+        float AmbushBonus()
         {
-            return me.Hidden ? 2f : 0f;
+            return me.Hidden ? 1.5f : 0f;
+        }
+
+        /// <summary>
+        /// Whether the bot will still be unseen when the enemy next acts. The counter ticks down at
+        /// the end of the turn, so a bot on its last hidden turn is visible for the next one.
+        /// </summary>
+        bool HiddenNextTurn()
+        {
+            return me.InvisibleTurns > 1;
         }
 
         /// <summary>
@@ -535,7 +560,12 @@ namespace TilesSkirmish
                 int ideal = def.AttackRange;
                 if (def.AttackRange > 1 && foe.Def.AttackRange <= 1) ideal = Mathf.Max(2, def.AttackRange - 1);
 
+                // Hurt bots hang back - unless they are unseen. A Rogue usually vanishes because it
+                // is hurt, and scaling its nerve by its health turned every hidden turn into a wait;
+                // an enemy who cannot see it coming is exactly when to close.
                 float eagerness = 0.3f + hpFrac * 1.1f;
+                if (hidden) eagerness = Mathf.Max(0.9f, eagerness) * 1.5f;
+
                 int gap = distance - ideal;
                 score -= Mathf.Abs(gap) * eagerness * (gap > 0 ? 1f : 0.6f);
 
@@ -546,7 +576,8 @@ namespace TilesSkirmish
                 if (distance <= def.AttackRange)
                 {
                     int dealt = match.DamageAfterCover(def.AttackDamage, cell, foe.Cell, CoverRule.AlongTheLine, false);
-                    score += dealt * 0.6f * (0.4f + hpFrac * 0.6f) * (foe.Age == 0 ? 1f : 0.5f);
+                    float nerve = hidden ? 1.2f : 0.4f + hpFrac * 0.6f;
+                    score += dealt * 0.6f * nerve * (foe.Age == 0 ? 1f : 0.5f);
                 }
             }
             else

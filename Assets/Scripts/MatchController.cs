@@ -38,9 +38,9 @@ namespace TilesSkirmish
         public int zoneShrinkEveryTurns = 3;
 
         [Tooltip("The safe radius the mist stops at. Measured as a circle, so 2 is 13 tiles, 1 is " +
-                 "the centre and its four neighbours, and anything lower is clamped to 1 - the " +
-                 "centre alone might be a crag, leaving nowhere safe to stand.")]
-        public int finalZoneRadius = 1;
+                 "the centre and its four neighbours, and 0 is the centre tile alone - which is " +
+                 "always ground you can stand on, because the host picks it that way.")]
+        public int finalZoneRadius = 0;
         public int zoneBaseDamage = 5;
         public int waitHeal = 2;
 
@@ -1247,7 +1247,7 @@ namespace TilesSkirmish
                 taken.Add(cells[i]);
             }
 
-            int center = map.Index(mapWidth / 2, mapHeight / 2);
+            int center = SafeCentre(map);
             // Just under the corner distance, so the far corners are already unsafe at turn 0.
             int radius = Mathf.RoundToInt(Mathf.Max(mapWidth, mapHeight) * 0.62f);
 
@@ -1652,7 +1652,9 @@ namespace TilesSkirmish
             // Evaluated after the increment, so this is a warning about the turn players are about
             // to plan - not the one just resolved.
             if (ZoneShrinksNextResolve)
-                log.AppendLine(Ink.Tint(Ink.ZoneWarn, ZoneRadius - 1 <= FinalZoneRadius
+                log.AppendLine(Ink.Tint(Ink.ZoneWarn, ZoneRadius - 1 <= 0
+                    ? "The mists stir. At the end of this turn, one tile is all that stays safe."
+                    : ZoneRadius - 1 <= FinalZoneRadius
                     ? "The mists stir. Safe ground shrinks to the final ring at the end of this turn."
                     : "The mists stir. Safe ground shrinks at the end of this turn."));
 
@@ -2153,7 +2155,10 @@ namespace TilesSkirmish
                 // The last shrink says it is the last. Otherwise the endgame looked exactly like the
                 // turns before it, and a player holding the centre could not tell whether to keep
                 // bracing for another shrink or start fighting for the ground they were on.
-                log.AppendLine(Ink.Loud(Ink.Zone, ZoneRadius <= FinalZoneRadius
+                // "Shrinks to 0" says nothing to anyone. The last tile is named for what it is.
+                log.AppendLine(Ink.Loud(Ink.Zone, ZoneRadius <= 0
+                    ? "The mists close in. One tile is left - the final ring."
+                    : ZoneRadius <= FinalZoneRadius
                     ? "The mists close in. Safe ground shrinks to " + ZoneRadius + " - the final ring."
                     : "The mists close in. Safe ground shrinks to " + ZoneRadius + "."));
             }
@@ -2404,10 +2409,35 @@ namespace TilesSkirmish
             get { return TurnNumber > 0 && TurnNumber % zoneShrinkEveryTurns == 0 && ZoneRadius > FinalZoneRadius; }
         }
 
-        /// <summary>The radius the mist stops at - <see cref="finalZoneRadius"/>, never below 1.</summary>
+        /// <summary>The radius the mist stops at - <see cref="finalZoneRadius"/>, never below 0.</summary>
         public int FinalZoneRadius
         {
-            get { return Mathf.Max(1, finalZoneRadius); }
+            get { return Mathf.Max(0, finalZoneRadius); }
+        }
+
+        /// <summary>
+        /// Where the mist closes to: the passable tile nearest the middle of the map.
+        ///
+        /// The final ring is one tile, so that tile must be one you can stand on. This used to be the
+        /// middle outright, and the ring stopped at radius 1 for exactly that reason - a crag in the
+        /// middle would have left nowhere safe at all. Chosen by the host and broadcast, so no
+        /// client has to agree on the search, and ties go to the lower index so it is repeatable.
+        /// </summary>
+        static int SafeCentre(BattleMap map)
+        {
+            int mx = map.Width / 2, my = map.Height / 2;
+            int best = map.Index(mx, my), bestDistance = int.MaxValue;
+
+            for (int cell = 0; cell < map.CellCount; cell++)
+            {
+                if (!map.IsPassable(cell)) continue;
+                int dx = map.X(cell) - mx, dy = map.Y(cell) - my;
+                int distance = dx * dx + dy * dy;
+                if (distance >= bestDistance) continue;
+                bestDistance = distance;
+                best = cell;
+            }
+            return best;
         }
 
         /// <summary>

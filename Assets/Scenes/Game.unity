@@ -7937,10 +7937,18 @@ MonoBehaviour:
   shield: {fileID: 8300000, guid: f2ef892027a2ef74f83264e2c7042d6a, type: 3}
   teleport: {fileID: 8300000, guid: 7eea2566ba9de5f4fa0dfa8426c4976e, type: 3}
   death: {fileID: 8300000, guid: 83df63c20692bc741898c51b0152ea80, type: 3}
+  arcane: {fileID: 8300000, guid: 8e3fd8d577dbff94e9cc9b3603ec740c, type: 3}
+  volley: {fileID: 8300000, guid: 9966903d8bfd6e24cb0205cc8c9dbe2e, type: 3}
+  lightning: {fileID: 8300000, guid: 615692f659770364bbcf8af90538e21a, type: 3}
+  vanish: {fileID: 8300000, guid: 82d57335dcb50914685ea92dbf072353, type: 3}
+  dash: {fileID: 8300000, guid: 1b1b6c8a45f32354689e3e1db76124ec, type: 3}
+  bird: {fileID: 8300000, guid: baf724cf30498434198f67d257a55836, type: 3}
+  heal: {fileID: 8300000, guid: 7efd724c03c23ac42ad83bf5df7a624c, type: 3}
   turnWarning: {fileID: 8300000, guid: 49f9c807a581bd64b979a2a0d51e4040, type: 3}
   matchStart: {fileID: 8300000, guid: c52bc388c4b076c40a117a3025970d2a, type: 3}
   victory: {fileID: 8300000, guid: c3f1f6b7b00db0243a2098fd88d8b471, type: 3}
   defeat: {fileID: 8300000, guid: 3faec6332d69bf34c906bbfae1c8eec0, type: 3}
+  mist: {fileID: 8300000, guid: fbd2406292559cf479fc7fd8356b9df4, type: 3}
   volume: 0.75
 --- !u!4 &1229229364
 Transform:

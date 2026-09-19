@@ -66,6 +66,20 @@ namespace TilesSkirmish
         [Tooltip("Tint for the projectile above. Ignored while Projectile is empty.")]
         public Color ProjectileTint = Color.white;
 
+        [Tooltip("What the basic attack sounds like. Auto is a blade at melee range and an arrow " +
+                 "beyond it - set it when that guess is wrong, as for a staff.")]
+        public SoundCue AttackSound;
+
+        /// <summary>The basic attack's sound - <see cref="AttackSound"/>, or a guess from its range when that is Auto.</summary>
+        public SoundCue AttackCue
+        {
+            get
+            {
+                if (AttackSound != SoundCue.Auto) return AttackSound;
+                return AttackRange <= 1 ? SoundCue.Blade : SoundCue.Arrow;
+            }
+        }
+
         [Tooltip("Authored but currently unread - unit rings colour by actor number, not by class.")]
         public Color Tint = Color.white;
 

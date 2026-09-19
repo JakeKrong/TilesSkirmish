@@ -192,6 +192,14 @@ namespace TilesSkirmish
         bool impactPlayed;
         bool shovePlayed;
 
+        /// <summary>
+        /// The safe radius as this turn's planning opened, and whether the result closed it. A
+        /// snapshot rather than the live value, for the reason PrevCells travels in the payload:
+        /// the host has already shrunk its own ZoneRadius by the time its result comes back to it.
+        /// </summary>
+        int zoneRadiusAtOpen;
+        bool zoneClosed;
+
         /// <summary>Absolute Photon ServerTimestamp (ms) at which the next turn resolves.</summary>
         int nextDeadline;
 
@@ -641,27 +649,71 @@ namespace TilesSkirmish
                    + "\nKills<pos=80%>" + unit.Kills;
         }
 
+        /// <summary>
+        /// Whether this screen may hear what a unit did this turn: it was in sight where it started
+        /// or where it ended. A unit hidden from the viewer is heard nowhere - a footstep inside
+        /// your vision from a Rogue you cannot see says where it is as plainly as drawing it would.
+        /// </summary>
         bool AudibleAt(int index)
         {
             if (Fog == null) return false;
+            if (IsHiddenFrom(Units[index], LocalActorNumber)) return false;
             if (Fog.IsVisible(Units[index].Cell)) return true;
             return PrevCells != null && index < PrevCells.Length && Fog.IsVisible(PrevCells[index]);
         }
 
-        /// <summary>One sound per distinct action, so eight players do not produce eight swings.</summary>
+        /// <summary>
+        /// The one sound a unit that has just vanished still makes: the shroud closing where it
+        /// stood, which the board draws for anyone watching that tile. Asked of the tile it left,
+        /// never the one it went to - that is the arrival puff's leak all over again.
+        /// </summary>
+        bool VanishAudibleAt(int index)
+        {
+            if (Fog == null || PrevCells == null || index >= PrevCells.Length) return false;
+            return !IsHiddenFrom(Units[index], LocalActorNumber) || Fog.IsVisible(PrevCells[index]);
+        }
+
+        /// <summary>A blow that lands in sight is heard even when whoever threw it is out of sight.</summary>
+        bool LandsInSight(int index)
+        {
+            return Fog != null && TurnTargets != null && index < TurnTargets.Length
+                   && TurnTargets[index] >= 0 && Fog.IsVisible(TurnTargets[index]);
+        }
+
+        /// <summary>
+        /// One sound per distinct cue, so eight players do not produce eight swings. Which sound is
+        /// the skill's or the class's own <see cref="SoundCue"/> - never a test on the class here.
+        /// </summary>
         void PlaySwingSounds()
         {
             if (TurnActions == null) return;
 
-            bool moved = false, melee = false, ranged = false, blast = false, blink = false, guard = false;
+            bool moved = false;
+            var cues = new bool[System.Enum.GetValues(typeof(SoundCue)).Length];
 
             for (int i = 0; i < Units.Count && i < TurnActions.Length; i++)
             {
-                if (!AudibleAt(i)) continue;
-
                 var action = (OrderType)TurnActions[i];
                 ClassDef def = ClassLibrary.Get(Units[i].Class);
                 bool walked = PrevCells != null && i < PrevCells.Length && PrevCells[i] != Units[i].Cell;
+
+                SkillDef skill = action == OrderType.Move || action == OrderType.Attack
+                    ? null
+                    : def.SkillAt(ClassLibrary.SkillSlot(action));
+
+                if (skill != null && skill.Kind == SkillKind.Vanish)
+                {
+                    if (VanishAudibleAt(i)) cues[(int)skill.Cue] = true;
+                    continue;
+                }
+
+                if (!AudibleAt(i))
+                {
+                    // Blasts and bolts are seen where they land, so they are heard there too.
+                    bool thrown = skill != null && (skill.Kind == SkillKind.AreaBlast || skill.Kind == SkillKind.Bolt);
+                    if (thrown && LandsInSight(i)) cues[(int)skill.Cue] = true;
+                    continue;
+                }
 
                 if (action == OrderType.Move)
                 {
@@ -671,27 +723,20 @@ namespace TilesSkirmish
 
                 if (action == OrderType.Attack)
                 {
-                    if (def.AttackRange <= 1) melee = true;
-                    else ranged = true;
+                    cues[(int)def.AttackCue] = true;
                     continue;
                 }
 
-                SkillDef skill = def.SkillAt(ClassLibrary.SkillSlot(action));
                 if (skill == null) continue;
 
-                if (skill.Kind == SkillKind.SelfGuard) guard = true;
-                else if (skill.Kind == SkillKind.AreaBlast) blast = true;
-                else if (skill.Kind == SkillKind.Teleport) blink = true;
-                else if (skill.Kind == SkillKind.Dash) { if (walked) moved = true; }
-                else if (skill.Kind == SkillKind.Scout) ranged = true;
+                // A dash that was refused its tile went nowhere, and there was nothing to rush through.
+                if (skill.Kind == SkillKind.Dash && !walked) continue;
+                cues[(int)skill.Cue] = true;
             }
 
             if (moved) AudioBank.PlayStep();
-            if (melee) AudioBank.PlaySword();
-            if (ranged) AudioBank.PlayBow();
-            if (blast) AudioBank.PlayFire();
-            if (blink) AudioBank.PlayTeleport();
-            if (guard) AudioBank.PlayShield();
+            for (int c = 0; c < cues.Length; c++)
+                if (cues[c]) AudioBank.Play((SoundCue)c);
         }
 
         /// <summary>
@@ -722,6 +767,15 @@ namespace TilesSkirmish
                 AudioBank.PlayImpact();
                 break;
             }
+
+            if (zoneClosed) AudioBank.PlayMist();
+
+            // Only your own recovery, and only when it was real: the figure over an opponent's
+            // tile already says they held, and a chime for it would be a sound about someone else.
+            int local = LocalUnitIndex();
+            if (local >= 0 && TurnHealthChange != null && local < TurnHealthChange.Length
+                && TurnHealthChange[local] > 0 && Units[local].Alive)
+                AudioBank.PlayHeal();
 
             if (prevAlive == null) return;
             for (int i = 0; i < Units.Count && i < prevAlive.Length; i++)
@@ -1353,6 +1407,8 @@ namespace TilesSkirmish
 
             ZoneCenter = (int)d[8];
             ZoneRadius = (int)d[9];
+            zoneRadiusAtOpen = ZoneRadius;
+            zoneClosed = false;
             TurnNumber = (int)d[10];
             nextDeadline = (int)d[11];
 
@@ -2376,6 +2432,8 @@ namespace TilesSkirmish
             var alive = (byte[])d[3];
             var cooldowns = (byte[])d[4];
             ZoneRadius = (int)d[5];
+            zoneClosed = ZoneRadius < zoneRadiusAtOpen;
+            zoneRadiusAtOpen = ZoneRadius;
             var hits = (int[])d[6];
             var log = (string[])d[7];
             TurnActions = (byte[])d[8];

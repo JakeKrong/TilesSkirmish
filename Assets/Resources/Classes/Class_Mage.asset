@@ -32,15 +32,18 @@ MonoBehaviour:
     Cover: 2
     Cooldown: 4
     Icon: {fileID: 21300000, guid: d283aa41dff39c94dbc77b7974bc4fcc, type: 3}
+    Sound: 0
   - Name: Wayward Bolt
     Kind: 6
     Text: Seen or not, and it lights the tile for a moment.
     Range: 0
     Radius: 0
+    Shape: 0
     Damage: 7
     Cover: 1
     Cooldown: 4
     Icon: {fileID: 21300000, guid: 9fd2138735bc2d3469fbf73a24aea24d, type: 3}
+    Sound: 0
   Passive: 0
   ExtraAbilities: []
   Icon: {fileID: 21300000, guid: 06be147317e595e4b8787bb7fcc07e61, type: 3}
@@ -50,4 +53,5 @@ MonoBehaviour:
   GuardPose: {fileID: 21300000, guid: 7e0aecde0c2669b48bb06211ac3ebdbe, type: 3}
   Projectile: {fileID: 21300000, guid: 44285ed58bd2f6d469aa05e200188250, type: 3}
   ProjectileTint: {r: 1, g: 0.62, b: 0.3, a: 1}
+  AttackSound: 3
   Tint: {r: 0.72, g: 0.45, b: 0.82, a: 1}

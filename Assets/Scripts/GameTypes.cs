@@ -33,6 +33,31 @@ namespace TilesSkirmish
     }
 
     /// <summary>
+    /// Which sound an attack or a skill makes, played by <c>AudioBank.Play</c>. A field on the skill
+    /// or class rather than a test on either, for the same reason as <see cref="CoverRule"/>: the
+    /// Archer's Volley and the Mage's Fireball are both area blasts, and giving them different
+    /// sounds must not mean a <c>Class == Archer</c> check in the playback code.
+    ///
+    /// <see cref="Auto"/> takes the natural sound for the skill's kind or the attack's range, so a
+    /// new skill is never silent and only the exceptions need authoring.
+    /// </summary>
+    public enum SoundCue : byte
+    {
+        Auto = 0,
+        Blade = 1,
+        Arrow = 2,
+        Arcane = 3,
+        Fire = 4,
+        Volley = 5,
+        Lightning = 6,
+        Guard = 7,
+        Shadow = 8,
+        Dash = 9,
+        Bird = 10,
+        Blink = 11,
+    }
+
+    /// <summary>
     /// How cover works against a skill. A property of the skill, never of the class carrying it:
     /// cover-piercing used to be a <c>Class == Mage</c> test inside the blast branch, and a second
     /// cover-piercing skill would have meant resolver surgery instead of a tick in the Inspector.
@@ -119,6 +144,29 @@ namespace TilesSkirmish
 
         [Tooltip("Art for the order-bar button and the lobby's ability row.")]
         public Sprite Icon;
+
+        [Tooltip("What it sounds like when it goes off. Auto picks the sound for its kind.")]
+        public SoundCue Sound;
+
+        /// <summary>The sound actually played - <see cref="Sound"/>, or the kind's own when that is Auto.</summary>
+        public SoundCue Cue
+        {
+            get
+            {
+                if (Sound != SoundCue.Auto) return Sound;
+                switch (Kind)
+                {
+                    case SkillKind.SelfGuard: return SoundCue.Guard;
+                    case SkillKind.AreaBlast: return SoundCue.Fire;
+                    case SkillKind.Teleport: return SoundCue.Blink;
+                    case SkillKind.Dash: return SoundCue.Dash;
+                    case SkillKind.Scout: return SoundCue.Bird;
+                    case SkillKind.Vanish: return SoundCue.Shadow;
+                    case SkillKind.Bolt: return SoundCue.Lightning;
+                    default: return SoundCue.Blade;
+                }
+            }
+        }
 
         /// <summary>
         /// The cover clause both description surfaces say, worded once and derived from the rule

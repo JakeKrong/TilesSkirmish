@@ -24,12 +24,20 @@ namespace TilesSkirmish
         public AudioClip shield;
         public AudioClip teleport;
         public AudioClip death;
+        public AudioClip arcane;
+        public AudioClip volley;
+        public AudioClip lightning;
+        public AudioClip vanish;
+        public AudioClip dash;
+        public AudioClip bird;
+        public AudioClip heal;
 
         [Header("Match")]
         public AudioClip turnWarning;
         public AudioClip matchStart;
         public AudioClip victory;
         public AudioClip defeat;
+        public AudioClip mist;
 
         [Range(0f, 1f)] public float volume = 0.75f;
 
@@ -40,7 +48,10 @@ namespace TilesSkirmish
         {
             Instance = this;
 
-            voices = new AudioSource[5];
+            // Eight rather than five: a busy turn can now stack a step, two weapon sounds, a
+            // skill, the hit, a death and the mist on one beat. A reused voice does not cut its
+            // old one-shot, but setting its pitch for the new one bends the old one mid-play.
+            voices = new AudioSource[8];
             for (int i = 0; i < voices.Length; i++)
             {
                 var source = gameObject.AddComponent<AudioSource>();
@@ -71,8 +82,6 @@ namespace TilesSkirmish
         public static void PlayUiCancel() { if (Instance != null) Play(Instance.uiCancel, 1f, 0.6f); }
 
         public static void PlayStep() { if (Instance != null) Play(Instance.step, Wobble(), 0.55f); }
-        public static void PlaySword() { if (Instance != null) Play(Instance.sword, Wobble(), 0.85f); }
-        public static void PlayBow() { if (Instance != null) Play(Instance.bow, Wobble(), 0.8f); }
         public static void PlayImpact() { if (Instance != null) Play(Instance.impact, Wobble(), 0.85f); }
 
         /// <summary>
@@ -81,10 +90,33 @@ namespace TilesSkirmish
         /// landing sounds like, and the two must not be confused.
         /// </summary>
         public static void PlayShove() { if (Instance != null) Play(Instance.impact, Wobble() * 0.75f, 0.55f); }
-        public static void PlayFire() { if (Instance != null) Play(Instance.fire, Wobble(), 0.9f); }
-        public static void PlayShield() { if (Instance != null) Play(Instance.shield, Wobble(), 0.8f); }
-        public static void PlayTeleport() { if (Instance != null) Play(Instance.teleport, Wobble(), 0.8f); }
         public static void PlayDeath() { if (Instance != null) Play(Instance.death, 1f, 0.9f); }
+
+        /// <summary>Played only for the player who recovered - see MatchController.PlayImpactSounds.</summary>
+        public static void PlayHeal() { if (Instance != null) Play(Instance.heal, 1f, 0.6f); }
+        public static void PlayMist() { if (Instance != null) Play(Instance.mist, 1f, 0.75f); }
+
+        /// <summary>The sound for an attack or skill, as named by its <see cref="SoundCue"/>.</summary>
+        public static void Play(SoundCue cue)
+        {
+            AudioBank bank = Instance;
+            if (bank == null) return;
+
+            switch (cue)
+            {
+                case SoundCue.Blade: Play(bank.sword, Wobble(), 0.85f); break;
+                case SoundCue.Arrow: Play(bank.bow, Wobble(), 0.8f); break;
+                case SoundCue.Arcane: Play(bank.arcane, Wobble(), 0.8f); break;
+                case SoundCue.Fire: Play(bank.fire, Wobble(), 0.9f); break;
+                case SoundCue.Volley: Play(bank.volley, Wobble(), 0.85f); break;
+                case SoundCue.Lightning: Play(bank.lightning, Wobble(), 0.9f); break;
+                case SoundCue.Guard: Play(bank.shield, Wobble(), 0.8f); break;
+                case SoundCue.Shadow: Play(bank.vanish, Wobble(), 0.8f); break;
+                case SoundCue.Dash: Play(bank.dash, Wobble(), 0.75f); break;
+                case SoundCue.Bird: Play(bank.bird, Wobble(), 0.75f); break;
+                case SoundCue.Blink: Play(bank.teleport, Wobble(), 0.8f); break;
+            }
+        }
 
         public static void PlayTurnWarning() { if (Instance != null) Play(Instance.turnWarning, 1f, 0.5f); }
         public static void PlayMatchStart() { if (Instance != null) Play(Instance.matchStart, 1f, 0.9f); }

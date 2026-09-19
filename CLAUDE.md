@@ -36,7 +36,8 @@ always safe:
 
 | Menu item | Source | Does |
 | --- | --- | --- |
-| `Regenerate Art and Audio` | `TilesSkirmishSetup.cs` | Repaints every sprite in `Assets/Art`, re-synthesises the WAVs in `Assets/Audio` |
+| `Regenerate Art and Audio` | `TilesSkirmishSetup.cs`, `SoundDesign.cs` | Repaints every sprite in `Assets/Art`, re-synthesises the WAVs in `Assets/Audio` |
+| `Wire Audio Bank` | `SoundDesign.cs` | Points `AudioBank` in both scenes at every clip - run after adding one |
 | `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
 | `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet |
 | `Rebuild Order Bar` | `UiBuilder.cs` | The five order buttons |

@@ -22,8 +22,11 @@ re-synthesises the sound effects in `Assets/Audio`. It touches assets only, neve
 is rewritten in place so its `.meta` — and therefore its GUID — is preserved, which is what keeps
 every existing scene reference pointing at the right sprite.
 
-Only run it after changing a painting routine in `Assets/Editor/TilesSkirmishSetup.cs`. The skill art
-in `Assets/Art/Skills` is external and never painted over; that pass only enforces import settings.
+Only run it after changing a painting routine in `Assets/Editor/TilesSkirmishSetup.cs` or a sound in
+`Assets/Editor/SoundDesign.cs`. The skill art in `Assets/Art/Skills` is external and never painted
+over; that pass only enforces import settings. A *new* clip also needs **TilesSkirmish > Wire Audio
+Bank**, which points the `AudioBank` in both scenes at every clip by name - the generator itself
+never opens a scene.
 
 ## The loop
 
@@ -559,6 +562,7 @@ rebuilt from script (see [Layout as code](#layout-as-code)).
 | [BattleHUD.cs](Assets/Scripts/BattleHUD.cs) | Waiting room, order bar, result screen |
 | [LobbyUI.cs](Assets/Scripts/LobbyUI.cs) | Class picker, joins the one shared hall |
 | [TilesSkirmishSetup.cs](Assets/Editor/TilesSkirmishSetup.cs) | The generator described above |
+| [SoundDesign.cs](Assets/Editor/SoundDesign.cs) | The sound half of it - see [Sound](#sound) |
 | [UiBuilder.cs](Assets/Editor/UiBuilder.cs) | Scene layout as code - see below |
 
 Terrain comes from a **seed the master broadcasts**, rebuilt locally by every client through an
@@ -979,10 +983,46 @@ than it looks in the file - stood on the struck tile it is stretched about three
 it is wide, which flattens every kink towards vertical, so the zigzag is authored at the shape it is
 *displayed* at, the same argument as the 9-sliced frames being drawn at the size they are shown.
 
-Fifteen sound effects are synthesised by the setup script into `Assets/Audio` - additive tones plus
-filtered noise written straight to WAV, no external assets. `AudioBank` plays them through a
-five-voice pool. Battle sounds are **deduplicated per turn**, so eight players swinging produce one
-sword sound rather than eight, and sounds only play for action visible through the fog.
+### Sound
+
+Twenty-three sound effects are synthesised by `SoundDesign.cs` into `Assets/Audio` and written
+straight to WAV - no recorded or external assets. The first set was plain tones over smoothed noise
+and sounded like an 8-bit handheld; the toolkit now does what recorded foley is mostly made of:
+swept resonant filters for whooshes, fire and wind; modal synthesis (inharmonic partials) for steel,
+shields, marimba and bells; Karplus-Strong for bowstrings; FM for the Mage's zap; additive brass
+that brightens on the attack for the horns; and a small reverb so nothing stops dead. Every clip
+draws from its own xorshift stream seeded by its file name, so regenerating is byte-identical and
+adding a clip does not disturb any other.
+
+**Which sound an attack or skill makes is a field, not a class check.** `ClassDef.AttackSound` and
+`SkillDef.Sound` hold a `SoundCue`; left on `Auto`, an attack guesses from its range (blade or arrow)
+and a skill from its `SkillKind`. Only two are authored: the Mage's staff is `Arcane` rather than an
+arrow, and the Archer's Volley is `Volley` rather than the Fireball's `Fire` - both area blasts, and
+telling them apart must not mean `Class == Archer` in the playback code.
+
+| Moment | Clip |
+| --- | --- |
+| Cursor step, confirm, cancel | `ui_move` wooden tick; `ui_confirm` / `ui_cancel` marimba up a fifth / down a fourth |
+| Moving | `step` - two footfalls; Swift Step is `dash`, a rush of air over quick steps |
+| Basic attacks | `sword` (Knight, Rogue), `bow` (Archer), `arcane` (Mage) |
+| Skills | Shield Wall `shield`, Fireball `fire`, Volley `volley`, Wayward Bolt `lightning`, Scouting Bird `bird`, Shadowstep `vanish` |
+| A blow lands / a shove | `impact`, and the same clip a fourth lower and softer |
+| Somebody falls | `death` - armour going down and a bell tolling once |
+| The mists close in | `mist` - wind and a low drone, on the turn the ring shrinks |
+| You recovered by holding | `heal` - three soft chimes, to the healed player only |
+| Clock warning, match start, result | `turn` bell; `start` war drums and horns; `victory` / `defeat` fanfares |
+
+`AudioBank` plays them through an eight-voice pool - a reused voice keeps its old one-shot but
+bends its pitch, so the pool has to be wide enough for a busy beat. Battle sounds are
+**deduplicated per turn**, one per distinct cue, so eight players swinging produce one sword sound
+rather than eight.
+
+**A sound obeys the fog exactly as drawing does.** A unit is heard where it started or ended the
+turn if either is in sight - and never if it is hidden from you, because a footstep inside your
+vision from a Rogue you cannot see places it as surely as drawing it would. Shadowstep's own sound
+is asked of the tile the Rogue *left*, where the shroud is drawn, never the one it went to. A
+Fireball or bolt landing in sight is heard even when its caster is not, since the blast is drawn
+there too. The heal chime plays only to its owner.
 
 ### Health pop-ups
 

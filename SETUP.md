@@ -147,6 +147,11 @@ enemies and one is usually a single tile of placement.
 
 So the whole footprint lights up as you move the cursor, and stays lit once the order is in.
 
+A **scouting bird** gets the same preview for the patch it would watch - the range says where it can
+be sent, and what it is sent *for* is the ground around that tile. The patch comes from
+`FogOfWar.CellsAround`, the call that reveals it once the bird is up, so the preview cannot promise
+a tile the bird then fails to see.
+
 The footprint's outline is the skill's own `SkillDef.Shape`: `Round` is everything within the
 radius, `Cross` keeps only the tiles in line with the centre. Fireball is a `Cross` - the target and
 its four neighbours. `MatchController.BlastCells` is the only reader, and the resolver, this
@@ -240,11 +245,19 @@ dead ground, so a scout cannot be parked forever over the part of the map its ow
 reach. Its owner's own blows pass straight through it: bird deaths go through the same
 `IsFriendly` check as damage to a fighter (see [Sides](#sides)).
 
+A bird also **falls with its Archer**. Once the owner is killed or leaves, `GroundOrphanedBirds`
+takes it down at the end of that same turn, after the deaths are settled. Left up, it went on
+watching for nobody and soaking up blows meant for the living. A dead Archer cannot send a new one,
+because casting already refuses a caster who is not alive.
+
 Every blow lands through one `Strike`, and `Strike` is what kills birds, so a new way of dealing
 damage cannot quietly forget they exist.
 
 A bird obeys the fog like everything else, so an enemy can only shoot the one they can see. Your
 own is always visible, because it lights its own tile.
+
+While you aim one, the patch it would watch is lit around the cursor - see
+[Aiming a blast shows the square it lands on](#aiming-a-blast-shows-the-square-it-lands-on).
 
 It is drawn flying rather than perched: three frames of a wingbeat cycled 0-1-2-1, a third of a
 tile above the ground, with its owner's ring on the tile below. The ring is the bird's shadow and
@@ -463,11 +476,37 @@ planning it means "at the end of this turn"; read from inside `ResolveZone` it m
 Every client can evaluate it unaided, because `TurnNumber` and `ZoneRadius` are broadcast and
 `zoneShrinkEveryTurns` is baked into the scene.
 
+### The log obeys the fog
+
+The log used to be one string shown whole to every client, which made it a readout of the entire
+board: a player behind the woods read *"Kim hits Sam for 8"* and learned two positions they had
+never seen. Now the host writes a [`TurnLog`](Assets/Scripts/TurnLog.cs), in which every line names
+its **witnesses** - the tiles it touched and the unit on each - and each client keeps only the lines
+it could have watched (`MatchController.ReadLog`). A line is kept when any witness is:
+
+- **you** - your own blows are always reported, including one aimed into ground you cannot see,
+  because firing is how you find out what is there
+- **a tile you could see** before or after the turn, provided the unit on it is not hidden from you.
+  Both fogs count because things happen between them: a fight on the tile you just walked off was
+  fought in front of you
+
+Some lines are public outright: the mist, the host changing, someone leaving. A witness with no unit
+is the tile alone - the shroud over the tile a Rogue vanished from is public to whoever watches that
+tile, while where it went is witnessed only by the Rogue. And a hidden unit never makes its own tile
+count, or *"... is withering in the mist"* over a tile you can see would point straight at it.
+
+**Deaths are public, but not the killer.** The alive counter already tells everyone someone fell, so
+hiding the line would only turn the counter into a mystery. Those who saw it read *"X falls to Y"*;
+everyone else reads *"X has fallen."* A turn with nothing visible says *"Nothing stirs that you can
+see."* rather than leaving the last turn's lines up, which read as the log having stuck.
+
+Dead players and spectators see the whole board, so they read the whole log.
+
 ### Coloured log lines
 
-The battle log is a plain string built on the master and shipped inside the turn payload, so
-rich-text markup is applied at the source in `Ink` (`GameTypes.cs`) and every client renders
-the identical line. TextMeshPro parses the same `<color>` and `<b>` tags the legacy labels did.
+The battle log is built on the master and shipped inside the turn payload, so rich-text markup is
+applied at the source in `Ink` (`GameTypes.cs`) and every client renders the identical line.
+TextMeshPro parses the same `<color>` and `<b>` tags the legacy labels did.
 
 `Ink` is shared by the log and the HUD, so a colour means one thing everywhere: green is in your
 favour, red is against you, amber wants noticing before it costs you, blue is a plain measurement,
@@ -1469,8 +1508,10 @@ And then the dodge, which is two halves that only work together:
 **Rogues vanished from the bots' minds, too.** A bot forgets someone it lost sight of when it looks
 at the tile they were on and finds it empty - and a hidden unit's tile always looks empty. So the
 bot watching a Rogue vanish looked at the tile, saw nobody, and forgot the Rogue the same turn it
-hid. That the Rogue is hidden is public (the log says *melts into shadow* and *out of the shadows*,
-and the shroud lasts a fixed three turns), so a bot may know it; *where* is not. A hidden foe is now
+hid. That the Rogue is hidden is known to whoever watched it vanish (the shroud and the *melts into
+shadow* line reach anyone who could see the tile it left), so a bot that had it in sight the turn
+before may know it (`Sighting.SawVanish`); *where* is not. A bot that had already lost sight of it
+knows only that it is gone, like a person would. A hidden foe is now
 kept, not forgotten by looking, and spread evenly over every tile it could have reached since it was
 last seen (`HidingReach`: the vanish step, plus its longest stride for each other turn), less the
 tiles the bot can see someone else standing on, with the mist weighed at a fifth
@@ -1744,12 +1785,15 @@ sits still.
 
 ### The unit panel in battle
 
-Not the same panel, and deliberately shorter: class, name, **health, strength, sight**, then a row
-of skill art with the turns left painted over anything still recharging.
+Not the same panel, and deliberately shorter: class, name, **health, strength and attack damage,
+sight**, then a row of skill art with the turns left painted over anything still recharging.
 
-Attack range and move range are not here, for the reasons above, and neither is the attack's damage
-any more - it is a property of the attack, said on the attack's own row in the lobby, and it never
-moves during a match. Strength took the slot because it is said nowhere else in battle and it
+Attack range and move range are not here, for the reasons above - the board draws both the moment
+you pick the order. The attack's damage was taken off for a while, on the grounds that it never
+moves during a match, and came back: *how hard do I hit* is the question a trade is weighed with,
+and the lobby that said it is a screen you have left. It shares Strength's row rather than taking
+one of its own, because a fourth row would have cost the tile inspector 30 of the 86px it grows
+into (see [Layout budget](#layout-budget)). Strength took the slot because it is said nowhere else in battle and it
 settles every tile two people step into at once, which is a thing you decide moves on. The skill row used
 to be one picture beside a stack of *"Shadowstep — ready in 2"* lines, which spent the panel's whole
 width restating what a number on the icon says. Hovering a tile is what gets you the words, in the

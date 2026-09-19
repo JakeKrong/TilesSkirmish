@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace TilesSkirmish
@@ -21,6 +22,12 @@ namespace TilesSkirmish
         public bool IsVisible(int cell) { return cell >= 0 && cell < visible.Length && visible[cell]; }
         public bool IsExplored(int cell) { return cell >= 0 && cell < explored.Length && explored[cell]; }
 
+        /// <summary>What is in sight right now, kept so it can be compared with what comes after.</summary>
+        public bool[] CopyVisible()
+        {
+            return (bool[])visible.Clone();
+        }
+
         public void RevealAll()
         {
             for (int i = 0; i < visible.Length; i++)
@@ -38,6 +45,25 @@ namespace TilesSkirmish
         /// </summary>
         public void RevealAround(BattleMap map, int centre, int radius)
         {
+            CellsAround(map, centre, radius, patch);
+            for (int i = 0; i < patch.Count; i++)
+            {
+                visible[patch[i]] = true;
+                explored[patch[i]] = true;
+            }
+        }
+
+        readonly List<int> patch = new List<int>();
+
+        /// <summary>
+        /// The tiles <see cref="RevealAround"/> opens, centre included. Public so the board can
+        /// show where a bird would see before it is sent, from the one rule that decides what it
+        /// does see - a preview working the patch out for itself could promise a tile the bird
+        /// then does not watch.
+        /// </summary>
+        public static void CellsAround(BattleMap map, int centre, int radius, List<int> into)
+        {
+            into.Clear();
             if (centre < 0 || !map.InBounds(centre)) return;
 
             int ox = map.X(centre), oy = map.Y(centre);
@@ -48,10 +74,7 @@ namespace TilesSkirmish
                     if (!map.InBounds(x, y)) continue;
 
                     int cell = map.Index(x, y);
-                    if (map.Distance(centre, cell) > radius) continue;
-
-                    visible[cell] = true;
-                    explored[cell] = true;
+                    if (map.Distance(centre, cell) <= radius) into.Add(cell);
                 }
             }
         }

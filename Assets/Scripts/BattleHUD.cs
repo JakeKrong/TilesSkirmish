@@ -41,6 +41,7 @@ namespace TilesSkirmish
         public TMP_Text selfNameText;
         public TMP_Text selfHpText;
         public TMP_Text selfStrengthText;
+        public TMP_Text selfDamageText;
         public TMP_Text selfSightText;
 
         /// <summary>
@@ -190,6 +191,7 @@ namespace TilesSkirmish
             if (inspectStatStrength == null) missing.Add("inspectStatStrength");
             if (inspectStatDamage == null) missing.Add("inspectStatDamage");
             if (inspectStatRange == null) missing.Add("inspectStatRange");
+            if (selfDamageText == null) missing.Add("selfDamageText");
             if (leaveHallButton == null) missing.Add("leaveHallButton");
             if (forfeitButton == null) missing.Add("forfeitButton");
             if (addBotButton == null) missing.Add("addBotButton");
@@ -418,6 +420,7 @@ namespace TilesSkirmish
                 selfHpText.text = Ink.Tint(Ink.Mute,
                     me == null ? "Joined after the muster" : "You fight again next round");
                 selfStrengthText.text = string.Empty;
+                selfDamageText.text = string.Empty;
                 selfSightText.text = string.Empty;
                 HideSkillTiles();
 
@@ -434,11 +437,12 @@ namespace TilesSkirmish
 
                 selfHpText.text = Ink.Loud(HpColour(me.Hp, def.MaxHp), me.Hp.ToString())
                                   + Ink.Tint(Ink.Mute, " / " + def.MaxHp);
-                // Attack range, move range and now the attack's damage are all gone from here: they
-                // are properties of the attack, said on the attack's own row in the lobby, and none
-                // of them changes while a match runs. Strength is here instead because it is said
-                // nowhere else in battle and it settles every tile two people step into at once.
+                // Attack and move range stay off: the board draws both the moment you pick the
+                // order. The attack's damage came back beside Strength - it was taken off for never
+                // changing during a match, but "how hard do I hit" is the question you weigh a trade
+                // with, and the lobby that says it is a screen you have left.
                 selfStrengthText.text = Ink.Loud(Ink.Warn, def.Strength.ToString());
+                selfDamageText.text = Ink.Loud(Ink.Bad, def.AttackDamage.ToString());
                 selfSightText.text = Ink.Loud(Ink.Cool, def.Vision.ToString());
 
                 ShowSkillTiles(def, me, resolving);

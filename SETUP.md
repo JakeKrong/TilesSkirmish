@@ -79,7 +79,7 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 8 | 4 | **Shield Wall** — halve damage taken this turn (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
-| Archer | 22 | 2 | 5 | 10 | 6 | **Volley** — 3×3 at range 5 for 8, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
+| Archer | 22 | 2 | 5 | 8 | 6 | **Volley** — 3×3 at range 5 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
 
@@ -1079,6 +1079,14 @@ While the room is being claimed the top bar reads *"waiting for the host..."* in
 frozen at 0.0s. That is the part that matters most: the stall was always survivable, but it was
 never legible.
 
+### The first turn is longer
+
+The first planning window gets `openingGraceSeconds` (2s) on top of the usual five. Nobody has seen
+the map before the horns sound, and five seconds to read the ground, find who is in sight and choose
+a first move went mostly on the first two. It is added to the opening deadline and nowhere else:
+every client already derives its clock from that deadline, so nothing has to be told that the first
+turn is special. The timer bar sits full through the grace and then drains as usual.
+
 ### When only bots are left
 
 Once every unit still standing is a bot, the planning window drops from `planningSeconds` to
@@ -1497,11 +1505,14 @@ and whether anyone left before the end. The fourth question, whether five second
 length, is not a number and no summary is going to produce it.
 
 Length is given in **turns** first because that is exact and identical on every client; the time
-beside it is nominal, turns times the turn length, rather than a wall clock - so a match that stalled
+beside it is nominal, turns times the turn length plus the opening grace, rather than a wall clock - so a match that stalled
 on a frozen host still reports the length it was played at rather than the length it took.
 
-Two details. It carries **no `Ink` markup**, unlike everything else the HUD prints, because
-`<color=#8FD694>` pasted into Discord is worse than useless. And "fell on turn 11" and "left on turn
+Two details. The logged copy carries **no `Ink` markup**, unlike everything else the HUD prints,
+because `<color=#8FD694>` pasted into Discord is worse than useless. The copy on the result screen is
+the same text with the names painted as the battle log paints them (`MatchSummary(true)`,
+`NameOnScreen`) - each in its ring colour, yours in gold - and so is the winner's name above it, so
+the colour you watched all match still says who is who at the end. And "fell on turn 11" and "left on turn
 11" are tracked separately (`fellOnTurn`, `leftOnTurn`) even though they are the same row to the
 simulation, because *did anyone quit* is one of the questions being asked. Both are filled from
 state every client already has - deaths from the alive-to-dead edge in the turn payload, departures

@@ -154,6 +154,7 @@ MonoBehaviour:
   mapHeight: 14
   planningSeconds: 5
   botsOnlyPlanningSeconds: 1.5
+  openingGraceSeconds: 2
   resolveSeconds: 1.15
   warnAtSeconds: 2
   zoneShrinkEveryTurns: 3

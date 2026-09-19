@@ -573,7 +573,13 @@ namespace TilesSkirmish
         public static string MarkYou(string log, int actorNumber, string nick)
         {
             if (string.IsNullOrEmpty(log) || string.IsNullOrEmpty(nick)) return log;
-            return log.Replace(Name(actorNumber, nick), NameIn(You, nick));
+            return log.Replace(Name(actorNumber, nick), YourName(nick));
+        }
+
+        /// <summary>Your own name, in the gold of your own ring.</summary>
+        public static string YourName(string nick)
+        {
+            return NameIn(You, nick);
         }
 
         static string NameIn(string hex, string nick)

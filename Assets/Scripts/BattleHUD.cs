@@ -934,13 +934,13 @@ namespace TilesSkirmish
             bool isLocal = PhotonNetwork.InRoom
                            && match.WinnerActor == PhotonNetwork.LocalPlayer.ActorNumber;
 
-            string name = "Someone";
+            string name = Ink.Loud(Ink.Cool, "Someone");
             for (int i = 0; i < match.Units.Count; i++)
-                if (match.Units[i].ActorNumber == match.WinnerActor) name = match.Units[i].Nick;
+                if (match.Units[i].ActorNumber == match.WinnerActor) name = match.NameOnScreen(match.Units[i]);
 
             resultText.text = (isLocal
                                   ? Ink.Tint(Ink.Good, "You hold the field.\n") + Ink.Loud(Ink.Good, "Victory.")
-                                  : Ink.Loud(Ink.Cool, name) + Ink.Tint(Ink.Mute, " holds the field."))
+                                  : name + Ink.Tint(Ink.Mute, " holds the field."))
                               + "\n\n" + ResultKeys();
             ShowSummary();
         }
@@ -959,7 +959,7 @@ namespace TilesSkirmish
         /// </summary>
         void ShowSummary()
         {
-            if (matchSummaryText != null) matchSummaryText.text = Ink.Tint(Ink.Mute, match.MatchSummary());
+            if (matchSummaryText != null) matchSummaryText.text = Ink.Tint(Ink.Mute, match.MatchSummary(true));
             if (matchStatsText != null) matchStatsText.text = Ink.Tint(Ink.Mute, match.YourTallies());
         }
 

@@ -946,11 +946,18 @@ namespace TilesSkirmish
         /// The footprint comes from <see cref="MatchController.BlastCells"/>, the same call the
         /// resolver strikes through - a preview that worked the square out for itself would drift
         /// from what actually lands, and drift in *this* is the one thing it must not do.
+        ///
+        /// A scouting bird gets the same treatment for the patch it would watch. The range says
+        /// where it can be sent; what it is sent *for* is the ground around that tile, and whether
+        /// it will see past the woods to the one tile you care about is exactly the single-tile
+        /// judgement this preview exists for. That patch comes from <see cref="FogOfWar.CellsAround"/>,
+        /// the call that reveals it once the bird is up.
         /// </summary>
         void RenderBlastPreview(MatchController match, ref int used)
         {
             SkillDef skill = match.PendingSkill;
-            if (skill == null || skill.Kind != SkillKind.AreaBlast || match.Map == null) return;
+            if (skill == null || match.Map == null) return;
+            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Scout) return;
 
             UnitState me = match.LocalUnit();
             if (me == null || !me.Alive) return;
@@ -966,7 +973,10 @@ namespace TilesSkirmish
             var lit = Color.Lerp(tint, Color.white, blastPreviewLift);
             lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
 
-            match.BlastCells(skill, at, blastPreview);
+            if (skill.Kind == SkillKind.Scout)
+                FogOfWar.CellsAround(match.Map, at, match.BirdVisionFor(me.ActorNumber), blastPreview);
+            else
+                match.BlastCells(skill, at, blastPreview);
 
             for (int i = 0; i < blastPreview.Count; i++)
                 Paint(overlayRoot, highlightSprite, ref used, blastPreview[i], lit, 3, 1f);

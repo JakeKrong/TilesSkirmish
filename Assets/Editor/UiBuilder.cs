@@ -611,17 +611,21 @@ public static class UiBuilder
         Remove(panel, "SkillArt");
         Remove(panel, "Skill");
 
-        // The basic attack's damage goes the way its range went, and for the same reason: it is a
-        // property of the attack, said on the attack's own row in the lobby, and it never changes
-        // during a match. Strength does not appear anywhere else in battle and settles every tile
-        // two people step into at once, which is a thing you decide moves on.
-        Remove(panel, "DamageIcon");
-        Remove(panel, "DamageValue");
-
+        // Strength does not appear anywhere else in battle and settles every tile two people step
+        // into at once, which is a thing you decide moves on.
         RectTransform strengthIcon = Place(panel, "StrengthIcon", 18f, -135f, 22f, 22f, topLeft, topLeft);
         Sprite(strengthIcon, canvas, "icon_strength");
-        RectTransform strengthValue = Place(panel, "StrengthValue", 48f, -136f, 120f, 24f, topLeft, topLeft);
+        RectTransform strengthValue = Place(panel, "StrengthValue", 48f, -136f, 36f, 24f, topLeft, topLeft);
         Label(strengthValue, body, 19, "", TextAlignmentOptions.Left, StatInk);
+
+        // The basic attack's damage, on Strength's row rather than a row of its own: two short
+        // numbers left most of that row empty, and a fourth row would have cost the tile inspector
+        // below 30 of the 86px it has to grow into. The value box is cut close for the reason the
+        // inspector's are - it is the drawn gap that groups an icon with its number.
+        RectTransform damageIcon = Place(panel, "DamageIcon", 96f, -135f, 22f, 22f, topLeft, topLeft);
+        Sprite(damageIcon, canvas, "icon_attack");
+        RectTransform damageValue = Place(panel, "DamageValue", 126f, -136f, 42f, 24f, topLeft, topLeft);
+        Label(damageValue, body, 19, "", TextAlignmentOptions.Left, StatInk);
 
         Place(panel, "SightIcon", 18f, -165f, 22f, 22f, topLeft, topLeft);
         Place(panel, "SightValue", 48f, -166f, 120f, 24f, topLeft, topLeft);
@@ -1228,6 +1232,7 @@ public static class UiBuilder
         SetText(so, canvas, "selfNameText", "BattlePanel/SelfPanel/Name");
         SetText(so, canvas, "selfHpText", "BattlePanel/SelfPanel/HpValue");
         SetText(so, canvas, "selfStrengthText", "BattlePanel/SelfPanel/StrengthValue");
+        SetText(so, canvas, "selfDamageText", "BattlePanel/SelfPanel/DamageValue");
         SetText(so, canvas, "selfSightText", "BattlePanel/SelfPanel/SightValue");
 
         SerializedProperty tiles = so.FindProperty("skillTiles");

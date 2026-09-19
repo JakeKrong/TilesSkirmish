@@ -66,6 +66,12 @@ namespace TilesSkirmish
         {
             public int Cell;
             public int Turn;
+
+            /// <summary>
+            /// It vanished in front of the bot: in sight on the last turn and hidden on this one,
+            /// so the shroud closed over a tile the bot was watching. Cleared once it is out.
+            /// </summary>
+            public bool SawVanish;
         }
 
         class Memory
@@ -212,11 +218,9 @@ namespace TilesSkirmish
                     continue;
                 }
 
-                // Whether an enemy is hidden is public even though where it is is not: the log says
-                // when it melts into shadow and when it comes out, and the shroud lasts a fixed
-                // number of turns. So a bot may know that much, as anyone reading the log does.
-                bool hidden = match.IsHiddenFrom(other, me.ActorNumber);
-                bool inSight = !hidden && memory.Fog.IsVisible(other.Cell);
+                bool hiddenNow = match.IsHiddenFrom(other, me.ActorNumber);
+                bool inSight = !hiddenNow && memory.Fog.IsVisible(other.Cell);
+                bool hidden = false;
                 Sighting seen;
 
                 if (inSight)
@@ -225,9 +229,19 @@ namespace TilesSkirmish
                         memory.Seen[other.ActorNumber] = seen = new Sighting();
                     seen.Cell = other.Cell;
                     seen.Turn = match.TurnNumber;
+                    seen.SawVanish = false;
                 }
                 else if (memory.Seen.TryGetValue(other.ActorNumber, out seen))
                 {
+                    // Whether an enemy is hidden is only known to those who watched it vanish: the
+                    // shroud over the tile it left, and the log line that goes with it, reach
+                    // whoever could see that tile and nobody else. A bot that saw it last turn and
+                    // does not now was watching when it went. One that lost sight of it first knows
+                    // only that it is gone, like a person would.
+                    if (hiddenNow && seen.Turn == match.TurnNumber - 1) seen.SawVanish = true;
+                    if (!hiddenNow) seen.SawVanish = false;
+                    hidden = seen.SawVanish;
+
                     // Looking at the spot and finding it empty is as good as forgetting - except for
                     // someone hidden, whose tile looks empty whether they are on it or not. Without
                     // that exception a bot looked straight at the tile a Rogue had just vanished

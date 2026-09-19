@@ -77,7 +77,7 @@ namespace TilesSkirmish
             return Random.Range(0.95f, 1.05f);
         }
 
-        public static void PlayUiMove() { if (Instance != null) Play(Instance.uiMove, Wobble(), 0.5f); }
+        public static void PlayUiMove() { if (Instance != null) Play(Instance.uiMove, Wobble(), 0.8f); }
         public static void PlayUiConfirm() { if (Instance != null) Play(Instance.uiConfirm, 1f, 0.7f); }
         public static void PlayUiCancel() { if (Instance != null) Play(Instance.uiCancel, 1f, 0.6f); }
 

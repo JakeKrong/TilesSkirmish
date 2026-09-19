@@ -1009,8 +1009,8 @@ telling them apart must not mean `Class == Archer` in the playback code.
 
 | Moment | Clip |
 | --- | --- |
-| Cursor step, confirm, cancel | `ui_move` a dull wooden tap; `ui_confirm` a clatter of pieces into one firm knock; `ui_cancel` a lower, muffled knock |
-| Moving | `step` - two booted footfalls with kit shifting; Swift Step is `dash`, a rush of air and a cloak snapping |
+| Selecting, confirm, cancel | `ui_move` a low weighted thud; `ui_confirm` a clatter of pieces into one firm knock; `ui_cancel` a lower, muffled knock |
+| Moving | `step` - two booted footfalls, heel then sole, on earth; Swift Step is `dash`, a rush of air and a cloak snapping |
 | Basic attacks | `sword` a heavy swing with a damped glint of steel (Knight, Rogue); `bow` the string's slap and the fletching hissing away (Archer); `arcane` a flung bolt of fire (Mage) |
 | Shield Wall | `shield` - wooden shields thudding into line, iron bosses clanking, mail jingling |
 | Fireball | `fire` - flame catching in a "fwoomp", a fluttering roar, embers |

@@ -68,15 +68,22 @@ public static class SoundDesign
     // bell, and pitched that high anything that fires on every cursor step reads as a toy - the
     // interface should sound like the game's own world, not like a menu laid over it.
 
-    /// <summary>A single dull tap - the cursor moving. It fires constantly, so it is barely there.</summary>
+    /// <summary>
+    /// Selecting - a class, an order, a tile. A low, weighted thud with only a trace of wood on top.
+    /// It was a knock at 380 Hz and sounded hollow: a wooden block's resonance is the hollowness,
+    /// so the body here is a falling low tone and the wood is just the edge of the contact.
+    /// </summary>
     static Synth UiMove(Synth s)
     {
-        s.Init(0.12f);
+        s.Init(0.14f);
         var l = s.Layer();
-        Wood(l, s.Rng, 0f, 380f, 0.7f, 0.6f);
-        Dsp.Filter(l, Dsp.Kind.LowPass, 2800f, 0.7f);
+        Dsp.Osc(l, 0f, 0.12f, 150f, 85f, 1f, 0.001f, 0.025f);
+        Dsp.NoiseBurst(l, s.Rng, 0f, 0.0005f, 0.008f, 0.35f);
+        Wood(l, s.Rng, 0f, 260f, 0.2f, 0.3f);
+        Dsp.Filter(l, Dsp.Kind.LowPass, 1200f, 0.7f);
+        Dsp.Saturate(l, 1.6f);
         s.Add(l, 1f);
-        return s.Finish(0.45f);
+        return s.Finish(0.75f);
     }
 
     /// <summary>
@@ -111,23 +118,21 @@ public static class SoundDesign
 
     // ================================================================ movement
 
-    /// <summary>Two booted footfalls on packed earth, and the kit on the soldier shifting with them.</summary>
+    /// <summary>
+    /// Two booted footfalls on packed earth. No mail jingle and nothing above a few kilohertz:
+    /// with both, it sounded like glass being set down rather than like someone walking.
+    /// </summary>
     static Synth Step(Synth s)
     {
         s.Init(0.4f);
         var thud = s.Layer();
         var crunch = s.Layer();
         Footfall(thud, crunch, s.Rng, 0.00f, 1.0f);
-        Footfall(thud, crunch, s.Rng, 0.15f, 0.7f);
-        Dsp.Filter(crunch, Dsp.Kind.BandPass, 1600f, 0.8f);
-        Dsp.Filter(crunch, Dsp.Kind.LowPass, 5000f, 0.7f);
+        Footfall(thud, crunch, s.Rng, 0.17f, 0.75f);
+        FilterGround(crunch);
         s.Add(thud, 1f);
-        s.Add(crunch, 0.6f);
-
-        var kit = s.Layer();
-        Jingle(kit, s.Rng, 0.01f, 0.30f, 50f, 0.1f, 0.12f);
-        s.Add(kit, 1f);
-        return s.Finish(0.7f);
+        s.Add(crunch, 0.7f);
+        return s.Finish(0.75f);
     }
 
     /// <summary>Swift Step: a rush of air and a cloak snapping, with the feet barely touching down.</summary>
@@ -151,7 +156,7 @@ public static class SoundDesign
         Footfall(thud, crunch, s.Rng, 0.02f, 0.35f);
         Footfall(thud, crunch, s.Rng, 0.09f, 0.30f);
         Footfall(thud, crunch, s.Rng, 0.16f, 0.25f);
-        Dsp.Filter(crunch, Dsp.Kind.BandPass, 1800f, 0.8f);
+        FilterGround(crunch);
         s.Add(thud, 1f);
         s.Add(crunch, 0.6f);
         return s.Finish(0.7f);
@@ -685,12 +690,28 @@ public static class SoundDesign
         for (int i = 0; i < b.Length; i++) b[i] += skin[i];
     }
 
-    /// <summary>A heel thud into <paramref name="thud"/> and the gravel under it into <paramref name="crunch"/>, filtered by the caller.</summary>
+    /// <summary>
+    /// One footfall, heel then sole: a low thump as the heel lands into <paramref name="thud"/>,
+    /// then the scuff of the sole rolling down and a little grit under it into
+    /// <paramref name="crunch"/>, which the caller passes through <see cref="FilterGround"/>.
+    /// </summary>
     static void Footfall(float[] thud, float[] crunch, Rng rng, float start, float amp)
     {
-        Dsp.Osc(thud, start, 0.09f, 95f, 50f, 0.9f * amp, 0.002f, 0.025f);
-        Dsp.NoiseBurst(crunch, rng, start, 0.003f, 0.04f, amp);
-        Dsp.Crackle(crunch, rng, start, 0.06f, 400f, 0.6f * amp, 1f, 0.002f);
+        Dsp.Osc(thud, start, 0.1f, 110f, 55f, 0.9f * amp, 0.002f, 0.03f);
+        var heel = new float[thud.Length];
+        Dsp.NoiseBurst(heel, rng, start, 0.001f, 0.015f, 0.8f * amp);
+        Dsp.Filter(heel, Dsp.Kind.LowPass, 400f, 0.7f);
+        for (int i = 0; i < thud.Length; i++) thud[i] += heel[i];
+
+        Dsp.NoiseBurst(crunch, rng, start + 0.035f, 0.004f, 0.03f, 0.6f * amp);
+        Dsp.Crackle(crunch, rng, start + 0.01f, 0.07f, 150f, 0.25f * amp, 1f, 0.0015f);
+    }
+
+    /// <summary>Earth and grit under a boot: low-mid only. Anything bright reads as glass or coins.</summary>
+    static void FilterGround(float[] crunch)
+    {
+        Dsp.Filter(crunch, Dsp.Kind.BandPass, 900f, 0.7f);
+        Dsp.Filter(crunch, Dsp.Kind.LowPass, 2500f, 0.7f);
     }
 
     /// <summary>An arrow in flight: air through a narrow band whose pitch falls as it passes - Doppler, cheaply.</summary>

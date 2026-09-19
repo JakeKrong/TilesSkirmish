@@ -33,6 +33,11 @@ namespace TilesSkirmish
                  "board between every turn made the end of a match a wait.")]
         public float botsOnlyPlanningSeconds = 1.5f;
 
+        [Tooltip("Added to the first turn's planning window only. Nobody has seen the map before " +
+                 "the horns sound, and five seconds to read the ground, find everyone in sight and " +
+                 "choose a first move went mostly on the first two.")]
+        public float openingGraceSeconds = 2f;
+
         public float resolveSeconds = 1.15f;
         public float warnAtSeconds = 2f;
         public int zoneShrinkEveryTurns = 3;
@@ -507,7 +512,8 @@ namespace TilesSkirmish
         /// <summary>
         /// A plain-text account of the match, for pasting wherever the playtest is being discussed.
         ///
-        /// Deliberately carries no Ink markup: everything else the HUD prints is rich text, and
+        /// <paramref name="coloured"/> is for the result screen only, which paints the names as the
+        /// log does. Everywhere else this deliberately carries no Ink markup: everything else the HUD prints is rich text, and
         /// `&lt;color=#8FD694&gt;` pasted into Discord is worse than useless. It answers the three
         /// things a playtest can measure - how long a match runs, which class took it, and whether
         /// anyone left before the end. The fourth question, whether five seconds is the right turn
@@ -517,13 +523,13 @@ namespace TilesSkirmish
         /// time beside it is nominal - turns times the turn length - not a wall clock, so a match
         /// that stalled on a frozen host still reports the length it was played at.
         /// </summary>
-        public string MatchSummary()
+        public string MatchSummary(bool coloured = false)
         {
             var sb = new StringBuilder();
 
             // Two allowances a turn: one waiting for stragglers, one leading into playback.
             float perTurn = planningSeconds + resolveSeconds + latencyAllowanceMs * 2 / 1000f;
-            int seconds = Mathf.RoundToInt(TurnNumber * perTurn);
+            int seconds = Mathf.RoundToInt(TurnNumber * perTurn + openingGraceSeconds);
             sb.Append("TilesSkirmish ").Append(Application.version)
               .Append(" - ").Append(Units.Count).Append(Units.Count == 1 ? " player, " : " players, ")
               .Append(TurnNumber).Append(TurnNumber == 1 ? " turn" : " turns")
@@ -533,7 +539,7 @@ namespace TilesSkirmish
             for (int k = 0; k < order.Length; k++)
             {
                 UnitState unit = Units[order[k]];
-                sb.Append('\n').Append("  ").Append(unit.Nick)
+                sb.Append('\n').Append("  ").Append(coloured ? NameOnScreen(unit) : unit.Nick)
                   .Append(" (").Append(ClassLibrary.Get(unit.Class).Name).Append(") ");
 
                 int turn;
@@ -545,6 +551,17 @@ namespace TilesSkirmish
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// A name as the result screen shows it: in its ring colour, or gold if it is yours - the
+        /// same as the battle log, so the colour you watched all match still says who is who.
+        /// </summary>
+        public string NameOnScreen(UnitState unit)
+        {
+            return unit.ActorNumber == LocalActorNumber
+                ? Ink.YourName(unit.Nick)
+                : Ink.Name(unit.ActorNumber, unit.Nick);
         }
 
         /// <summary>
@@ -1251,8 +1268,11 @@ namespace TilesSkirmish
             // Just under the corner distance, so the far corners are already unsafe at turn 0.
             int radius = Mathf.RoundToInt(Mathf.Max(mapWidth, mapHeight) * 0.62f);
 
-            // No playback beat before the first turn, so the opening deadline is one planning window.
-            nextDeadline = PhotonNetwork.ServerTimestamp + PlanningMs;
+            // No playback beat before the first turn, so the opening deadline is one planning window -
+            // plus the grace for reading a map nobody has seen yet. It rides in the deadline, which
+            // every client already receives, so nothing else needs to know the first turn is longer.
+            nextDeadline = PhotonNetwork.ServerTimestamp + PlanningMs
+                           + Mathf.RoundToInt(openingGraceSeconds * 1000f);
 
             Birds.Clear();
 

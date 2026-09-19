@@ -988,9 +988,16 @@ it is wide, which flattens every kink towards vertical, so the zigzag is authore
 Twenty-three sound effects are synthesised by `SoundDesign.cs` into `Assets/Audio` and written
 straight to WAV - no recorded or external assets. The first set was plain tones over smoothed noise
 and sounded like an 8-bit handheld; the toolkit now does what recorded foley is mostly made of:
-swept resonant filters for whooshes, fire and wind; modal synthesis (inharmonic partials) for steel,
-shields, marimba and bells; Karplus-Strong for bowstrings; FM for the Mage's zap; additive brass
-that brightens on the attack for the horns; and a small reverb so nothing stops dead. Every clip
+swept resonant filters for whooshes, fire and wind; modal synthesis (inharmonic partials) for wood,
+steel and mail; a hard-damped Karplus-Strong for the bowstring's slap; fast amplitude flutter for
+flame, cloth and thunder; additive brass that brightens on the attack for the horns; and a small
+reverb so nothing stops dead.
+
+**The palette is a medieval battlefield, leaning realistic.** Wood, steel, mail, bowstrings, fire,
+drums and horns - and nothing that rings like a menu. The interface is low wooden knocks, pieces
+moved on a war table; an earlier pass used marimba notes and bells, and pitched that high anything
+that fires on every cursor step reads as a toy. The clock warning is a war drum for the same reason,
+and no clip in the game is a bell. Every clip
 draws from its own xorshift stream seeded by its file name, so regenerating is byte-identical and
 adding a clip does not disturb any other.
 
@@ -1002,15 +1009,20 @@ telling them apart must not mean `Class == Archer` in the playback code.
 
 | Moment | Clip |
 | --- | --- |
-| Cursor step, confirm, cancel | `ui_move` wooden tick; `ui_confirm` / `ui_cancel` marimba up a fifth / down a fourth |
-| Moving | `step` - two footfalls; Swift Step is `dash`, a rush of air over quick steps |
-| Basic attacks | `sword` (Knight, Rogue), `bow` (Archer), `arcane` (Mage) |
-| Skills | Shield Wall `shield`, Fireball `fire`, Volley `volley`, Wayward Bolt `lightning`, Scouting Bird `bird`, Shadowstep `vanish` |
+| Cursor step, confirm, cancel | `ui_move` a dull wooden tap; `ui_confirm` a clatter of pieces into one firm knock; `ui_cancel` a lower, muffled knock |
+| Moving | `step` - two booted footfalls with kit shifting; Swift Step is `dash`, a rush of air and a cloak snapping |
+| Basic attacks | `sword` a heavy swing with a damped glint of steel (Knight, Rogue); `bow` the string's slap and the fletching hissing away (Archer); `arcane` a flung bolt of fire (Mage) |
+| Shield Wall | `shield` - wooden shields thudding into line, iron bosses clanking, mail jingling |
+| Fireball | `fire` - flame catching in a "fwoomp", a fluttering roar, embers |
+| Volley | `volley` - a ragged line of bows loosed, shafts hissing overhead, a scatter of thunks |
+| Wayward Bolt | `lightning` - a crack and thunder rolling in |
+| Scouting Bird | `bird` - wingbeats and a falcon's cry |
+| Shadowstep | `vanish` - a cloak swept round and smoke closing in |
 | A blow lands / a shove | `impact`, and the same clip a fourth lower and softer |
-| Somebody falls | `death` - armour going down and a bell tolling once |
-| The mists close in | `mist` - wind and a low drone, on the turn the ring shrinks |
-| You recovered by holding | `heal` - three soft chimes, to the healed player only |
-| Clock warning, match start, result | `turn` bell; `start` war drums and horns; `victory` / `defeat` fanfares |
+| Somebody falls | `death` - a soldier going down in mail, and the dropped sword clattering |
+| The mists close in | `mist` - gusting wind, a thin whistle, a low rumble and a dark semitone drone |
+| You recovered by holding | `heal` - a slow warm swell, to the healed player only |
+| Clock warning, match start, result | `turn` two war-drum beats; `start` war drums and horns; `victory` / `defeat` fanfares |
 
 `AudioBank` plays them through an eight-voice pool - a reused voice keeps its old one-shot but
 bends its pitch, so the pool has to be wide enough for a busy beat. Battle sounds are

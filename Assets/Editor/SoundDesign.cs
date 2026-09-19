@@ -9,15 +9,17 @@ using UnityEngine;
 /// The first pass was additive tones and one-pole-smoothed noise with an exponential fade, and it
 /// sounded like a handheld from 1989 - square-wave fanfares, a sword that was a hiss and a beep.
 /// Nothing was wrong with the idea of synthesising, only with the toolkit. These are the pieces
-/// that close most of the gap to recorded foley:
+/// that close most of the gap to recorded foley, aimed at a medieval battlefield - wood, steel,
+/// mail, bowstrings, fire, drums and horns, and nothing that rings like a menu:
 ///
 /// - <b>Resonant filters</b> (RBJ biquads, swept over time). Real whooshes, crunches and fire are
 ///   noise with a moving spectral peak; a one-pole smoother cannot make a peak at all.
 /// - <b>Modal synthesis</b> for anything struck. Metal, wood and bells ring at partials that are
 ///   not whole multiples of the fundamental, and that inharmonicity is most of what makes a clang
 ///   read as steel rather than as a tone.
-/// - <b>Karplus-Strong</b> for strings, because a bowstring is a plucked string and there is no
-///   cheaper way to sound like one.
+/// - <b>Karplus-Strong</b> for the bowstring, damped hard so it slaps rather than sings.
+/// - <b>Amplitude flutter</b> - flame, cloth and thunder are noise whose loudness wanders fast;
+///   a smooth decay is what makes a synthesised fire sound like a sound effect.
 /// - <b>Additive brass</b> whose brightness swells on the attack, which is what makes a horn blat
 ///   instead of beep.
 /// - <b>A small Schroeder reverb</b>, so a sound sits in a space instead of stopping dead.
@@ -61,54 +63,58 @@ public static class SoundDesign
     }
 
     // ================================================================ interface
+    //
+    // Low wooden knocks, like pieces moved on a war table. The first set were marimba notes and a
+    // bell, and pitched that high anything that fires on every cursor step reads as a toy - the
+    // interface should sound like the game's own world, not like a menu laid over it.
 
-    /// <summary>A soft wooden tick. It fires on every cursor step, so it has to be nearly nothing.</summary>
+    /// <summary>A single dull tap - the cursor moving. It fires constantly, so it is barely there.</summary>
     static Synth UiMove(Synth s)
     {
-        s.Init(0.09f);
+        s.Init(0.12f);
         var l = s.Layer();
-        Dsp.Modal(l, s.Rng, 0f, 1900f, new[] { 1f, 2.71f }, new[] { 1f, 0.35f }, new[] { 0.018f, 0.008f }, 0.6f);
-        Dsp.NoiseBurst(l, s.Rng, 0f, 0.0005f, 0.003f, 0.2f);
-        Dsp.Filter(l, Dsp.Kind.HighPass, 400f, 0.7f);
-        Dsp.Filter(l, Dsp.Kind.LowPass, 6000f, 0.7f);
+        Wood(l, s.Rng, 0f, 380f, 0.7f, 0.6f);
+        Dsp.Filter(l, Dsp.Kind.LowPass, 2800f, 0.7f);
         s.Add(l, 1f);
         return s.Finish(0.45f);
     }
 
-    /// <summary>Two marimba notes a fifth apart, rising - "yes".</summary>
+    /// <summary>
+    /// A piece pushed in and set down: a short clatter of wood against wood settling into one firm
+    /// knock, with a little weight under it. Committing an order should feel like a decision.
+    /// </summary>
     static Synth UiConfirm(Synth s)
     {
-        s.Init(0.85f);
+        s.Init(0.32f);
         var l = s.Layer();
-        Marimba(l, s.Rng, 0.000f, 659f, 0.8f, 1f);
-        Marimba(l, s.Rng, 0.075f, 988f, 1.0f, 1f);
+        Wood(l, s.Rng, 0.000f, 610f, 0.30f, 0.5f);
+        Wood(l, s.Rng, 0.018f, 540f, 0.35f, 0.5f);
+        Wood(l, s.Rng, 0.034f, 660f, 0.30f, 0.5f);
+        Wood(l, s.Rng, 0.060f, 300f, 1.00f, 1.0f);
+        Dsp.Osc(l, 0.060f, 0.12f, 120f, 80f, 0.5f, 0.002f, 0.03f);
+        Dsp.Filter(l, Dsp.Kind.LowPass, 3200f, 0.7f);
         s.Add(l, 1f);
-        s.Reverb(0.4f, 0.5f, 0.18f);
+        s.Reverb(0.2f, 0.7f, 0.06f);
         return s.Finish(0.6f);
     }
 
-    /// <summary>
-    /// The same instrument falling a fourth and damped, so the pair reads as one vocabulary with
-    /// the answer reversed rather than as two unrelated noises.
-    /// </summary>
+    /// <summary>One lower, muffled knock - a piece lifted back off the table.</summary>
     static Synth UiCancel(Synth s)
     {
-        s.Init(0.5f);
+        s.Init(0.2f);
         var l = s.Layer();
-        Marimba(l, s.Rng, 0.00f, 440f, 0.9f, 0.4f);
-        Marimba(l, s.Rng, 0.07f, 330f, 1.0f, 0.4f);
-        Dsp.Filter(l, Dsp.Kind.LowPass, 2500f, 0.7f);
+        Wood(l, s.Rng, 0f, 220f, 1f, 0.7f);
+        Dsp.Filter(l, Dsp.Kind.LowPass, 1400f, 0.7f);
         s.Add(l, 1f);
-        s.Reverb(0.3f, 0.6f, 0.12f);
         return s.Finish(0.5f);
     }
 
     // ================================================================ movement
 
-    /// <summary>Two footfalls on packed earth: a heel thud under a gritty crunch.</summary>
+    /// <summary>Two booted footfalls on packed earth, and the kit on the soldier shifting with them.</summary>
     static Synth Step(Synth s)
     {
-        s.Init(0.34f);
+        s.Init(0.4f);
         var thud = s.Layer();
         var crunch = s.Layer();
         Footfall(thud, crunch, s.Rng, 0.00f, 1.0f);
@@ -117,20 +123,28 @@ public static class SoundDesign
         Dsp.Filter(crunch, Dsp.Kind.LowPass, 5000f, 0.7f);
         s.Add(thud, 1f);
         s.Add(crunch, 0.6f);
+
+        var kit = s.Layer();
+        Jingle(kit, s.Rng, 0.01f, 0.30f, 50f, 0.1f, 0.12f);
+        s.Add(kit, 1f);
         return s.Finish(0.7f);
     }
 
-    /// <summary>Swift Step: a fast rush of air with the feet barely touching down under it.</summary>
+    /// <summary>Swift Step: a rush of air and a cloak snapping, with the feet barely touching down.</summary>
     static Synth Dash(Synth s)
     {
         s.Init(0.5f);
         var air = s.Layer();
         Dsp.NoiseBurst(air, s.Rng, 0f, 0.07f, 0.06f, 1f);
         Dsp.Filter(air, Dsp.Kind.BandPass, t => t < 0.08f
-            ? Dsp.Sweep(t, 0f, 0.08f, 400f, 3000f)
-            : Dsp.Sweep(t, 0.08f, 0.25f, 3000f, 800f), 1.4f);
-        Dsp.Filter(air, Dsp.Kind.LowPass, 5000f, 0.7f);
+            ? Dsp.Sweep(t, 0f, 0.08f, 400f, 2500f)
+            : Dsp.Sweep(t, 0.08f, 0.25f, 2500f, 600f), 1.2f);
+        Dsp.Filter(air, Dsp.Kind.LowPass, 4000f, 0.7f);
         s.Add(air, 1f);
+
+        var cloth = s.Layer();
+        Cloth(cloth, s.Rng, 0.02f, 0.18f);
+        s.Add(cloth, 0.5f);
 
         var thud = s.Layer();
         var crunch = s.Layer();
@@ -144,151 +158,149 @@ public static class SoundDesign
     }
 
     /// <summary>
-    /// Shadowstep. A puff of smoke closing in - the filter sweeps down, the way the shroud on the
-    /// board draws in on the caster - with a pitch falling away under it.
+    /// Shadowstep: a cloak swept round and a puff of smoke closing in - the filter sweeps down,
+    /// the way the shroud on the board draws in on the caster.
     /// </summary>
     static Synth Vanish(Synth s)
     {
         s.Init(1.0f);
+        var cloth = s.Layer();
+        Cloth(cloth, s.Rng, 0f, 0.25f);
+        s.Add(cloth, 0.8f);
+
         var puff = s.Layer();
-        Dsp.NoiseBurst(puff, s.Rng, 0f, 0.08f, 0.15f, 1f);
-        Dsp.Filter(puff, Dsp.Kind.LowPass, t => Dsp.Sweep(t, 0f, 0.5f, 4000f, 350f), 0.9f);
-        s.Add(puff, 0.9f);
+        Dsp.NoiseBurst(puff, s.Rng, 0.05f, 0.10f, 0.18f, 1f);
+        Dsp.Filter(puff, Dsp.Kind.LowPass, t => Dsp.Sweep(t, 0.05f, 0.6f, 2500f, 250f), 0.8f);
+        s.Add(puff, 1f);
 
-        var drop = s.Layer();
-        Dsp.Osc(drop, 0f, 0.5f, 520f, 130f, 0.25f, 0.02f, 0.2f);
-        Dsp.Osc(drop, 0f, 0.5f, 787f, 195f, 0.12f, 0.02f, 0.2f);
-        s.Add(drop, 1f);
-
-        s.Reverb(0.7f, 0.6f, 0.3f);
-        return s.Finish(0.65f);
+        s.Reverb(0.5f, 0.6f, 0.2f);
+        return s.Finish(0.6f);
     }
 
+    /// <summary>No class teleports at the moment; kept so a skill that does is never silent.</summary>
     static Synth Teleport(Synth s)
     {
-        s.Init(1.1f);
-        var shimmer = s.Layer();
-        for (int k = 0; k < 6; k++)
-        {
-            float f = 500f * Mathf.Pow(1.25f, k);
-            Dsp.Osc(shimmer, k * 0.04f, 0.5f, f, f * 2f, 0.3f, 0.03f, 0.2f);
-        }
-        s.Add(shimmer, 1f);
-
+        s.Init(0.9f);
         var air = s.Layer();
-        Dsp.NoiseBurst(air, s.Rng, 0f, 0.2f, 0.25f, 1f);
-        Dsp.Filter(air, Dsp.Kind.BandPass, t => Dsp.Sweep(t, 0f, 0.5f, 800f, 5000f), 3f);
-        s.Add(air, 0.3f);
+        Dsp.NoiseBurst(air, s.Rng, 0f, 0.15f, 0.2f, 1f);
+        Dsp.Filter(air, Dsp.Kind.BandPass, t => Dsp.Sweep(t, 0f, 0.5f, 3000f, 400f), 1.5f);
+        s.Add(air, 1f);
 
-        s.Reverb(0.7f, 0.3f, 0.3f);
+        var pop = s.Layer();
+        Dsp.NoiseBurst(pop, s.Rng, 0.3f, 0.005f, 0.06f, 1f);
+        Dsp.Filter(pop, Dsp.Kind.LowPass, 900f, 0.7f);
+        s.Add(pop, 0.8f);
+
+        s.Reverb(0.5f, 0.5f, 0.2f);
         return s.Finish(0.7f);
     }
 
     // ================================================================ weapons
 
     /// <summary>
-    /// A blade: the swing's whoosh rising through the band, then steel on steel. The clang is a
-    /// struck bar - partials at 2.76 and 5.40 times the fundamental, not at 2 and 3 - with one mode
-    /// doubled a hair sharp so the two beat against each other the way a real blade shimmers.
+    /// A blade swung hard: a heavy whoosh through the lower band and a brief glint of steel, damped
+    /// rather than ringing. The blow landing is the separate impact sound on the next beat.
     /// </summary>
     static Synth Sword(Synth s)
     {
-        s.Init(1.0f);
+        s.Init(0.5f);
         var swing = s.Layer();
-        Dsp.NoiseBurst(swing, s.Rng, 0f, 0.10f, 0.03f, 1f);
-        Dsp.Filter(swing, Dsp.Kind.BandPass, t => Dsp.Sweep(t, 0f, 0.12f, 500f, 2600f), 1.2f);
-        s.Add(swing, 0.55f);
+        Dsp.NoiseBurst(swing, s.Rng, 0f, 0.11f, 0.05f, 1f);
+        Dsp.Filter(swing, Dsp.Kind.BandPass, t => t < 0.11f
+            ? Dsp.Sweep(t, 0f, 0.11f, 300f, 1500f)
+            : Dsp.Sweep(t, 0.11f, 0.3f, 1500f, 500f), 1.3f);
+        Dsp.Filter(swing, Dsp.Kind.LowPass, 3500f, 0.7f);
+        s.Add(swing, 1f);
 
         var steel = s.Layer();
-        Dsp.Modal(steel, s.Rng, 0.11f, 540f,
-            new[] { 1f, 2.76f, 5.40f, 8.93f, 13.34f, 1.004f },
-            new[] { 1f, 0.6f, 0.35f, 0.15f, 0.06f, 0.6f },
-            new[] { 0.25f, 0.16f, 0.10f, 0.06f, 0.04f, 0.25f }, 0.7f);
-        var click = s.Layer();
-        Dsp.NoiseBurst(click, s.Rng, 0.11f, 0.0003f, 0.006f, 0.9f);
-        Dsp.Filter(click, Dsp.Kind.BandPass, 3000f, 0.8f);
-        s.Add(steel, 1f);
-        s.Add(click, 0.6f);
+        Dsp.Modal(steel, s.Rng, 0.09f, 1150f, new[] { 1f, 2.76f, 5.40f, 1.006f },
+            new[] { 0.6f, 0.4f, 0.2f, 0.5f }, new[] { 0.08f, 0.05f, 0.03f, 0.08f }, 1f);
+        var scrape = s.Layer();
+        Dsp.NoiseBurst(scrape, s.Rng, 0.07f, 0.02f, 0.04f, 1f);
+        Dsp.Filter(scrape, Dsp.Kind.BandPass, 4500f, 2.5f);
+        s.Add(steel, 0.18f);
+        s.Add(scrape, 0.25f);
 
-        s.Reverb(0.35f, 0.4f, 0.14f);
-        return s.Finish(0.85f);
-    }
-
-    /// <summary>A plucked bowstring, the thump of the stave, and the arrow leaving - pitch falling as it goes.</summary>
-    static Synth Bow(Synth s)
-    {
-        s.Init(0.6f);
-        var str = s.Layer();
-        Dsp.Pluck(str, s.Rng, 0f, 105f, 0.18f, 2, 1f);
-        Dsp.Osc(str, 0f, 0.15f, 80f, 55f, 0.5f, 0.001f, 0.04f);
-        Dsp.Filter(str, Dsp.Kind.LowPass, 1800f, 0.8f);
-        s.Add(str, 0.9f);
-
-        var flight = s.Layer();
-        Arrow(flight, s.Rng, 0.03f, 2200f, 900f, 0.32f);
-        s.Add(flight, 0.5f);
-        return s.Finish(0.9f);
-    }
-
-    /// <summary>
-    /// Volley: three strings loosed a beat apart, the arrows passing overhead, then landing in a
-    /// scatter of thunks. The last part is what tells it apart from a single shot at a glance.
-    /// </summary>
-    static Synth Volley(Synth s)
-    {
-        s.Init(1.3f);
-        var str = s.Layer();
-        Dsp.Pluck(str, s.Rng, 0.000f, 110f, 0.16f, 2, 0.8f);
-        Dsp.Pluck(str, s.Rng, 0.045f, 123f, 0.16f, 2, 0.7f);
-        Dsp.Pluck(str, s.Rng, 0.085f, 98f, 0.16f, 2, 0.7f);
-        Dsp.Filter(str, Dsp.Kind.LowPass, 1800f, 0.8f);
-        s.Add(str, 0.8f);
-
-        var flight = s.Layer();
-        for (int k = 0; k < 4; k++)
-            Arrow(flight, s.Rng, 0.20f + k * 0.07f, 2600f - k * 150f, 1000f, 0.35f);
-        s.Add(flight, 0.3f);
-
-        var land = s.Layer();
-        var bite = s.Layer();
-        float[] at = { 0.78f, 0.84f, 0.90f, 0.97f };
-        for (int k = 0; k < at.Length; k++)
-        {
-            Dsp.Osc(land, at[k], 0.08f, 180f, 90f, 0.5f, 0.001f, 0.02f);
-            Dsp.NoiseBurst(bite, s.Rng, at[k], 0.0005f, 0.01f, 0.4f);
-        }
-        Dsp.Filter(bite, Dsp.Kind.BandPass, 900f, 1f);
-        s.Add(land, 1f);
-        s.Add(bite, 1f);
-
-        s.Reverb(0.4f, 0.5f, 0.15f);
+        s.Reverb(0.25f, 0.6f, 0.08f);
         return s.Finish(0.8f);
     }
 
     /// <summary>
-    /// The Mage's staff. Frequency modulation whose index collapses as it falls - the classic zap -
-    /// with a few sparks above it, so the basic attack sounds like magic rather than like a bow.
+    /// A war bow loosed: the string slapping the limbs and bracer - a damped thwack, not a
+    /// musical note - and the fletching hissing away with its pitch falling as it goes.
+    /// </summary>
+    static Synth Bow(Synth s)
+    {
+        s.Init(0.45f);
+        var release = s.Layer();
+        Loose(release, s.Rng, 0f, 1f);
+        s.Add(release, 1f);
+
+        var flight = s.Layer();
+        Arrow(flight, s.Rng, 0.015f, 3200f, 1400f, 0.2f);
+        s.Add(flight, 0.55f);
+
+        s.Reverb(0.2f, 0.6f, 0.06f);
+        return s.Finish(0.85f);
+    }
+
+    /// <summary>
+    /// Volley: a ragged line of bows loosed together, the shafts hissing overhead, then landing in
+    /// a scatter of thunks into earth and wood. The landing is what tells it from a single shot.
+    /// </summary>
+    static Synth Volley(Synth s)
+    {
+        s.Init(1.5f);
+        var release = s.Layer();
+        float[] loose = { 0.000f, 0.030f, 0.055f, 0.090f };
+        for (int k = 0; k < loose.Length; k++) Loose(release, s.Rng, loose[k], 1f - 0.15f * k);
+        s.Add(release, 0.9f);
+
+        var flight = s.Layer();
+        for (int k = 0; k < 5; k++)
+            Arrow(flight, s.Rng, 0.18f + k * 0.06f, s.Rng.Range(2400f, 3200f), s.Rng.Range(900f, 1300f), 0.4f);
+        s.Add(flight, 0.35f);
+
+        var land = s.Layer();
+        float[] at = { 0.78f, 0.83f, 0.88f, 0.93f, 1.00f };
+        for (int k = 0; k < at.Length; k++)
+        {
+            Wood(land, s.Rng, at[k], s.Rng.Range(170f, 260f), 0.8f, 0.6f);
+            Dsp.NoiseBurst(land, s.Rng, at[k], 0.0005f, 0.012f, 0.35f);
+        }
+        Dsp.Filter(land, Dsp.Kind.LowPass, 2500f, 0.7f);
+        s.Add(land, 1f);
+
+        s.Reverb(0.4f, 0.5f, 0.12f);
+        return s.Finish(0.8f);
+    }
+
+    /// <summary>
+    /// The Mage's staff: a bolt of fire flung off - a quick fwoosh that flutters as flame does,
+    /// a few sparks, a low push of air. The Mage's projectile is drawn as fire, so it sounds of it.
     /// </summary>
     static Synth Arcane(Synth s)
     {
-        s.Init(0.7f);
-        var zap = s.Layer();
-        Dsp.Fm(zap, 0f, 0.35f, 1200f, 500f, 1.5f, 3.5f, 0.08f, 1f, 0.005f, 0.12f);
-        Dsp.Filter(zap, Dsp.Kind.LowPass, 7000f, 0.7f);
-        s.Add(zap, 0.8f);
+        s.Init(0.6f);
+        var flame = s.Layer();
+        Dsp.NoiseBurst(flame, s.Rng, 0f, 0.03f, 0.12f, 1f);
+        Dsp.Roll(flame, s.Rng, 25f, 0.45f);
+        Dsp.Filter(flame, Dsp.Kind.LowPass, t => t < 0.04f
+            ? Dsp.Sweep(t, 0f, 0.04f, 400f, 3000f)
+            : Dsp.Sweep(t, 0.04f, 0.35f, 3000f, 700f), 0.9f);
+        s.Add(flame, 1f);
+
+        var push = s.Layer();
+        Dsp.NoiseBurst(push, s.Rng, 0f, 0.01f, 0.08f, 1f);
+        Dsp.Filter(push, Dsp.Kind.LowPass, 250f, 0.7f);
+        s.Add(push, 1.5f);
 
         var sparks = s.Layer();
-        for (int k = 0; k < 5; k++)
-            Dsp.Osc(sparks, s.Rng.Range(0f, 0.15f), 0.1f, s.Rng.Range(3000f, 6000f), s.Rng.Range(3000f, 6000f),
-                0.15f, 0.002f, 0.03f);
-        s.Add(sparks, 1f);
+        Dsp.Crackle(sparks, s.Rng, 0.02f, 0.3f, 80f, 1f, 0.12f, 0.001f);
+        Dsp.Filter(sparks, Dsp.Kind.BandPass, 3000f, 0.8f);
+        s.Add(sparks, 0.4f);
 
-        var air = s.Layer();
-        Dsp.NoiseBurst(air, s.Rng, 0f, 0.03f, 0.1f, 1f);
-        Dsp.Filter(air, Dsp.Kind.BandPass, 3500f, 1.5f);
-        s.Add(air, 0.2f);
-
-        s.Reverb(0.5f, 0.3f, 0.22f);
+        s.Reverb(0.3f, 0.5f, 0.1f);
         return s.Finish(0.75f);
     }
 
@@ -318,37 +330,40 @@ public static class SoundDesign
     // ================================================================ skills
 
     /// <summary>
-    /// Fireball: the whoomph of ignition (a lowpass flung open and closing again), a rumble and a
-    /// sub drop underneath, and embers crackling on after the flash - the board's fire burns down
-    /// over most of the beat, so the sound lingers with it.
+    /// Fireball: flame catching all at once - the "fwoomp" of a lowpass flung open in a few tens of
+    /// milliseconds - settling into a roar that flutters as real fire does, with embers cracking
+    /// on after it. The flutter is the flame's loudness wandering at a dozen hertz or so; a smooth
+    /// decay is what made the old one read as a sound effect rather than as fire.
     /// </summary>
     static Synth Fire(Synth s)
     {
-        s.Init(1.4f);
-        var whoomph = s.Layer();
-        Dsp.NoiseBurst(whoomph, s.Rng, 0f, 0.09f, 0.18f, 1f);
-        Dsp.Filter(whoomph, Dsp.Kind.LowPass, t => t < 0.1f
-            ? Dsp.Sweep(t, 0f, 0.1f, 250f, 3200f)
-            : Dsp.Sweep(t, 0.1f, 0.6f, 3200f, 600f), 0.9f);
-        s.Add(whoomph, 1f);
+        s.Init(1.5f);
+        var catchFire = s.Layer();
+        Dsp.NoiseBurst(catchFire, s.Rng, 0f, 0.04f, 0.1f, 1f);
+        Dsp.Filter(catchFire, Dsp.Kind.LowPass, t => t < 0.05f
+            ? Dsp.Sweep(t, 0f, 0.05f, 150f, 4500f)
+            : Dsp.Sweep(t, 0.05f, 0.3f, 4500f, 900f), 0.9f);
+        s.Add(catchFire, 1f);
 
-        var rumble = s.Layer();
-        Dsp.NoiseBurst(rumble, s.Rng, 0f, 0.02f, 0.45f, 1f);
-        Dsp.Filter(rumble, Dsp.Kind.LowPass, 140f, 0.7f);
-        Dsp.Filter(rumble, Dsp.Kind.LowPass, 140f, 0.7f);
-        s.Add(rumble, 2.5f);
+        var roar = s.Layer();
+        Dsp.NoiseBurst(roar, s.Rng, 0.03f, 0.08f, 0.45f, 1f);
+        Dsp.Roll(roar, s.Rng, 14f, 0.35f);
+        Dsp.Filter(roar, Dsp.Kind.LowPass, 1100f, 0.7f);
+        Dsp.Filter(roar, Dsp.Kind.HighPass, 80f, 0.7f);
+        s.Add(roar, 1.1f);
 
-        var sub = s.Layer();
-        Dsp.Osc(sub, 0f, 0.8f, 70f, 35f, 0.6f, 0.01f, 0.25f);
-        Dsp.Saturate(sub, 1.8f);
-        s.Add(sub, 1f);
+        var whump = s.Layer();
+        Dsp.NoiseBurst(whump, s.Rng, 0f, 0.015f, 0.15f, 1f);
+        Dsp.Filter(whump, Dsp.Kind.LowPass, 160f, 0.7f);
+        Dsp.Filter(whump, Dsp.Kind.LowPass, 160f, 0.7f);
+        s.Add(whump, 3f);
 
         var embers = s.Layer();
-        Dsp.Crackle(embers, s.Rng, 0.05f, 1.1f, 90f, 1f, 0.35f, 0.0015f);
-        Dsp.Filter(embers, Dsp.Kind.BandPass, 3000f, 0.7f);
-        s.Add(embers, 0.5f);
+        Dsp.Crackle(embers, s.Rng, 0.05f, 1.2f, 110f, 1f, 0.4f, 0.0012f);
+        Dsp.Filter(embers, Dsp.Kind.BandPass, 2800f, 0.7f);
+        s.Add(embers, 0.45f);
 
-        s.Reverb(0.5f, 0.5f, 0.18f);
+        s.Reverb(0.45f, 0.5f, 0.14f);
         return s.Finish(0.9f);
     }
 
@@ -379,108 +394,120 @@ public static class SoundDesign
         s.Add(thunder, 3f);
 
         var sub = s.Layer();
-        Dsp.Osc(sub, 0.02f, 1.2f, 55f, 30f, 0.5f, 0.02f, 0.4f);
-        s.Add(sub, 1f);
+        Dsp.NoiseBurst(sub, s.Rng, 0.03f, 0.05f, 0.5f, 1f);
+        Dsp.Filter(sub, Dsp.Kind.LowPass, 70f, 0.7f);
+        Dsp.Filter(sub, Dsp.Kind.LowPass, 70f, 0.7f);
+        s.Add(sub, 4f);
 
         s.Reverb(0.85f, 0.5f, 0.28f);
         return s.Finish(0.9f);
     }
 
     /// <summary>
-    /// Shield Wall: a shield slammed into place - a circular plate's partials, which crowd much
-    /// closer together than a bar's, so it thunks and rings rather than singing - a rattle of kit,
-    /// and a low hum swelling under it for the guard that holds.
+    /// Shield Wall: wooden shields slammed into line one after another - dull heavy thocks with the
+    /// iron boss clanking briefly on each - and the mail of the men behind them jingling as they
+    /// brace. Wood, not a ringing plate: the old one hummed like a gong.
     /// </summary>
     static Synth Shield(Synth s)
     {
-        s.Init(1.3f);
-        var plate = s.Layer();
-        Dsp.Modal(plate, s.Rng, 0f, 190f,
-            new[] { 1f, 1.59f, 2.14f, 2.30f, 2.65f, 2.92f, 3.16f, 3.50f, 4.15f },
-            new[] { 1f, 0.8f, 0.7f, 0.6f, 0.5f, 0.45f, 0.4f, 0.3f, 0.25f },
-            new[] { 0.5f, 0.4f, 0.35f, 0.3f, 0.25f, 0.22f, 0.2f, 0.15f, 0.12f }, 0.8f);
-        s.Add(plate, 1f);
+        s.Init(0.9f);
+        var shields = s.Layer();
+        float[] at = { 0.00f, 0.07f, 0.15f };
+        for (int k = 0; k < at.Length; k++)
+        {
+            float amp = 1f - 0.2f * k;
+            Wood(shields, s.Rng, at[k], 150f + 12f * k, amp, 1.4f);
+            Dsp.Osc(shields, at[k], 0.15f, 95f, 60f, 0.8f * amp, 0.001f, 0.04f);
+            Dsp.Modal(shields, s.Rng, at[k], 720f + 40f * k, new[] { 1f, 2.3f, 3.9f }, new[] { 1f, 0.5f, 0.25f },
+                new[] { 0.05f, 0.03f, 0.02f }, 0.25f * amp);
+        }
+        Dsp.Saturate(shields, 1.5f);
+        Dsp.Filter(shields, Dsp.Kind.LowPass, 3000f, 0.7f);
+        s.Add(shields, 1f);
 
-        var strike = s.Layer();
-        Dsp.NoiseBurst(strike, s.Rng, 0f, 0.0003f, 0.01f, 0.8f);
-        Dsp.Filter(strike, Dsp.Kind.LowPass, 2500f, 0.7f);
-        s.Add(strike, 1f);
+        var mail = s.Layer();
+        Jingle(mail, s.Rng, 0.02f, 0.4f, 100f, 0.5f, 0.15f);
+        s.Add(mail, 0.4f);
 
-        var rattle = s.Layer();
-        Dsp.Crackle(rattle, s.Rng, 0.01f, 0.12f, 600f, 0.5f, 0.05f, 0.001f);
-        Dsp.Filter(rattle, Dsp.Kind.BandPass, 2500f, 0.9f);
-        s.Add(rattle, 0.3f);
-
-        var hum = s.Layer();
-        Dsp.Osc(hum, 0f, 0.9f, 110f, 110f, 0.25f, 0.15f, 0.4f);
-        Dsp.Osc(hum, 0f, 0.9f, 165f, 165f, 0.15f, 0.15f, 0.4f);
-        s.Add(hum, 1f);
-
-        s.Reverb(0.5f, 0.4f, 0.2f);
+        s.Reverb(0.35f, 0.6f, 0.1f);
         return s.Finish(0.8f);
     }
 
-    /// <summary>Scouting Bird: a few wingbeats taking off, then two chirps from somewhere above.</summary>
+    /// <summary>
+    /// Scouting Bird: a few heavy wingbeats taking off, then a falcon's cry from above - a harsh,
+    /// falling "kee-ahh" with a rasp through it, the bird a falconer would actually send.
+    /// </summary>
     static Synth Bird(Synth s)
     {
-        s.Init(1.1f);
+        s.Init(1.2f);
         var wings = s.Layer();
-        for (int k = 0; k < 5; k++)
-            Dsp.NoiseBurst(wings, s.Rng, k * 0.085f, 0.008f, 0.025f, 1f - 0.12f * k);
-        Dsp.Filter(wings, Dsp.Kind.LowPass, 1100f, 0.7f);
+        for (int k = 0; k < 4; k++)
+            Dsp.NoiseBurst(wings, s.Rng, k * 0.1f, 0.015f, 0.035f, 1f - 0.15f * k);
+        Dsp.Filter(wings, Dsp.Kind.LowPass, 800f, 0.7f);
         s.Add(wings, 1f);
 
-        var song = s.Layer();
-        Dsp.Chirp(song, 0.50f, 0.07f, 2600f, 4200f, 3000f, 0.35f);
-        Dsp.Chirp(song, 0.62f, 0.09f, 2800f, 4600f, 3200f, 0.35f);
-        s.Add(song, 1f);
+        var cry = s.Layer();
+        Dsp.Cry(cry, s.Rng, 0.42f, 0.42f, 2300f, 2700f, 1800f, 0.5f);
+        Dsp.Filter(cry, Dsp.Kind.LowPass, 5000f, 0.7f);
+        s.Add(cry, 1f);
 
-        s.Reverb(0.45f, 0.4f, 0.15f);
+        s.Reverb(0.6f, 0.4f, 0.18f);
         return s.Finish(0.7f);
     }
 
-    /// <summary>Holding and recovering: three quick soft chimes climbing. Only ever played to the healed player.</summary>
+    /// <summary>
+    /// Holding and recovering: a slow warm swell with a breath of air over it. Only ever played to
+    /// the healed player. A swell, not a chime - nothing in the game rings any more.
+    /// </summary>
     static Synth Heal(Synth s)
     {
-        s.Init(1.4f);
-        var l = s.Layer();
-        float[] notes = { 784f, 988f, 1175f };
-        for (int k = 0; k < notes.Length; k++)
+        s.Init(1.5f);
+        var warm = s.Layer();
+        float[] chord = { 196f, 247f, 294f };
+        for (int k = 0; k < chord.Length; k++)
         {
-            float t = k * 0.07f;
-            Dsp.Osc(l, t, 0.8f, notes[k], notes[k], 0.5f, 0.004f, 0.35f);
-            Dsp.Osc(l, t, 0.5f, notes[k] * 2f, notes[k] * 2f, 0.15f, 0.004f, 0.15f);
-            Dsp.Osc(l, t, 0.3f, notes[k] * 3.01f, notes[k] * 3.01f, 0.06f, 0.004f, 0.08f);
+            Dsp.Osc(warm, 0f, 1.1f, chord[k], chord[k] * 1.01f, 0.3f, 0.25f, 0.35f);
+            Dsp.Osc(warm, 0f, 1.1f, chord[k] * 2f, chord[k] * 2.02f, 0.08f, 0.25f, 0.3f);
         }
-        s.Add(l, 1f);
-        s.Reverb(0.6f, 0.3f, 0.3f);
-        return s.Finish(0.55f);
+        s.Add(warm, 1f);
+
+        var breath = s.Layer();
+        Dsp.NoiseBurst(breath, s.Rng, 0f, 0.25f, 0.3f, 1f);
+        Dsp.Filter(breath, Dsp.Kind.BandPass, 900f, 1f);
+        Dsp.Filter(breath, Dsp.Kind.LowPass, 2000f, 0.7f);
+        s.Add(breath, 0.1f);
+
+        s.Reverb(0.6f, 0.5f, 0.25f);
+        return s.Finish(0.5f);
     }
 
     /// <summary>
-    /// The mists closing in: wind through two resonances that wander independently, over a low
-    /// detuned drone. Swells slowly on purpose - it is a threat arriving, not a hit.
+    /// The mists closing in: wind gusting over open ground, a thin whistle wandering in it, a low
+    /// rumble underneath, and a dark drone - two notes a semitone apart beating slowly against
+    /// each other, which is what makes it sit wrong. Swells slowly on purpose: a threat arriving.
     /// </summary>
     static Synth Mist(Synth s)
     {
-        s.Init(3.0f);
+        s.Init(3.6f);
         var wind = s.Layer();
-        Dsp.NoiseBurst(wind, s.Rng, 0f, 0.7f, 0.9f, 1f);
-        var gust = (float[])wind.Clone();
-        Dsp.Filter(wind, Dsp.Kind.BandPass, t => 350f + 250f * Mathf.Sin(2f * Mathf.PI * 0.6f * t), 2.5f);
-        Dsp.Filter(gust, Dsp.Kind.BandPass, t => 700f + 300f * Mathf.Sin(2f * Mathf.PI * 0.45f * t + 1f), 3f);
+        Dsp.NoiseBurst(wind, s.Rng, 0f, 0.8f, 0.9f, 1f);
+        var whistle = (float[])wind.Clone();
+        Dsp.Roll(wind, s.Rng, 1.2f, 0.25f);
+        Dsp.Filter(wind, Dsp.Kind.LowPass, t => 450f + 250f * Mathf.Sin(2f * Mathf.PI * 0.35f * t), 0.9f);
+        Dsp.Filter(whistle, Dsp.Kind.BandPass, t => 650f + 220f * Mathf.Sin(2f * Mathf.PI * 0.5f * t + 1f), 12f);
+        s.Add(wind, 1.4f);
+        s.Add(whistle, 0.5f);
 
-        // A bandpass's skirts fall only 6 dB an octave, so left alone the wind kept a hiss that
-        // reached the top of the spectrum. Wind has no top end; cut it.
-        Dsp.Filter(wind, Dsp.Kind.LowPass, 2000f, 0.7f);
-        Dsp.Filter(gust, Dsp.Kind.LowPass, 2000f, 0.7f);
-        s.Add(wind, 1f);
-        s.Add(gust, 0.6f);
+        var rumble = s.Layer();
+        Dsp.NoiseBurst(rumble, s.Rng, 0f, 0.8f, 0.9f, 1f);
+        Dsp.Filter(rumble, Dsp.Kind.LowPass, 90f, 0.7f);
+        Dsp.Filter(rumble, Dsp.Kind.LowPass, 90f, 0.7f);
+        s.Add(rumble, 3f);
 
         var drone = s.Layer();
-        Dsp.Osc(drone, 0f, 2.3f, 55f, 55f, 0.35f, 0.6f, 1.0f);
-        Dsp.Osc(drone, 0f, 2.3f, 55.8f, 55.8f, 0.35f, 0.6f, 1.0f);
-        Dsp.Osc(drone, 0f, 2.3f, 82.4f, 82.4f, 0.25f, 0.6f, 1.0f);
+        Dsp.Osc(drone, 0f, 3.4f, 73.4f, 71f, 0.35f, 0.9f, 0.8f);
+        Dsp.Osc(drone, 0f, 3.4f, 77.8f, 75f, 0.3f, 0.9f, 0.8f);
+        Dsp.Osc(drone, 0.2f, 3.2f, 146.8f, 142f, 0.1f, 0.9f, 0.7f);
         s.Add(drone, 1f);
 
         s.Reverb(0.9f, 0.6f, 0.3f);
@@ -489,41 +516,47 @@ public static class SoundDesign
 
     // ================================================================ death and the match
 
-    /// <summary>A body going down in armour - thud, clatter, second thud - and a low bell tolling once.</summary>
+    /// <summary>
+    /// A soldier going down: knees, then the body in mail hitting the ground with the links
+    /// jingling, then the dropped sword clattering - bouncing twice and settling.
+    /// </summary>
     static Synth Death(Synth s)
     {
-        s.Init(2.8f);
+        s.Init(1.4f);
         var fall = s.Layer();
-        Dsp.Osc(fall, 0.00f, 0.3f, 110f, 40f, 1.0f, 0.001f, 0.08f);
-        Dsp.Osc(fall, 0.20f, 0.3f, 95f, 38f, 0.6f, 0.001f, 0.07f);
+        Dsp.Osc(fall, 0.00f, 0.25f, 100f, 45f, 0.6f, 0.001f, 0.05f);
+        Dsp.Osc(fall, 0.22f, 0.35f, 110f, 38f, 1.0f, 0.001f, 0.09f);
+        Dsp.NoiseBurst(fall, s.Rng, 0.22f, 0.002f, 0.05f, 0.5f);
         Dsp.Saturate(fall, 2f);
+        Dsp.Filter(fall, Dsp.Kind.LowPass, 1500f, 0.7f);
         s.Add(fall, 1f);
 
-        var kit = s.Layer();
-        Dsp.Modal(kit, s.Rng, 0.02f, 620f, new[] { 1f, 2.76f, 5.4f }, new[] { 1f, 0.6f, 0.4f },
-            new[] { 0.1f, 0.06f, 0.04f }, 0.35f);
-        Dsp.Crackle(kit, s.Rng, 0.20f, 0.15f, 400f, 0.4f, 0.05f, 0.001f);
-        Dsp.Filter(kit, Dsp.Kind.LowPass, 4500f, 0.7f);
-        s.Add(kit, 1f);
+        var mail = s.Layer();
+        Jingle(mail, s.Rng, 0.2f, 0.35f, 160f, 0.6f, 0.12f);
+        s.Add(mail, 0.4f);
 
-        var toll = s.Layer();
-        Bell(toll, s.Rng, 0.12f, 147f, 0.45f, 0.9f);
-        s.Add(toll, 1f);
+        var sword = s.Layer();
+        float[] bounce = { 0.42f, 0.56f, 0.63f };
+        for (int k = 0; k < bounce.Length; k++)
+            Dsp.Modal(sword, s.Rng, bounce[k], 980f, new[] { 1f, 2.76f, 5.4f, 1.007f },
+                new[] { 1f, 0.6f, 0.3f, 0.7f }, new[] { 0.12f, 0.07f, 0.04f, 0.12f }, 0.45f - 0.12f * k);
+        Dsp.Filter(sword, Dsp.Kind.LowPass, 6000f, 0.7f);
+        s.Add(sword, 1f);
 
-        s.Reverb(0.75f, 0.5f, 0.28f);
+        s.Reverb(0.4f, 0.5f, 0.12f);
         return s.Finish(0.85f);
     }
 
-    /// <summary>Two strikes of a small high bell - hurry.</summary>
+    /// <summary>Two war-drum beats - hurry. A drum rather than a bell, in keeping with everything else.</summary>
     static Synth TurnWarning(Synth s)
     {
-        s.Init(1.2f);
+        s.Init(0.8f);
         var l = s.Layer();
-        Bell(l, s.Rng, 0.0f, 1175f, 0.6f, 0.35f);
-        Bell(l, s.Rng, 0.2f, 1175f, 0.5f, 0.35f);
+        Drum(l, s.Rng, 0.00f, 120f, 75f, 0.12f, 1.0f);
+        Drum(l, s.Rng, 0.22f, 120f, 75f, 0.12f, 0.85f);
         s.Add(l, 1f);
-        s.Reverb(0.4f, 0.4f, 0.15f);
-        return s.Finish(0.5f);
+        s.Reverb(0.4f, 0.5f, 0.12f);
+        return s.Finish(0.55f);
     }
 
     /// <summary>Three war-drum hits and two horns a fifth apart.</summary>
@@ -537,9 +570,9 @@ public static class SoundDesign
         s.Add(drums, 1f);
 
         var horns = s.Layer();
-        Dsp.Brass(horns, 0.45f, 1.3f, 146.8f, 0.6f, 1f);
-        Dsp.Brass(horns, 0.45f, 1.3f, 220f, 0.4f, 1f);
-        Dsp.Filter(horns, Dsp.Kind.LowPass, 3500f, 0.7f);
+        Dsp.Brass(horns, 0.45f, 1.3f, 146.8f, 0.6f, 0.85f);
+        Dsp.Brass(horns, 0.45f, 1.3f, 220f, 0.4f, 0.85f);
+        Dsp.Filter(horns, Dsp.Kind.LowPass, 3000f, 0.7f);
         s.Add(horns, 1f);
 
         s.Reverb(0.8f, 0.45f, 0.3f);
@@ -591,22 +624,56 @@ public static class SoundDesign
 
     // ================================================================ instruments
 
-    /// <summary>A marimba bar: partials near 1, 3.9 and 9.2, and a mallet click. <paramref name="ring"/> scales the decay.</summary>
-    static void Marimba(float[] b, Rng rng, float start, float f, float amp, float ring)
+    /// <summary>
+    /// A knock on wood: a block's partials, crowded low and dying fast - wood damps its upper
+    /// modes much quicker than metal, which is most of why it knocks instead of ringing - over a
+    /// short contact noise. <paramref name="ring"/> scales the decay.
+    /// </summary>
+    static void Wood(float[] b, Rng rng, float start, float f, float amp, float ring)
     {
-        Dsp.Modal(b, rng, start, f, new[] { 1f, 3.93f, 9.2f }, new[] { 1f, 0.25f, 0.08f },
-            new[] { 0.28f * ring, 0.07f * ring, 0.03f * ring }, amp);
-        Dsp.NoiseBurst(b, rng, start, 0.0003f, 0.004f, 0.15f * amp);
+        Dsp.Modal(b, rng, start, f, new[] { 1f, 2.57f, 4.21f, 6.03f }, new[] { 1f, 0.45f, 0.2f, 0.08f },
+            new[] { 0.035f * ring, 0.014f * ring, 0.007f * ring, 0.004f * ring }, amp);
+        var contact = new float[b.Length];
+        Dsp.NoiseBurst(contact, rng, start, 0.0003f, 0.002f, 0.4f * amp);
+        Dsp.Filter(contact, Dsp.Kind.LowPass, 4000f, 0.7f);
+        for (int i = 0; i < b.Length; i++) b[i] += contact[i];
     }
 
-    /// <summary>A church-bell spectrum: the hum an octave down, the minor-third "tierce", and the rest.</summary>
-    static void Bell(float[] b, Rng rng, float start, float f, float amp, float ring)
+    /// <summary>Mail and buckles: a shower of tiny, short-lived high metallic pings.</summary>
+    static void Jingle(float[] b, Rng rng, float start, float dur, float perSecond, float amp, float envTau)
     {
-        Dsp.Modal(b, rng, start, f,
-            new[] { 0.5f, 1f, 1.183f, 1.506f, 2.0f, 2.514f, 2.662f, 3.011f },
-            new[] { 0.6f, 1f, 0.6f, 0.4f, 0.5f, 0.25f, 0.2f, 0.15f },
-            new[] { 1.4f * ring, ring, 0.8f * ring, 0.6f * ring, 0.5f * ring, 0.35f * ring, 0.3f * ring, 0.25f * ring },
-            amp);
+        int count = Mathf.Max(1, Mathf.RoundToInt(perSecond * dur));
+        for (int k = 0; k < count; k++)
+        {
+            float t = rng.Range(0f, dur);
+            float level = rng.Range(0.3f, 1f) * amp * Mathf.Exp(-t / envTau);
+            Dsp.Modal(b, rng, start + t, rng.Range(2400f, 5500f), new[] { 1f, 1.48f }, new[] { 1f, 0.4f },
+                new[] { rng.Range(0.008f, 0.02f), 0.006f }, level);
+        }
+    }
+
+    /// <summary>A cloak swept through the air: a whoosh whose loudness flaps at tens of hertz.</summary>
+    static void Cloth(float[] b, Rng rng, float start, float length)
+    {
+        var air = new float[b.Length];
+        Dsp.NoiseBurst(air, rng, start, length * 0.35f, length * 0.3f, 1f);
+        Dsp.Roll(air, rng, 32f, 0.3f);
+        Dsp.Filter(air, Dsp.Kind.BandPass, t => Dsp.Sweep(t, start, start + length, 700f, 1800f), 0.9f);
+        for (int i = 0; i < b.Length; i++) b[i] += air[i];
+    }
+
+    /// <summary>
+    /// The moment a bow is loosed: the string slapping the limbs - a very damped low pluck, gone
+    /// before it can become a note - and the thwack of it against the bracer.
+    /// </summary>
+    static void Loose(float[] b, Rng rng, float start, float amp)
+    {
+        var slap = new float[b.Length];
+        Dsp.Pluck(slap, rng, start, 95f, 0.035f, 3, amp);
+        Dsp.Osc(slap, start, 0.08f, 140f, 70f, 0.5f * amp, 0.001f, 0.02f);
+        Dsp.NoiseBurst(slap, rng, start, 0.0005f, 0.012f, 0.9f * amp);
+        Dsp.Filter(slap, Dsp.Kind.BandPass, 600f, 0.7f);
+        for (int i = 0; i < b.Length; i++) b[i] += slap[i];
     }
 
     static void Drum(float[] b, Rng rng, float start, float f0, float f1, float ring, float amp)
@@ -862,38 +929,15 @@ public static class SoundDesign
         }
 
         /// <summary>
-        /// Two-operator FM: a sine whose phase is pushed around by another at <paramref name="ratio"/>
-        /// times its frequency. The modulation index decays with <paramref name="indexTau"/>, so the
-        /// tone starts buzzy and clears to a pure note - the "zap".
+        /// A bird of prey's cry: a harmonic tone whose pitch rises to a peak a quarter of the way in
+        /// and falls away, with a fast rasp through its loudness - a hawk screams, it does not whistle.
         /// </summary>
-        public static void Fm(float[] b, float start, float dur, float f0, float f1, float ratio,
-            float index, float indexTau, float amp, float attack, float tau)
-        {
-            int offset = Sample(start), count = Sample(dur), release = Sample(0.005f);
-            double carrier = 0, modulator = 0;
-            for (int i = 0; i < count; i++)
-            {
-                int n = offset + i;
-                if (n < 0) continue;
-                if (n >= b.Length) break;
-
-                float t = i / (float)Rate;
-                float f = Sweep(t, 0f, dur, f0, f1);
-                carrier += f / Rate;
-                modulator += f * ratio / Rate;
-
-                float depth = index * Mathf.Exp(-t / indexTau);
-                float env = Envelope(t, attack, tau);
-                if (count - i < release) env *= (count - i) / (float)release;
-                b[n] += (float)Math.Sin(carrier * Tau + depth * Math.Sin(modulator * Tau)) * amp * env;
-            }
-        }
-
-        /// <summary>A bird's chirp: frequency rising to a peak and falling back, with a fast flutter on it.</summary>
-        public static void Chirp(float[] b, float start, float dur, float from, float peak, float to, float amp)
+        public static void Cry(float[] b, Rng rng, float start, float dur, float from, float peak, float to, float rasp)
         {
             int offset = Sample(start), count = Sample(dur);
             double phase = 0;
+            float[] harmonics = { 1f, 0.35f, 0.12f };
+            float wobble = 0f;
             for (int i = 0; i < count; i++)
             {
                 int n = offset + i;
@@ -901,10 +945,18 @@ public static class SoundDesign
                 if (n >= b.Length) break;
 
                 float u = i / (float)count;
-                float f = u < 0.4f ? Mathf.Lerp(from, peak, u / 0.4f) : Mathf.Lerp(peak, to, (u - 0.4f) / 0.6f);
-                f *= 1f + 0.03f * Mathf.Sin(Tau * 35f * i / Rate);
-                phase += f / Rate;
-                b[n] += (float)Math.Sin(phase * Tau) * amp * Mathf.Sin(Mathf.PI * u);
+                float f = u < 0.25f ? Mathf.Lerp(from, peak, u / 0.25f) : Sweep(u, 0.25f, 1f, peak, to);
+                wobble = Mathf.Lerp(wobble, rng.Signed(), 0.02f);
+                phase += f * (1f + 0.01f * wobble) / Rate;
+
+                float t = i / (float)Rate;
+                float grit = 1f - rasp * 0.5f * (1f + Mathf.Sin(Tau * 85f * t));
+                float env = Mathf.Min(1f, t / 0.02f) * Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Max(u, 0.5f)), 0.7f);
+
+                float sum = 0f;
+                for (int h = 0; h < harmonics.Length; h++)
+                    sum += (float)Math.Sin(phase * Tau * (h + 1)) * harmonics[h];
+                b[n] += sum * 0.5f * grit * env;
             }
         }
 

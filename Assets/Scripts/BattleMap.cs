@@ -128,26 +128,23 @@ namespace TilesSkirmish
             }
         }
 
-        /// <summary>Bresenham. Endpoints are exempt so you can see and shoot into cover.</summary>
+        /// <summary>
+        /// Whether anything on the line between the two tiles blocks vision. Endpoints are exempt so
+        /// you can see and shoot into cover. The line is <see cref="LineBetween"/>'s, so sight is
+        /// mutual: if you can see someone, they can see you.
+        /// </summary>
         public bool HasLineOfSight(int from, int to)
         {
             if (from == to) return true;
 
-            int x0 = X(from), y0 = Y(from);
-            int x1 = X(to), y1 = Y(to);
-            int dx = Mathf.Abs(x1 - x0), dy = Mathf.Abs(y1 - y0);
-            int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-            int err = dx - dy;
-
-            while (true)
-            {
-                int e2 = 2 * err;
-                if (e2 > -dy) { err -= dy; x0 += sx; }
-                if (e2 < dx) { err += dx; y0 += sy; }
-                if (x0 == x1 && y0 == y1) return true;
-                if (BlocksVision(Index(x0, y0))) return false;
-            }
+            LineBetween(from, to, sightScratch);
+            for (int i = 0; i < sightScratch.Count - 1; i++)
+                if (BlocksVision(sightScratch[i])) return false;
+            return true;
         }
+
+        /// <summary>Its own list rather than lineScratch, so a sight test inside a cover sum cannot clobber it.</summary>
+        readonly List<int> sightScratch = new List<int>();
 
         /// <summary>Cells reachable within <paramref name="range"/> steps, obeying impassable terrain.</summary>
         public void ReachableCells(int start, int range, List<int> result)
@@ -304,6 +301,14 @@ namespace TilesSkirmish
         /// it which tiles a cover figure depends on before deciding whether the player is allowed to
         /// be told the figure at all. Two walks would eventually disagree, and then the board would
         /// be quoting a number worked out from tiles it had decided not to admit to.
+        ///
+        /// **The same tiles whichever end asks.** Bresenham breaks ties towards the end it starts
+        /// from, so walked from the looker it was not symmetric: on one pair in thirteen two tiles
+        /// apart - the knight's-move offset - one side could see and shoot the other through a gap
+        /// that the other's own line ran into a crag. A unit was shot, turn after turn, by an enemy
+        /// its board never showed, and bots, which see through the same fog, held still to heal
+        /// while it happened. So the line is always traced from the lower-numbered tile and read
+        /// back in whichever direction was asked for.
         /// </summary>
         public void LineBetween(int from, int to, List<int> result)
         {
@@ -313,12 +318,14 @@ namespace TilesSkirmish
             // case where the shooter's square is also the target's.
             if (from == to) { result.Add(to); return; }
 
-            int x0 = X(from), y0 = Y(from);
-            int x1 = X(to), y1 = Y(to);
+            int start = Mathf.Min(from, to), end = Mathf.Max(from, to);
+            int x0 = X(start), y0 = Y(start);
+            int x1 = X(end), y1 = Y(end);
             int dx = Mathf.Abs(x1 - x0), dy = Mathf.Abs(y1 - y0);
             int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
             int err = dx - dy;
 
+            // Every tile after start, ending on end.
             while (true)
             {
                 int e2 = 2 * err;
@@ -326,7 +333,15 @@ namespace TilesSkirmish
                 if (e2 < dx) { err += dx; y0 += sy; }
 
                 result.Add(Index(x0, y0));
-                if (x0 == x1 && y0 == y1) return;
+                if (x0 == x1 && y0 == y1) break;
+            }
+
+            // Walked from the far end: drop that end, reverse, and finish on the target instead.
+            if (start != from)
+            {
+                result.RemoveAt(result.Count - 1);
+                result.Reverse();
+                result.Add(to);
             }
         }
 

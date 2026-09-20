@@ -337,6 +337,20 @@ edit here: at one tile the only thing on the line is the target's own square, so
 reduce to what the old rule already did. If that row ever moves, the walk is counting the wrong
 tiles.
 
+### Sight is mutual
+
+**If you can see someone, they can see you.** Bresenham breaks ties towards the end it starts from,
+so a line walked from the looker is not the same line walked back. Measured over 40 seeds, 2.8% of
+tile pairs within six had one-way sight, and it clustered on the knight's-move offset: **7.7% of
+pairs two tiles apart**. One side saw and shot the other through a gap while the other's own line ran
+into a crag, so a unit could be shot turn after turn by an enemy its board never drew. Bots, which
+see through the same fog, stood still and healed while it happened.
+
+`LineBetween` therefore always walks from the lower-numbered tile of the two and reads the result
+back in whichever direction was asked for, and `HasLineOfSight` asks it rather than walking its own
+line. One-way pairs are now zero. Cover inherits the same fix: a shot from A to B and one from B to A
+cross the same tiles, and only the endpoint rule (shooter exempt, target counted) differs.
+
 ### Aim at anything in range; find out by firing
 
 **Targeting is geometry and nothing else.** Every surface that offers tiles offers `CellsInRange` —
@@ -1525,6 +1539,30 @@ heals, so two dodgers inside it could outlast the mist: about 2% of 4-player bot
 turns, nearly all of them two melee fighters or two Mages dancing. That was a rule gap rather than a
 bot bug, and the fix was the rule - the ring now ends on one tile, which two units cannot share, so
 someone is always standing in the mist and its damage grows every six turns. Not yet re-measured.
+
+**Hurt bots held still to be shot.** A bot at or under 40% health, on a tile an enemy could hit,
+chose Hold about one time in twenty, and those holds ended in death 27% of the time in 4-player
+matches (39% in 1v1), with another 21-30% taking a hit and so never getting the heal. Tracing
+the decisions showed that the bot nearly always *knew of no enemy at all*. With nobody in sight,
+holding to heal is the right call. Three causes, three fixes:
+
+- **One-way sight**, now fixed in the rules - see *Sight is mutual* above.
+- **Blows from nobody.** An Archer's arrow (range 5) outreaches a Knight's eye (4), and anyone can
+  fire blind into the woods at a remembered tile. A person struck like that still reads "*shoots you
+  for 8*", because the victim is always a witness to the log line. The host now keeps
+  `MatchController.BlowsTaken`, the blow damage (not mist) each unit took on the turn just resolved,
+  which it already knew and used to throw away. A bot that took some from nobody in sight who could
+  reach it treats its own tile as aimed at (`unseenBlow` in `ThreatAt`: all of it on the tile, a
+  `LeadChance` share on any other).
+- **Cornered.** When every way of ending the turn - holding, guarding, stepping, a relocating skill -
+  still leaves enough coming to kill it (`Cornered`, with the mist counted), the heal is worth
+  nothing, its blows count double (`CorneredStrike`), and it presses in whatever its health. It has
+  nothing left to protect, so it spends its last order on the blow that might win or draw the match.
+  Shield Wall is one of the ways out, so a Knight that can survive by guarding guards.
+
+After all three, hurt bots under fire hold half as often, and a hold ends in death 8% of the time
+(11% in 1v1). Most of the holds that remain end untouched: the mist on every side and nothing in
+reach, where standing still is right.
 
 ## Match summary
 

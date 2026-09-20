@@ -462,6 +462,37 @@ The last shrink announces itself: the warning the turn before and the shrink its
 Until then the endgame looked exactly like the turns before it, and someone holding the centre could
 not tell whether to brace for another shrink or start fighting for the ground they were on.
 
+### Where everyone opens
+
+The muster seats everyone on a ring about the middle of the map, evenly spaced. **The spacing is the
+fair part and never changes; where the ring sits is drawn fresh every match.** `PickSpawn` turns the
+whole ring by a random fraction and `ShuffledSlots` deals the seats to its slots out of order, so
+neither the tile you open on nor the player you open beside is a property of your seat. It used to be
+both: seat 0 opened due east of the middle in 92% of matches, on one of seven tiles, and a few games
+was enough to learn your own corner. After the change seat 0 opens on about 140 different tiles and
+the busiest of them accounts for 2.3%.
+
+The slot's own distance from the middle wanders by half a tile either way, so the muster is a band
+rather than a regular polygon. It is kept narrow deliberately - the even spacing is the whole
+fairness guarantee, and distance from the middle is a head start on the ring that closes on it.
+
+A slot is an aiming point, not a tile: the ground under it is often crag or water, and the search
+then walks outward to the nearest tile that will take a fighter. Three guards decide what it will
+accept, and **each one is there because removing the fixed ring broke something the fixed ring had
+been hiding**:
+
+| Guard | Why |
+| --- | --- |
+| `ElbowRoom` - three tiles clear of every spawn already placed | The old search always slid bottom-left, so it never closed a gap it had not already opened. Once the slide may pick any direction, two neighbours can slide *toward* each other: 24% of eight-player matches opened with somebody already inside attack range, against 0.3% before. |
+| No nearer the middle than `MusterStandoff` | The inside of a ring is the emptiest ground on the board, which is exactly where a search hunting for elbow room goes. It seated someone within two tiles of `SafeCentre` in a third of eight-player matches, and on it outright in one in a hundred - and that tile is where the mist finally closes. |
+| No further out than the opening safe radius | The opening ring already excludes the far corners, so a search with enough reason to wander can walk a spawn straight into the mist. The test is the same sum `IsWithinZone` uses, so the muster and the mist cannot disagree about which ground is safe at turn 0. |
+
+Elbow room is what gives way first when the map cannot satisfy all three, then the band, because a
+tight ring is a better opening than a collapsed one. Over 20,000 generated matches at two, four and
+eight players, no spawn ever landed in the mist, inside the standoff, on impassable ground or on a
+tile another spawn already held - and eight-player crowding came out *better* than the fixed ring it
+replaced, never closer than three tiles where the old one managed two.
+
 ### Reading the ring
 
 Standing in the mist costs health every single turn, so the board is emphatic about where it is

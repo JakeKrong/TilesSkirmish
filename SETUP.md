@@ -708,6 +708,29 @@ projected onto the line, so a blocker sitting off to one side still gives the ri
 stops existing where it is stopped, which is what being stopped looks like. The same cutoff decides
 whether the burst plays, so the two cannot disagree.
 
+#### The aim line stops there too
+
+Firing was the only way to find that out. While aiming, the dashes ran the whole way to the reticle
+whatever stood in between — a promise the shot arrives — and the one thing contradicting it was the
+word *blocked* badged into the corner of the tile the shot never reaches.
+
+So the line is cut at the tile that stops it and a small cross is drawn there, two dashes of the
+same sprite at right angles: the line's own vocabulary, so it reads as the line ending rather than
+as a new mark to learn. It sits at `AimOrder` with the reticle rather than down with the dashes,
+because the tile that stops a shot is often one somebody is standing in — ruins and a fighter come
+to a hundred together — and a mark behind them would be no mark at all. Aiming there stays legal;
+the rules let you fire into a crag, and this says what firing gets you.
+
+Nothing is drawn when the blocker **is** the target: the line already ends on that tile and the
+reticle already marks it, and a cross on top would be the third mark on one square.
+
+**It obeys the fog by construction.** The cross and the cover figure come off one walk
+(`BattleView.AimCover`, which is `KnownCover` returning the tile its running total reached a hundred
+on), so the cross appears exactly when the badge reads *blocked*, on the tile that made it so. That
+walk gives up at the first unexplored tile, so a crag nobody has seen still stops the shot when it
+is fired and says nothing beforehand — the line runs its full length, as it did before. Anything
+else would draw terrain the player has not earned, which is the rule in *The figure obeys the fog*.
+
 ### What a class throws
 
 `ClassDef.Projectile` and `ProjectileTint` — the sprite drawn for a class's ranged basic attack and

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Text;
 using ExitGames.Client.Photon;
 using Photon.Pun;
@@ -270,6 +270,23 @@ namespace TilesSkirmish
         /// </summary>
         const int VanishTurns = 3;
         const int RevealTurns = 2;
+
+        /// <summary>
+        /// Tiles the muster tries to leave between any two spawns. Three, because that is what the
+        /// old fixed ring happened to deliver at eight players and nobody complained about the
+        /// openings it gave. It is a preference, not a promise - a crowded map lowers the bar rather
+        /// than failing to seat somebody.
+        /// </summary>
+        const int ElbowRoom = 3;
+
+        /// <summary>
+        /// How near the middle a spawn may open. The muster is a ring, so the ground inside it is the
+        /// emptiest on the board - which is exactly what a search hunting for elbow room walks toward.
+        /// At eight players that seated someone within two tiles of the safe centre in a third of
+        /// matches, and on it outright in one in a hundred. That tile is where the mist finally
+        /// closes; being handed it at turn 0 is not a start, it is a win with steps.
+        /// </summary>
+        const int MusterStandoff = 3;
 
 
         readonly Dictionary<int, Order> submittedOrders = new Dictionary<int, Order>();
@@ -1305,6 +1322,23 @@ namespace TilesSkirmish
             var nicks = new string[count];
             var taken = new List<int>();
 
+            int center = SafeCentre(map);
+            // Just under the corner distance, so the far corners are already unsafe at turn 0.
+            int radius = Mathf.RoundToInt(Mathf.Max(mapWidth, mapHeight) * 0.62f);
+
+            // The muster ring is evenly spaced and that spacing is the fair part - every seat opens
+            // the same distance from its neighbours. Where the ring *sits* used to be just as fixed:
+            // seat 0 due east of the middle every match, seat 1 a step round, so after a few games
+            // everyone knew their own corner and the opening was the same map every time. So the ring
+            // is spun by a random amount and the seats are dealt to its slots out of order. Spacing
+            // survives; the places do not.
+            //
+            // The mist is drawn before anyone is seated because the muster has to answer to it: the
+            // opening ring already excludes the far corners, and a search that wanders far enough
+            // looking for room can walk a spawn straight out of it.
+            float spin = Random.value;
+            int[] slots = ShuffledSlots(count);
+
             for (int i = 0; i < count; i++)
             {
                 int seat = i - players.Length;
@@ -1315,7 +1349,7 @@ namespace TilesSkirmish
 
                 actors[i] = isBot ? BotRoster.ActorFor(seat) : players[i].ActorNumber;
                 classes[i] = classId;
-                cells[i] = PickSpawn(map, i, count, taken);
+                cells[i] = PickSpawn(map, slots[i], count, spin, taken, center, radius);
                 hps[i] = def.MaxHp;
                 alive[i] = 1;
                 nicks[i] = isBot ? BotRoster.NickFor(seat)
@@ -1325,10 +1359,6 @@ namespace TilesSkirmish
 
                 taken.Add(cells[i]);
             }
-
-            int center = SafeCentre(map);
-            // Just under the corner distance, so the far corners are already unsafe at turn 0.
-            int radius = Mathf.RoundToInt(Mathf.Max(mapWidth, mapHeight) * 0.62f);
 
             // No playback beat before the first turn, so the opening deadline is one planning window -
             // plus the grace for reading a map nobody has seen yet. It rides in the deadline, which
@@ -1378,15 +1408,86 @@ namespace TilesSkirmish
             return 0;
         }
 
-        int PickSpawn(BattleMap map, int index, int total, List<int> taken)
+        /// <summary>
+        /// Deals the seats to the muster's slots out of order. Spinning the ring already moves
+        /// everyone, but it moves them rigidly - seat 0 would still open beside seat 1 for ever, and
+        /// who you start next to is a class matchup rather than a detail. Dealing the slots also
+        /// means the seat with first refusal on contested ground is a different one each match.
+        /// </summary>
+        public static int[] ShuffledSlots(int count)
         {
-            float angle = (index / (float)Mathf.Max(1, total)) * Mathf.PI * 2f;
-            int bx = Mathf.Clamp(Mathf.RoundToInt(mapWidth * 0.5f + Mathf.Cos(angle) * mapWidth * 0.36f), 0, mapWidth - 1);
-            int by = Mathf.Clamp(Mathf.RoundToInt(mapHeight * 0.5f + Mathf.Sin(angle) * mapHeight * 0.36f), 0, mapHeight - 1);
+            var slots = new int[count];
+            for (int i = 0; i < count; i++) slots[i] = i;
 
-            int maxRing = Mathf.Max(mapWidth, mapHeight);
+            for (int i = count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                int swap = slots[i];
+                slots[i] = slots[j];
+                slots[j] = swap;
+            }
+            return slots;
+        }
+
+        /// <summary>
+        /// One place on the muster ring: an evenly spaced slot, turned by the match's <paramref
+        /// name="spin"/>, then the nearest passable tile nobody has claimed yet.
+        ///
+        /// Public, with ShuffledSlots, because a spawn rule is a distribution rather than a value and
+        /// "it compiled" says nothing about it. There is no test assembly here, so the only way to
+        /// run ten thousand musters and count what came out is a TilesSkirmish/RunCommand snippet,
+        /// and the validator behind that allows no reflection.
+        /// </summary>
+        public static int PickSpawn(BattleMap map, int slot, int total, float spin, List<int> taken,
+            int center, int zoneRadius)
+        {
+            float angle = (slot / (float)Mathf.Max(1, total) + spin) * Mathf.PI * 2f;
+
+            // A band rather than a circle, so the muster is not the same regular polygon every match.
+            // Kept narrow on purpose: the slot spacing is the fairness guarantee and a wide band eats
+            // it, and distance from the middle is a head start on the mist that closes on it.
+            float reach = 0.36f + Random.Range(-0.05f, 0.05f);
+            int bx = Mathf.Clamp(Mathf.RoundToInt(map.Width * 0.5f + Mathf.Cos(angle) * map.Width * reach), 0, map.Width - 1);
+            int by = Mathf.Clamp(Mathf.RoundToInt(map.Height * 0.5f + Mathf.Sin(angle) * map.Height * reach), 0, map.Height - 1);
+
+            // A slot is an aiming point, not a tile: the ground under it is often crag or water and
+            // the search slides off to find some. Once that slide may pick its own direction, two
+            // neighbours can slide toward each other - which opened a quarter of eight-player matches
+            // with somebody already inside attack range, against one in three hundred before, because
+            // the old search always slid bottom-left and so never closed a gap it had not already
+            // opened. Asking for room outright is what makes the free choice of direction safe.
+            //
+            // Room is also what gives way first when the map cannot satisfy everything: a tight ring
+            // is a better opening than one that has collapsed into the middle or spilled into the mist.
+            for (int room = ElbowRoom; room >= 0; room--)
+            {
+                int cell = NearestOpenGround(map, bx, by, taken, room, center, MusterStandoff, zoneRadius);
+                if (cell >= 0) return cell;
+            }
+
+            // Not one standable, unclaimed tile in the whole band, which takes a map that is very
+            // nearly all crag. Anywhere at all beats nowhere; the board is always within
+            // Width + Height of any point on it.
+            int last = NearestOpenGround(map, bx, by, taken, 0, center, 0, map.Width + map.Height);
+            return last >= 0 ? last : 0;
+        }
+
+        /// <summary>
+        /// The passable tile nearest <paramref name="bx"/>,<paramref name="by"/> that stands in the
+        /// band between <paramref name="nearest"/> and <paramref name="farthest"/> of the middle and
+        /// at least <paramref name="room"/> tiles clear of every spawn already placed, or -1 if the
+        /// map has none. Ties are drawn at random rather than read in order: scanning returned the
+        /// bottom-left candidate every time, which herded a spun ring back onto a handful of tiles.
+        /// </summary>
+        static int NearestOpenGround(BattleMap map, int bx, int by, List<int> taken, int room,
+            int center, int nearest, int farthest)
+        {
+            var candidates = new List<int>();
+            int maxRing = Mathf.Max(map.Width, map.Height);
+
             for (int ring = 0; ring <= maxRing; ring++)
             {
+                candidates.Clear();
                 for (int dy = -ring; dy <= ring; dy++)
                 {
                     for (int dx = -ring; dx <= ring; dx++)
@@ -1395,12 +1496,37 @@ namespace TilesSkirmish
                         if (!map.InBounds(x, y)) continue;
 
                         int cell = map.Index(x, y);
-                        if (!map.IsPassable(cell) || taken.Contains(cell)) continue;
-                        return cell;
+                        if (!map.IsPassable(cell)) continue;
+                        if (Crowds(map, cell, taken, room)) continue;
+
+                        // Same sum the zone itself uses, so the muster and the mist cannot disagree
+                        // about which tiles are safe at turn 0.
+                        int zx = map.X(cell) - map.X(center), zy = map.Y(cell) - map.Y(center);
+                        int fromMiddle = zx * zx + zy * zy;
+                        if (fromMiddle > farthest * farthest) continue;
+                        if (fromMiddle < nearest * nearest) continue;
+
+                        candidates.Add(cell);
                     }
                 }
+                if (candidates.Count > 0) return candidates[Random.Range(0, candidates.Count)];
             }
-            return 0;
+            return -1;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="cell"/> sits within <paramref name="room"/> tiles of a spawn
+        /// already placed. Chebyshev, because a diagonal step costs what a straight one does.
+        /// </summary>
+        static bool Crowds(BattleMap map, int cell, List<int> taken, int room)
+        {
+            for (int i = 0; i < taken.Count; i++)
+            {
+                int dx = Mathf.Abs(map.X(cell) - map.X(taken[i]));
+                int dy = Mathf.Abs(map.Y(cell) - map.Y(taken[i]));
+                if (Mathf.Max(dx, dy) <= room) return true;
+            }
+            return false;
         }
 
         void ApplyMatchState(object[] d)

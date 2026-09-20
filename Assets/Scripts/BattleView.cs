@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace TilesSkirmish
@@ -185,6 +185,12 @@ namespace TilesSkirmish
         [Tooltip("Share of the beat after the collision spent being thrown back, the rest recovering. " +
                  "The throw is the fast half, so most of it wants to be over early.")]
         [Range(0.3f, 0.95f)] public float shoveThrow = 0.72f;
+
+        [Tooltip("How far a fighter turned back at an occupied tile leans towards it before " +
+                 "returning, as a fraction of the way there. Deliberately far short of shoveReach: " +
+                 "nobody put a foot on this tile and nobody was touched, so it reads as a step " +
+                 "checked rather than a collision.")]
+        [Range(0.05f, 0.45f)] public float balkReach = 0.22f;
 
         [Header("Concealment")]
         [Tooltip("Opacity of a unit standing in the woods. Cover is worth 30% there and the tile " +
@@ -2055,6 +2061,44 @@ namespace TilesSkirmish
             return false;
         }
 
+        /// <summary>
+        /// The tile this unit walked at and was turned back from, or -1 when it was not or the
+        /// board is not entitled to show it.
+        ///
+        /// The fog rule is the one <see cref="ShoveTarget"/> answers to, and it bites harder here.
+        /// A figure that leans at a tile and comes back says somebody is standing on that tile -
+        /// and the somebody who most often stops a step without contesting it is a Rogue who has
+        /// vanished onto it. So the lean is only drawn when whoever is standing there is drawn too.
+        ///
+        /// Your own fighter is the exception, as it is for the shove, and for the same reason: you
+        /// named that tile yourself and watched your own unit not reach it. The lean tells you the
+        /// step was refused, which the board was already telling you by leaving you where you were.
+        /// </summary>
+        static int BalkTarget(MatchController match, FogOfWar fog, int index, bool playing)
+        {
+            if (!playing || match.Balked == null || index >= match.Balked.Length) return -1;
+
+            int cell = match.Balked[index];
+            if (cell < 0) return -1;
+            if (index == match.LocalUnitIndex()) return cell;
+
+            return OccupantSeen(match, fog, cell, playing) ? cell : -1;
+        }
+
+        /// <summary>
+        /// Whether whoever is standing on <paramref name="cell"/> is on screen. A unit that did not
+        /// move is where the turn left it, so the end-of-turn cell is the tile it held all along.
+        /// </summary>
+        static bool OccupantSeen(MatchController match, FogOfWar fog, int cell, bool playing)
+        {
+            for (int j = 0; j < match.Units.Count; j++)
+            {
+                if (!match.Units[j].Alive || match.Units[j].Cell != cell) continue;
+                if (Drawn(match, fog, j, playing)) return true;
+            }
+            return false;
+        }
+
         /// <summary>Whether this unit ended the turn somewhere other than where it began.</summary>
         static bool Walked(MatchController match, int index)
         {
@@ -2117,6 +2161,14 @@ namespace TilesSkirmish
             if (contested >= 0)
                 return from + (CellToWorld(contested) - from) * ShoveCurve(t);
 
+            // Turned back at a tile somebody was holding. Drawn the same way - out along the line
+            // and home again - because the unit ends where it began either way, but a fraction of
+            // the distance and with no throw on the end. Nobody hit it; the ground was simply not
+            // free, and the step stops the way a step stops when you walk into a shut door.
+            int barred = BalkTarget(match, fog, index, playing);
+            if (barred >= 0)
+                return from + (CellToWorld(barred) - from) * BalkCurve(t);
+
             // Everything except an attack that stays put walks to where it ended: an ordinary move,
             // a dash, a blink. A skill that does not move at all lerps from a cell to itself.
             if (action == OrderType.Move || ClassLibrary.SkillSlot(action) >= 0)
@@ -2177,6 +2229,32 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// Where a fighter turned back at an occupied tile is along the line to it: it leans out to
+        /// <see cref="balkReach"/> by the beat everyone else arrives on, then eases home.
+        ///
+        /// One curve out and one back, and no overshoot, which is exactly what ShoveCurve goes to
+        /// three beats to avoid. There it would be wrong - a fighter thrown off a tile that merely
+        /// eased back would read as having changed its mind. Here changing its mind is very nearly
+        /// what happened, and the recoil would claim a blow that nobody struck.
+        ///
+        /// It meets the tile on <see cref="MatchController.ShoveAt"/> like the shove and like every
+        /// walker, so a turn in which one step lands and another is refused shows both on one beat.
+        /// </summary>
+        float BalkCurve(float t)
+        {
+            const float meet = MatchController.ShoveAt;
+
+            if (t <= meet)
+            {
+                float k = Mathf.Clamp01(t / meet);
+                return balkReach * k * k * (3f - 2f * k);
+            }
+
+            float back = Mathf.Clamp01((t - meet) / (1f - meet));
+            return balkReach * (1f - back * back * (3f - 2f * back));
+        }
+
+        /// <summary>
         /// Which way this turn asks a figure to face: -1 for left, +1 for right, and **0 for no
         /// opinion**.
         ///
@@ -2207,6 +2285,10 @@ namespace TilesSkirmish
             // standing - which, having lost, is where it started, and so no direction at all.
             int contested = ShoveTarget(match, fog, index, playing);
             if (contested >= 0) to = contested;
+
+            // Same for a step that was turned back: it is leaning at that tile, so it faces it.
+            int barred = BalkTarget(match, fog, index, playing);
+            if (barred >= 0) to = barred;
 
             if (from < 0 || to < 0) return 0f;
 

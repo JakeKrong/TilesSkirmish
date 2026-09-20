@@ -166,6 +166,18 @@ namespace TilesSkirmish
         public int[] ShovedOff { get; private set; }
 
         /// <summary>
+        /// For each unit, the tile it walked at and found already held, or -1. The other half of
+        /// <see cref="ShovedOff"/>: nobody contested this ground, its occupant simply was not
+        /// leaving, so there is no winner and nothing was fought over.
+        ///
+        /// Kept apart from the contest rather than merged into it because the two read differently
+        /// on the board. A shove is a collision - the loser is thrown clear of ground it had a foot
+        /// on - where this is a step that was stopped, and drawing them the same way would say a
+        /// fight happened where none did.
+        /// </summary>
+        public int[] Balked { get; private set; }
+
+        /// <summary>
         /// What each unit's health did in the turn now playing, indexed like Units: negative for
         /// damage taken - blows and mist together, after cover and guarding - and positive for
         /// health recovered by holding. A unit that is hit does not heal, so one signed number
@@ -767,10 +779,11 @@ namespace TilesSkirmish
         /// <summary>
         /// One thud for all the shoving in a turn, on the beat the figures meet.
         ///
-        /// It is the impact clip dropped a fourth and played softly: a body-check is a collision,
-        /// not a wound, and at its own pitch that clip is the sound of a blow landing. Gated on
-        /// hearing the unit that was shoved, like every other sound - the clip is not positional,
-        /// so it gives away no more than the log line naming them already does.
+        /// Only a contest makes this sound. A step turned back at a tile somebody was holding is
+        /// drawn - see BattleView.BalkCurve - and heard by nobody, which is the whole distinction:
+        /// the sound means two fighters wanted the same ground, not that one of them could not
+        /// have it. Gated on hearing the unit that was shoved, like every other sound - the clip is
+        /// not positional, so it gives away no more than the log line naming them already does.
         /// </summary>
         void PlayShoveSounds()
         {
@@ -1591,6 +1604,7 @@ namespace TilesSkirmish
             CursorShown = false;
             PrevCells = null;
             ShovedOff = null;
+            Balked = null;
             TurnHealthChange = null;
             TurnActions = null;
             TurnTargets = null;
@@ -1810,6 +1824,12 @@ namespace TilesSkirmish
             // nothing here - it travels in the payload for the view to animate.
             var shoved = new int[count];
 
+            // The same, for a unit that walked into ground somebody was holding. A separate array
+            // rather than a flag on the one above, because they are different events with different
+            // readouts: one is a contest that was fought and lost, the other is a door that did not
+            // open. The view draws them differently and only the contest makes a sound.
+            var balked = new int[count];
+
             blowsBy = new int[count * count];
 
             DropDepartedPlayers(log);
@@ -1831,10 +1851,11 @@ namespace TilesSkirmish
                 Units[i].Guarding = false;
                 usedSlot[i] = -1;
                 shoved[i] = -1;
+                balked[i] = -1;
             }
 
             ResolveGuards(acting, usedSlot, log);
-            ResolveMovement(acting, usedSlot, shoved, log);
+            ResolveMovement(acting, usedSlot, shoved, balked, log);
             ResolveOffence(acting, usedSlot, damage, hits, log);
             ResolveZone(damage, log);
             var healed = new int[count];
@@ -1884,7 +1905,7 @@ namespace TilesSkirmish
             // window and everyone else a short one, and their playback beats would disagree.
             nextDeadline = resolvedAt + latencyAllowanceMs + ResolveMs + PlanningMs;
 
-            BroadcastTurn(acting, hits, log.ToArray(), startCells, startAlive, shoved, healthChange);
+            BroadcastTurn(acting, hits, log.ToArray(), startCells, startAlive, shoved, balked, healthChange);
             CheckForWinner();
         }
 
@@ -1935,8 +1956,10 @@ namespace TilesSkirmish
         ///
         /// <paramref name="shoved"/> comes back holding the contested tile for everyone who lost
         /// one, so the view can play the collision rather than leaving the loser standing still.
+        /// <paramref name="balked"/> is the same service for the other refusal: the tile each unit
+        /// walked at and found somebody already standing on.
         /// </summary>
-        void ResolveMovement(Order[] acting, int[] usedSlot, int[] shoved, TurnLog log)
+        void ResolveMovement(Order[] acting, int[] usedSlot, int[] shoved, int[] balked, TurnLog log)
         {
             int count = Units.Count;
             var destination = new int[count];
@@ -2064,6 +2087,12 @@ namespace TilesSkirmish
             }
 
             // Walking into someone who is staying fails, and that can cascade.
+            //
+            // Kept for the view for the same reason the contest above is: once this loop has run, a
+            // unit that was turned back at an occupied tile is just a unit standing where it began,
+            // which is what Hold looks like. Unlike a contest this one is not logged - the line
+            // would have to be witnessed by the tile that turned it back, and a hidden Rogue
+            // standing on that tile is exactly who it would be announcing.
             bool changed = true;
             while (changed)
             {
@@ -2077,6 +2106,7 @@ namespace TilesSkirmish
                         if (Units[j].Cell != destination[i]) continue;
 
                         moving[i] = false;
+                        balked[i] = destination[i];
                         changed = true;
                         break;
                     }
@@ -2498,7 +2528,7 @@ namespace TilesSkirmish
         }
 
         void BroadcastTurn(Order[] acting, List<int> hits, string[] log, int[] startCells,
-            byte[] startAlive, int[] shoved, int[] healthChange)
+            byte[] startAlive, int[] shoved, int[] balked, int[] healthChange)
         {
             int count = Units.Count;
             var cells = new int[count];
@@ -2525,7 +2555,7 @@ namespace TilesSkirmish
             {
                 TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
                 nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks(), shoved, healthChange,
-                PackTallies()
+                PackTallies(), balked
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -2588,6 +2618,7 @@ namespace TilesSkirmish
             // Same reason as PrevCells: the master has already thrown away the fact that anybody
             // was refused a tile, so it comes back off its own wire like everyone else's.
             ShovedOff = (int[])d[16];
+            Balked = d.Length > 19 ? (int[])d[19] : null;
 
             // What each unit took or recovered, for the pop-ups. Sent rather than derived from the
             // difference in health: health floors at zero, so a killing blow of ten on someone with

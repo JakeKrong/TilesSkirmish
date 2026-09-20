@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace TilesSkirmish
 {
@@ -20,6 +20,7 @@ namespace TilesSkirmish
         public AudioClip sword;
         public AudioClip bow;
         public AudioClip impact;
+        public AudioClip shove;
         public AudioClip fire;
         public AudioClip shield;
         public AudioClip teleport;
@@ -85,11 +86,12 @@ namespace TilesSkirmish
         public static void PlayImpact() { if (Instance != null) Play(Instance.impact, Wobble(), 0.85f); }
 
         /// <summary>
-        /// Two fighters colliding over one tile. The impact clip a fourth lower and softer, because
-        /// a shove is a collision and not a wound - at its own pitch this clip is what a blow
-        /// landing sounds like, and the two must not be confused.
+        /// Two fighters colliding over one tile. Its own clip now: it used to be the impact clip
+        /// dropped a fourth, which kept the shape of a blow landing - a bright crack over a
+        /// saturated thud - and only moved it out of the way. A shove has no crack in it, because
+        /// nothing gave way; see SoundDesign.Shove.
         /// </summary>
-        public static void PlayShove() { if (Instance != null) Play(Instance.impact, Wobble() * 0.75f, 0.55f); }
+        public static void PlayShove() { if (Instance != null) Play(Instance.shove, Wobble(), 0.7f); }
         public static void PlayDeath() { if (Instance != null) Play(Instance.death, 1f, 0.9f); }
 
         /// <summary>Played only for the player who recovered - see MatchController.PlayImpactSounds.</summary>

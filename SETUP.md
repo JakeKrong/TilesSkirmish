@@ -642,7 +642,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
   (`blastPreviewLift`, `blastPreviewBoost`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneDoomedColor`).
-- How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`).
+- How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`),
+  and how far a step turned back at an occupied tile leans before returning (`balkReach`).
   The beat they meet on is `MatchController.ShoveAt`, shared with the thud rather than duplicated.
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
 - How bots weigh risk against reward → the constants at the top of
@@ -712,9 +713,41 @@ loser goes on standing still, the way the board always showed it. Your own fight
 exception and only looks like one: the log already names you as having been shouldered off, and the
 tile is the one you aimed at yourself.
 
-The thud is the impact clip a fourth lower and softer, played once for the whole turn's shoving on
-the same beat. A shove is a collision and not a wound, and at its own pitch that clip is the sound
-of a blow landing.
+The thud is `shove`, played once for the whole turn's shoving on the same beat. It used to be the
+impact clip dropped a fourth, which moved a blow landing out of the way without changing its shape;
+its own clip is described under [Sound](#sound).
+
+### A step that was simply barred
+
+A contest is not the only way a move is refused. **You cannot walk into a tile whose occupant is not
+leaving** — strength does not push anyone off ground they already hold — and that refusal used to be
+the silent one the shove no longer is. Nothing was fought over, so nothing was logged and nothing
+was drawn, and a step into a held tile looked exactly like Hold.
+
+`Balked` carries that tile per unit alongside `ShovedOff`, and the view leans the figure `balkReach`
+of the way towards it by the same `ShoveAt` beat, then eases it home. **Two beats, not the shove's
+three, and no overshoot.** The shove goes out of its way to be thrown *past* its own ground because
+a plain ease back reads as a fighter thinking better of it — which is wrong for a body-check and
+very nearly right here. A recoil would claim a blow nobody struck.
+
+| | Shove | Balk |
+| --- | --- | --- |
+| What happened | two movers wanted one tile | the tile was already held |
+| How far it gets | `shoveReach`, just over half — a foot on the tile | `balkReach`, a fifth — never reaches it |
+| How it comes back | hurled past its own ground, then steps on | eases home |
+| Logged | yes, naming the contest | no |
+| Heard | yes, one thud for the turn | no |
+
+**Neither the line nor the sound is an oversight.** A log line would have to be witnessed by the tile
+that turned the step back, and the unit most likely to stop a step without contesting it is a Rogue
+who has vanished onto that tile — the line would announce exactly what `Vanish` bought. The sound is
+held back for the opposite reason: it is the thing that says *two fighters wanted this ground*, and
+spending it on every blocked step would make the distinction worthless.
+
+The fog rule is the shove's, and it bites harder. A figure leaning at a tile and coming back says
+somebody is standing on it, so the lean is only drawn when whoever is standing there is drawn too.
+Your own fighter is the exception for the same reason it is for the shove: you named that tile, and
+the board was already telling you the step failed by leaving you where you were.
 
 ### A blocked shot dies on the thing that stopped it
 
@@ -1022,6 +1055,7 @@ gets a blast in its own colour without another branch in the renderer.
 | Blast | a white core snapping open at t 0.42, two shockwaves out to t 0.86, embers thrown clear, and fire on every covered tile burning down to smoke by t 0.94 |
 | Volley | the shot climbs away over t 0.04 - 0.20, then one arrow falls on each struck tile, landing over t 0.32 - 0.46 and standing in the ground until t 0.68 |
 | Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
+| Balk | a step into a held tile leans `balkReach` of the way by t 0.40 and eases back to its own tile by t 1.00 — no overshoot, and silent |
 | Ward | pulses on the guarding unit for the whole beat |
 | Blink puff | at the old tile before t 0.40, at the new tile after — it changes tiles as the figure does |
 | Vanish shroud | a cloud and a ring closing *in* on the caster to t 0.45, then a puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
@@ -1086,7 +1120,8 @@ telling them apart must not mean `Class == Archer` in the playback code.
 | Wayward Bolt | `lightning` - a crack and thunder rolling in |
 | Scouting Bird | `bird` - wingbeats and a falcon's cry |
 | Shadowstep | `vanish` - a cloak swept round and smoke closing in |
-| A blow lands / a shove | `impact`, and the same clip a fourth lower and softer |
+| A blow lands | `impact` - a saturated body thud, a slap of cloth, and a crack on top |
+| Two fighters collide over a tile | `shove` - mass against mass, mail shaken by it, and boots dragging through grit |
 | Somebody falls | `death` - a soldier going down in mail, and the dropped sword clattering |
 | The mists close in | `mist` - gusting wind, a thin whistle, a low rumble and a dark semitone drone |
 | You recovered by holding | `heal` - a slow warm swell, to the healed player only |
@@ -1096,6 +1131,14 @@ telling them apart must not mean `Class == Archer` in the playback code.
 bends its pitch, so the pool has to be wide enough for a busy beat. Battle sounds are
 **deduplicated per turn**, one per distinct cue, so eight players swinging produce one sword sound
 rather than eight.
+
+`impact` and `shove` are the pair most at risk of being confused, and what separates them is *when*
+the brightness arrives rather than how much of it there is. Measured in 20ms windows above 3.5kHz,
+`impact` is loudest in its very first one and falls away from there - the crack of something giving
+way, at the moment it gives. `shove` starts quiet up there and peaks two windows later, because
+what is bright in it is mail being shaken by a collision that has already happened, and under that
+its thump is pitched lower and rings half again as long. `shove` was the impact clip dropped a
+fourth for a while, which moved the crack without removing it: a blow landing in a lower room.
 
 **A sound obeys the fog exactly as drawing does.** A unit is heard where it started or ended the
 turn if either is in sight - and never if it is hidden from you, because a footstep inside your

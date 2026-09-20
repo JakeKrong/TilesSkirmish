@@ -43,6 +43,7 @@ public static class SoundDesign
             Save("sfx_sword", Sword),
             Save("sfx_bow", Bow),
             Save("sfx_impact", Impact),
+            Save("sfx_shove", Shove),
             Save("sfx_fire", Fire),
             Save("sfx_shield", Shield),
             Save("sfx_teleport", Teleport),
@@ -330,6 +331,59 @@ public static class SoundDesign
 
         s.Reverb(0.25f, 0.5f, 0.08f);
         return s.Finish(0.85f);
+    }
+
+    /// <summary>
+    /// Two armoured bodies meeting over one tile: a dull low thump of mass against mass, mail and
+    /// buckles shaken by it, a scrape of leather, and boots dragging through grit as the ground is
+    /// given up.
+    ///
+    /// Written against <see cref="Impact"/> rather than beside it, because what it must not sound
+    /// like is a blow landing. The two are told apart by *when* the brightness arrives, not by how
+    /// much there is. Impact's sits almost entirely in its first twenty milliseconds and decays from
+    /// there - saturation and a burst above 3.5kHz, the crack of something giving way - and this has
+    /// neither. What brightness it has arrives late and climbs: mail shaken by a collision that has
+    /// already happened, loudest a couple of windows in. Nothing broke; two people collided. The
+    /// thump under it is pitched below Impact's and rings half again as long, which is the
+    /// difference between a body checked and a body struck.
+    ///
+    /// The drag is what names the event. A thump alone is any collision; the grit going out from
+    /// under someone for a fifth of a second is a fighter losing ground, and that is the fact the
+    /// rules just settled.
+    /// </summary>
+    static Synth Shove(Synth s)
+    {
+        s.Init(0.5f);
+
+        var thump = s.Layer();
+        Dsp.Osc(thump, 0f, 0.3f, 95f, 38f, 1f, 0.004f, 0.09f);
+        Dsp.Filter(thump, Dsp.Kind.LowPass, 320f, 0.7f);
+        s.Add(thump, 1f);
+
+        // The padding between them: a wide, soft contact with nothing bright in it.
+        var pad = s.Layer();
+        Dsp.NoiseBurst(pad, s.Rng, 0f, 0.006f, 0.05f, 1f);
+        Dsp.Filter(pad, Dsp.Kind.LowPass, 900f, 0.7f);
+        s.Add(pad, 0.55f);
+
+        var mail = s.Layer();
+        Jingle(mail, s.Rng, 0.005f, 0.16f, 110f, 0.5f, 0.05f);
+        s.Add(mail, 0.4f);
+
+        var leather = s.Layer();
+        Cloth(leather, s.Rng, 0.01f, 0.13f);
+        s.Add(leather, 0.3f);
+
+        // Boots losing their purchase, a moment after the contact rather than with it: you are
+        // pushed first and slide second.
+        var drag = s.Layer();
+        Dsp.NoiseBurst(drag, s.Rng, 0.03f, 0.02f, 0.14f, 0.7f);
+        Dsp.Crackle(drag, s.Rng, 0.035f, 0.2f, 190f, 0.3f, 1f, 0.002f);
+        FilterGround(drag);
+        s.Add(drag, 0.6f);
+
+        s.Reverb(0.3f, 0.6f, 0.09f);
+        return s.Finish(0.8f);
     }
 
     // ================================================================ skills
@@ -730,6 +784,7 @@ public static class SoundDesign
     {
         { "uiMove", "sfx_ui_move" }, { "uiConfirm", "sfx_ui_confirm" }, { "uiCancel", "sfx_ui_cancel" },
         { "step", "sfx_step" }, { "sword", "sfx_sword" }, { "bow", "sfx_bow" }, { "impact", "sfx_impact" },
+        { "shove", "sfx_shove" },
         { "fire", "sfx_fire" }, { "shield", "sfx_shield" }, { "teleport", "sfx_teleport" },
         { "death", "sfx_death" }, { "arcane", "sfx_arcane" }, { "volley", "sfx_volley" },
         { "lightning", "sfx_lightning" }, { "vanish", "sfx_vanish" }, { "dash", "sfx_dash" },

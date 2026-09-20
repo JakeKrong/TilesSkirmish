@@ -8211,6 +8211,7 @@ MonoBehaviour:
   sword: {fileID: 8300000, guid: 429fd792dc3e7874683c127fe0f92c3f, type: 3}
   bow: {fileID: 8300000, guid: 762863700ae038645b25c4c5a2493b51, type: 3}
   impact: {fileID: 8300000, guid: ea344d264cfed3943812825fc15eb239, type: 3}
+  shove: {fileID: 8300000, guid: 755fddf022460e84b8bf3038c01113ac, type: 3}
   fire: {fileID: 8300000, guid: 200fa9df8dd073246a1a56aaa855a62d, type: 3}
   shield: {fileID: 8300000, guid: f2ef892027a2ef74f83264e2c7042d6a, type: 3}
   teleport: {fileID: 8300000, guid: 7eea2566ba9de5f4fa0dfa8426c4976e, type: 3}

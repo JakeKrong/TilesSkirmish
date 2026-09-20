@@ -228,6 +228,14 @@ namespace TilesSkirmish
         /// </summary>
         int[] blowsBy;
 
+        /// <summary>
+        /// What blows - not the mist - took from each unit on the turn just resolved, indexed like
+        /// Units. Host only, and read only by <see cref="BotBrain"/>: a player shot by an archer out
+        /// of sight still reads "shoots you for 8" in the log, and a bot that was not told the same
+        /// held still to heal on the tile it was being shot on until it died there.
+        /// </summary>
+        public int[] BlowsTaken { get; private set; }
+
         const float SwingAt = 0.15f;
         const float ImpactAt = 0.42f;
 
@@ -1329,6 +1337,7 @@ namespace TilesSkirmish
                            + Mathf.RoundToInt(openingGraceSeconds * 1000f);
 
             Birds.Clear();
+            BlowsTaken = null;
 
             BroadcastState(seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, 0,
                 ReceiverGroup.All, 0);
@@ -1705,6 +1714,11 @@ namespace TilesSkirmish
             var healed = new int[count];
             ApplyDamage(acting, damage, healed, log);
             Tally(damage, startAlive);
+
+            BlowsTaken = new int[count];
+            for (int victim = 0; victim < count; victim++)
+                for (int attacker = 0; attacker < count; attacker++)
+                    BlowsTaken[victim] += blowsBy[victim * count + attacker];
             blowsBy = null;
 
             // Birds are placed after the blows land, so one cast the same turn an enemy happens to

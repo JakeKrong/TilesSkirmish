@@ -57,6 +57,13 @@ namespace TilesSkirmish
         const float Noise = 0.6f;
 
         /// <summary>
+        /// How much more a blow is worth to a bot with no way to survive the turn - see
+        /// <see cref="Cornered"/>. It has nothing left to protect, so the only thing still worth
+        /// weighing is what it can take with it.
+        /// </summary>
+        const float CorneredStrike = 2f;
+
+        /// <summary>
         /// How much less likely a hidden enemy is to be waiting in the mist than on safe ground.
         /// Not zero - a Rogue can spend a turn of it to stay unseen - but it is paying to stand there.
         /// </summary>
@@ -129,6 +136,14 @@ namespace TilesSkirmish
         ClassDef def;
         Memory memory;
         float hpFrac;
+        bool cornered;
+
+        /// <summary>
+        /// What blows the bot took last turn from nobody it can see - an archer past its sight, or
+        /// someone shooting blind into the woods at where it was. Zero when a foe in sight explains
+        /// the damage, since <see cref="ThreatAt"/> already counts that one.
+        /// </summary>
+        float unseenBlow;
 
         Order best;
         float bestScore;
@@ -165,8 +180,10 @@ namespace TilesSkirmish
             }
 
             Look();
+            unseenBlow = UnseenBlow(index);
             PickWander();
             MapSafety();
+            cornered = Cornered();
 
             best = new Order(OrderType.Wait, me.Cell);
             bestScore = float.MinValue;
@@ -280,6 +297,41 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// Blows landed on the bot last turn that no enemy in sight could have thrown. Blows land
+        /// after moves, so they landed on the tile it is standing on now - which is where whoever
+        /// threw them will aim again.
+        /// </summary>
+        float UnseenBlow(int index)
+        {
+            int[] blows = match.BlowsTaken;
+            if (blows == null || index >= blows.Length || blows[index] <= 0) return 0f;
+
+            for (int i = 0; i < foes.Count; i++)
+                if (foes[i].Age == 0 && !foes[i].Hidden
+                    && match.Map.Distance(foes[i].Cell, me.Cell) <= Reach(foes[i].Def, foes[i].Unit))
+                    return 0f;
+
+            return blows[index];
+        }
+
+        /// <summary>
+        /// The furthest a unit can land a blow from where it stands: its attack, or a ready damaging
+        /// skill. A Bolt reaches anywhere, so it says nothing about who is close and is left out.
+        /// </summary>
+        static int Reach(ClassDef def, UnitState unit)
+        {
+            int reach = def.AttackRange;
+            for (int s = 0; s < ClassLibrary.MaxSkills; s++)
+            {
+                SkillDef skill = def.SkillAt(s);
+                if (skill != null && skill.Damage > 0 && skill.Kind != SkillKind.Bolt
+                    && MatchController.SkillReady(unit, s))
+                    reach = Mathf.Max(reach, skill.Range + skill.Radius);
+            }
+            return reach;
+        }
+
+        /// <summary>
         /// How far a hidden enemy can be from where it was last seen: the step it vanished with,
         /// plus its longest stride for every other turn since. Only one of those turns can have
         /// been the vanish - the cooldown outlasts the memory.
@@ -390,6 +442,57 @@ namespace TilesSkirmish
             }
         }
 
+        /// <summary>
+        /// Whether every way the bot has of ending this turn - holding, guarding, stepping, or a
+        /// relocating skill - leaves it facing enough to kill it. Asked before anything is scored,
+        /// because it changes what the scores are for: a bot that can still get clear should, and
+        /// one that cannot should spend its last order on the blow that might win or draw the
+        /// match rather than on a heal that will never land.
+        ///
+        /// Without this a hurt bot out of every good option held still - holding was the one order
+        /// with anything left to offer, the heal - and was finished on the tile it chose.
+        /// </summary>
+        bool Cornered()
+        {
+            float least = Peril(me.Cell, false);
+
+            for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
+            {
+                SkillDef skill = def.SkillAt(slot);
+                if (skill == null || !MatchController.SkillReady(me, slot)) continue;
+
+                // The same half ResolveGuards takes off, and the same 0.5 the guard is scored at.
+                if (skill.Kind == SkillKind.SelfGuard)
+                    least = Mathf.Min(least, ThreatAt(me.Cell, false) * 0.5f + MistAt(me.Cell));
+                else if (skill.Kind == SkillKind.Dash || skill.Kind == SkillKind.Teleport
+                         || skill.Kind == SkillKind.Vanish)
+                {
+                    bool unseen = skill.Kind == SkillKind.Vanish || HiddenNextTurn();
+                    match.CellsForOrder(me, ClassLibrary.OrderForSlot(slot), candidates);
+                    for (int i = 0; i < candidates.Count; i++)
+                        least = Mathf.Min(least, Peril(candidates[i], unseen));
+                }
+            }
+
+            match.CellsForOrder(me, OrderType.Move, candidates);
+            for (int i = 0; i < candidates.Count; i++)
+                least = Mathf.Min(least, Peril(candidates[i], HiddenNextTurn()));
+
+            return least >= me.Hp;
+        }
+
+        /// <summary>What ending the turn on <paramref name="cell"/> is expected to cost: the blows and the mist.</summary>
+        float Peril(int cell, bool hidden)
+        {
+            return ThreatAt(cell, hidden) + MistAt(cell);
+        }
+
+        float MistAt(int cell)
+        {
+            int radius = match.ZoneShrinksNextResolve ? match.ZoneRadius - 1 : match.ZoneRadius;
+            return Euclid(cell, match.ZoneCenter) > radius ? match.ZoneDamageThisTurn : 0f;
+        }
+
         // ------------------------------------------------------------ candidates
 
         void Offer(OrderType type, int cell, float score)
@@ -403,9 +506,11 @@ namespace TilesSkirmish
 
         void ConsiderWait()
         {
-            float heal = Mathf.Min(match.waitHeal, def.MaxHp - me.Hp);
-
-            // Healing only happens if nothing lands, so it is worth little under fire.
+            // Healing only happens if nothing lands, so it is worth little under fire - and nothing
+            // to a bot that is cornered. That little could be the whole difference once a Volley was
+            // ready: every tile one step away is still inside its square, so moving looked no safer
+            // than standing, the heal tipped it, and a hurt bot held still to be shot.
+            float heal = cornered ? 0f : Mathf.Min(match.waitHeal, def.MaxHp - me.Hp);
             float threat = ThreatAt(me.Cell, false);
             float score = Position(me.Cell, 1f, false) + heal * (threat > 0f ? 0.3f : 1.1f - hpFrac * 0.5f);
             Offer(OrderType.Wait, me.Cell, score);
@@ -600,7 +705,7 @@ namespace TilesSkirmish
                 value += odds * Mathf.Min(dealt, foes[i].Unit.Hp);
                 if (dealt >= foes[i].Unit.Hp) value += odds * KillBonus;
             }
-            return value;
+            return cornered ? value * CorneredStrike : value;
         }
 
         /// <summary>
@@ -664,18 +769,7 @@ namespace TilesSkirmish
         /// </summary>
         bool Pressed(Foe foe)
         {
-            if (!SeesMe(foe)) return false;
-
-            // A Bolt reaches anywhere, so it presses nobody in particular and is left out.
-            int reach = def.AttackRange;
-            for (int s = 0; s < ClassLibrary.MaxSkills; s++)
-            {
-                SkillDef skill = def.SkillAt(s);
-                if (skill != null && skill.Damage > 0 && skill.Kind != SkillKind.Bolt
-                    && MatchController.SkillReady(me, s))
-                    reach = Mathf.Max(reach, skill.Range + skill.Radius);
-            }
-            return match.Map.Distance(me.Cell, foe.Cell) <= reach;
+            return SeesMe(foe) && match.Map.Distance(me.Cell, foe.Cell) <= Reach(def, me);
         }
 
         bool CouldStepTo(Foe foe, int cell)
@@ -772,6 +866,10 @@ namespace TilesSkirmish
                 float eagerness = 0.3f + hpFrac * 1.1f;
                 if (hidden) eagerness = Mathf.Max(0.9f, eagerness) * 1.5f;
 
+                // Hanging back is for keeping health, and a cornered bot has none to keep. Left at
+                // its hurt nerve, it stood out of its own reach and was shot from beyond it.
+                if (cornered) eagerness = Mathf.Max(eagerness, 1.2f);
+
                 int gap = distance - ideal;
                 score -= Mathf.Abs(gap) * eagerness * (gap > 0 ? 1f : 0.6f);
 
@@ -782,7 +880,7 @@ namespace TilesSkirmish
                 if (distance <= def.AttackRange)
                 {
                     int dealt = match.DamageAfterCover(def.AttackDamage, cell, foe.Cell, CoverRule.AlongTheLine, false);
-                    float nerve = hidden ? 1.2f : 0.4f + hpFrac * 0.6f;
+                    float nerve = hidden || cornered ? 1.2f : 0.4f + hpFrac * 0.6f;
                     score += dealt * 0.6f * nerve * (foe.Age == 0 ? 1f : 0.5f);
                 }
             }
@@ -845,6 +943,15 @@ namespace TilesSkirmish
                 else if (!seen) weight *= 0.5f;
 
                 total += worst * weight;
+            }
+
+            // Someone the bot cannot see is shooting at this tile. Whoever it is aimed here last
+            // turn and will likely aim here again, so stepping off it is the one sure answer - as
+            // with a foe in sight, only a shooter who leads the bot catches it on the next tile.
+            if (unseenBlow > 0f)
+            {
+                float blow = cell == me.Cell ? unseenBlow : unseenBlow * LeadChance;
+                total += hidden ? blow * 0.25f : blow;
             }
             return total;
         }

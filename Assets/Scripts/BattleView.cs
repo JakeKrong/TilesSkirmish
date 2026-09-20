@@ -107,6 +107,11 @@ namespace TilesSkirmish
         [Tooltip("Size of the reticle on the aimed tile, as a fraction of a tile.")]
         [Range(0.2f, 1.2f)] public float aimCrossScale = 0.56f;
 
+        [Tooltip("Length of each stroke of the cross marking where a blocked shot stops, as a " +
+                 "fraction of a tile. Built from the same dash sprite, so it reads as the line " +
+                 "ending rather than as a new kind of mark.")]
+        [Range(0.05f, 0.6f)] public float aimBlockScale = 0.24f;
+
         [Tooltip("Size of the order or skill glyph badged into the aimed tile's corner, as a fraction " +
                  "of a tile. Big enough to tell two of a class's skills apart at a glance.")]
         [Range(0.1f, 1f)] public float aimIconScale = 0.64f;
@@ -589,9 +594,26 @@ namespace TilesSkirmish
             // with it, which is exactly what CoverRule.FromAbove says it did not.
             bool travels = pending == null || pending.Cover != CoverRule.FromAbove;
 
+            // One walk answers both badges: what cover takes off the shot, and the tile it never
+            // gets past. Two would eventually disagree, and then the line would stop on a tile the
+            // figure beside it had not admitted was there.
+            int stoppedAt;
+            int cover = AimCover(match, fog, me, cell, out stoppedAt);
+
+            // A shot that dies halfway is drawn dying halfway. The line used to run the whole way
+            // to the reticle whatever was in between, which promised the blow arrives - and the
+            // figure saying "blocked" was the only thing contradicting it, in the corner of the
+            // tile the shot never reaches. Aiming at the tile stays legal; the rules let you fire
+            // into a crag, and this says what firing gets you.
+            //
+            // Nothing to cut when the blocker *is* the target: the line already ends there and the
+            // reticle already marks it, so a cross on top of it would be the third mark on one tile.
+            bool cutShort = stoppedAt >= 0 && stoppedAt != cell;
+            Vector3 end = cutShort ? CellToWorld(stoppedAt) : to;
+
             if (aimLineSprite != null && travels)
             {
-                Vector3 delta = to - from;
+                Vector3 delta = end - from;
                 float length = delta.magnitude;
 
                 // Aiming your own tile is legal - Shadowstep and Hold both do it - and a zero-length
@@ -635,6 +657,26 @@ namespace TilesSkirmish
                 }
             }
 
+            // The cross on the tile that stops it, built from two dashes of the same sprite at right
+            // angles - the line's own vocabulary, so it reads as the line ending rather than as a
+            // new mark to learn. Brighter than the dashes because it is the one part of the line
+            // that carries a verdict.
+            //
+            // At AimOrder, with the reticle, rather than down at 3 with the dashes: the tile that
+            // stops a shot is often one somebody is standing in - ruins and a fighter come to a
+            // hundred together - and a mark hidden behind them would be no mark at all.
+            if (cutShort && aimLineSprite != null && travels)
+            {
+                Vector2 span = aimLineSprite.bounds.size;
+                var stroke = new Vector2(
+                    span.x > 0f ? tileSize * aimBlockScale / span.x : 1f,
+                    span.y > 0f ? tileSize * aimLineWidth / span.y : 1f);
+
+                var mark = new Color(1f, 1f, 1f, Mathf.Clamp01(aimLineAlpha * 1.8f));
+                PaintAt(overlayRoot, aimLineSprite, ref used, end, mark, AimOrder, stroke, 45f);
+                PaintAt(overlayRoot, aimLineSprite, ref used, end, mark, AimOrder, stroke, -45f);
+            }
+
             // The reticle. White like the dashes, because the two are one mark: the line points and
             // the cross is where it stops.
             //
@@ -653,7 +695,7 @@ namespace TilesSkirmish
                 PaintAt(overlayRoot, icon, ref used, to + new Vector3(badge, -badge, 0f),
                     new Color(1f, 1f, 1f, 0.92f), AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
 
-            RenderAimCover(match, fog, me, cell, to + new Vector3(badge, badge, 0f));
+            RenderAimCover(cover, to + new Vector3(badge, badge, 0f));
         }
 
         /// <summary>
@@ -680,20 +722,32 @@ namespace TilesSkirmish
         /// targeting offers every tile in range - but only ever on ground you have already scouted.
         /// A crag you have never seen says nothing here and stops the shot when you fire it.
         /// </summary>
-        void RenderAimCover(MatchController match, FogOfWar fog, UnitState me, int cell, Vector3 at)
+        /// <summary>
+        /// What this aim meets on the way: the cover figure the player has earned the right to be
+        /// told (-1 for "say nothing"), and in <paramref name="stoppedAt"/> the tile the shot dies
+        /// on, or -1 if it gets there.
+        ///
+        /// Both come off the one walk, so the cross and the figure are the same claim drawn twice:
+        /// the cross appears exactly when the badge reads *blocked*, on the tile that made it so.
+        /// A blow that pierces cover is stopped by nothing, and one that falls from above crossed
+        /// no ground to be stopped on.
+        /// </summary>
+        int AimCover(MatchController match, FogOfWar fog, UnitState me, int cell, out int stoppedAt)
         {
-            if (aimFont == null) { HideAimCover(); return; }
+            stoppedAt = -1;
 
             SkillDef skill = match.PendingSkill;
             bool damaging = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
-            if (!damaging || match.Map == null) { HideAimCover(); return; }
-
-            // Nothing takes cover off a blow that pierces it, so there is no reduction to report.
-            if (skill != null && skill.Cover == CoverRule.Ignored) { HideAimCover(); return; }
+            if (!damaging || match.Map == null) return -1;
+            if (skill != null && skill.Cover == CoverRule.Ignored) return -1;
 
             bool fromAbove = skill != null && skill.Cover == CoverRule.FromAbove;
+            return KnownCover(match, fog, me.Cell, cell, fromAbove, out stoppedAt);
+        }
 
-            int cover = KnownCover(match, fog, me.Cell, cell, fromAbove);
+        void RenderAimCover(int cover, Vector3 at)
+        {
+            if (aimFont == null) { HideAimCover(); return; }
             if (cover <= 0) { HideAimCover(); return; }
 
             // Targeting offers tiles with a crag in the way, so this end of the scale is reachable.
@@ -739,8 +793,15 @@ namespace TilesSkirmish
         /// disagree about which tiles were involved. A blow from above sums one tile, so it asks
         /// about one.
         /// </summary>
-        int KnownCover(MatchController match, FogOfWar fog, int from, int to, bool fromAbove)
+        /// <paramref name="stoppedAt"/> takes the tile the total reached a hundred on - the one the
+        /// shot dies against, which <see cref="BattleMap.BlockedAt"/> would pick when it is fired -
+        /// or -1. It is only ever a tile walked past on explored ground, because the walk gives up
+        /// at the first tile the player has not seen.
+        int KnownCover(MatchController match, FogOfWar fog, int from, int to, bool fromAbove,
+            out int stoppedAt)
         {
+            stoppedAt = -1;
+
             if (fromAbove)
             {
                 if (fog != null && !fog.IsExplored(to)) return -1;
@@ -755,7 +816,7 @@ namespace TilesSkirmish
                 if (fog != null && !fog.IsExplored(coverLine[i])) return -1;
 
                 total += match.Map.CoverAt(coverLine[i]);
-                if (total >= 100) return 100;
+                if (total >= 100) { stoppedAt = coverLine[i]; return 100; }
             }
 
             return total;

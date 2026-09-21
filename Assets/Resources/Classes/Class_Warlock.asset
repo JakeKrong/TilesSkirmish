@@ -17,7 +17,7 @@ MonoBehaviour:
   Blurb: A duellist who bargained for reach. The rapier answers what gets close;
     what does not is torn off its feet from across the field.
   MaxHp: 23
-  MoveRange: 3
+  MoveRange: 1
   AttackRange: 1
   AttackDamage: 8
   Vision: 5
@@ -34,6 +34,7 @@ MonoBehaviour:
     Cooldown: 3
     Shove: 1
     PoseAs: 4
+    Look: 0
     Icon: {fileID: 21300000, guid: 486e6004c1b7c9d4982b825f3ee7e805, type: 3}
     Sound: 12
   - Name: Pact Weapon
@@ -47,6 +48,7 @@ MonoBehaviour:
     Cooldown: 4
     Shove: 0
     PoseAs: 2
+    Look: 1
     Icon: {fileID: 21300000, guid: 0ccc324fb4b724c4a86dc1723661d707, type: 3}
     Sound: 13
   Passive: 0

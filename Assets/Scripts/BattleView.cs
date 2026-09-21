@@ -1297,6 +1297,25 @@ namespace TilesSkirmish
         /// </summary>
         void DrawCleave(ref int used, Vector3 from, Vector3 to, float t)
         {
+            DrawWeaponArc(ref used, from, to, t, 3f, false);
+        }
+
+        /// <summary>
+        /// A weapon swung from <paramref name="from"/> through <paramref name="to"/>, the shared
+        /// body of the Knight's cleave and the Warlock's Pact Weapon.
+        ///
+        /// Shared because they are the same event - a blade put through a span of ground - and the
+        /// two things that differ are the two parameters. <paramref name="reachTiles"/> is how far
+        /// the arc is drawn, which for a cleave is the ring of neighbours and for a beam is however
+        /// deep the beam runs. <paramref name="downward"/> reverses the swing: a cleave comes up
+        /// across the body, where a two-handed chop comes down, and the sign is the difference.
+        ///
+        /// Tuning either of them tunes both. That is the intended cost of one routine - if a
+        /// swing is ever right for one weapon and wrong for the other, that is the moment to split
+        /// it, not before.
+        /// </summary>
+        void DrawWeaponArc(ref int used, Vector3 from, Vector3 to, float t, float reachTiles, bool downward)
+        {
             if (cleaveSprite == null) { DrawSlash(ref used, from, to, t); return; }
             if (t < CleaveFrom || t > CleaveTo) return;
 
@@ -1306,7 +1325,9 @@ namespace TilesSkirmish
 
             float facing = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
 
-            float swing = Mathf.Lerp(-CleaveArc, CleaveArc, 1f - Mathf.Pow(1f - k, 4f));
+            float from0 = downward ? CleaveArc : -CleaveArc;
+            float to0 = downward ? -CleaveArc : CleaveArc;
+            float swing = Mathf.Lerp(from0, to0, 1f - Mathf.Pow(1f - k, 4f));
 
             // On in a couple of frames, then a decaying trail rather than a linear dissolve - a
             // straight fade reads as the blade dimming where a curve reads as it having gone.
@@ -1315,7 +1336,7 @@ namespace TilesSkirmish
                 : Mathf.Pow(1f - Mathf.InverseLerp(0.07f, 1f, k), 1.7f);
 
             PaintAt(overlayRoot, cleaveSprite, ref used, from,
-                new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * 3f, facing + swing);
+                new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * reachTiles, facing + swing);
         }
 
         /// <summary>
@@ -1916,9 +1937,6 @@ namespace TilesSkirmish
         void DrawBeam(ref int used, MatchController match, FogOfWar fog, int from, int target,
             SkillDef skill, float t)
         {
-            if (t < StrikeAt || t > AfterglowTo) return;
-            if (eldritchSprites == null || eldritchSprites.Length == 0) return;
-
             match.BeamCells(skill, from, target, beamDrawn);
             if (beamDrawn.Count == 0) return;
 
@@ -1927,6 +1945,24 @@ namespace TilesSkirmish
             Vector3 along = end - origin;
             float length = along.magnitude;
             if (length <= 0.0001f) return;
+
+            // A weapon rather than a discharge, swung over the span the beam actually reached.
+            //
+            // Half a tile is added so the arc carries past the last square it struck rather than
+            // stopping dead on its centre - a blade that halts mid-tile reads as having been
+            // parried. The division is because the cleave sprite draws its arc at a third of the
+            // sprite's width out from the middle, so a blade meant to land n tiles away has to be
+            // drawn three times that across. The Knight's cleave is the same sum with n = 1.
+            if (skill.Look == BeamLook.Sweep)
+            {
+                const float arcRadiusFraction = 1f / 3f;
+                float tiles = length / Mathf.Max(tileSize, 0.0001f) + 0.5f;
+                DrawWeaponArc(ref used, origin, end, t, tiles / arcRadiusFraction, true);
+                return;
+            }
+
+            if (t < StrikeAt || t > AfterglowTo) return;
+            if (eldritchSprites == null || eldritchSprites.Length == 0) return;
 
             // Half a tile past the last struck square, so the discharge covers the tile it ends on
             // rather than stopping dead at its centre.

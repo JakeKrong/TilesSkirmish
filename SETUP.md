@@ -85,7 +85,7 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 | Archer | 22 | 2 | 5 | 8 | 6 | **Volley** — 3×3 at range 5 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
-| Warlock *(secret)* | 23 | 2 | 1 | 8 | 5 | **Eldritch Blast** — a line out to range 4 for 10, striking everyone on it, and driving each one tile back (cd 3)<br>**Pact Weapon** — a swing two tiles deep straight ahead for 12, ignoring cover (cd 4) |
+| Warlock *(secret)* | 23 | 2 | 1 | 8 | 5 | **Eldritch Blast** — a line out to range 4 for 10, striking everyone on it, and driving back one tile each one it actually hurts (cd 3)<br>**Pact Weapon** — a swing two tiles deep straight ahead for 12, ignoring cover (cd 4) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -143,6 +143,14 @@ Both are one walk. The far end is worked out first and then `BattleMap.LineBetwe
 tiles, which is the same call `CoverBetween` and the aim overlay use — three walks would eventually
 disagree about which tiles a shot involved.
 
+**What a beam looks like is `SkillDef.Look`, not a guess from its numbers.** One kind covers a
+discharge arriving down the line and a weapon swung through it, and the renderer should not be
+deducing which from range or damage — the same argument as `SkillDef.Sound` and `PoseAs`. `Sweep`
+shares `DrawWeaponArc` with the Knight's cleave, because they are the same event: a blade put
+through a span of ground. The two parameters that differ are how far the arc reaches and which way
+it travels, a cleave coming up across the body where a two-handed chop comes down. Drawn as
+lightning, Pact Weapon said the Warlock was casting when he was chopping.
+
 The line stops at the first crag. A beam strikes everything *in* the line and a mountain is in the
 line; without the stop, the tiles past it stayed in the list, the preview washed them, and `Strike`
 then quietly dealt nothing to each because cover had already reached a hundred. Stopping in
@@ -166,6 +174,16 @@ A beam arriving diagonally therefore pushes diagonally. The push happens only if
 passable and nobody is standing on it: it never crushes anyone into a crag, and it never stacks two
 units on one tile. Failing to move is announced, because a blow that visibly should have moved
 someone and did not reads as a bug — the same argument as announcing a blocked shot.
+
+**Only a blow that landed moves anybody.** `Strike` returns the damage it dealt — 0 for an empty
+tile, one of your own, or someone the terrain sheltered completely — and the shove is queued on that
+figure rather than on the victim merely standing there. Queued on presence, a unit that the ruins
+had entirely shielded was still thrown a tile backwards: the log saying they were shielded from it
+while the board showed them knocked off their feet by it. Partial cover still shoves, because the
+blow still arrived; only a blow that came to nothing does nothing.
+
+That return value is what any *other* non-damage consequence should hang off too. A blow's side
+effects and its damage must agree about whether it happened.
 
 **Pushes are queued during offence and applied in one pass afterwards**, in unit order and once per
 victim. Applied as each beam resolves, the second half of a line would be measured against tiles the

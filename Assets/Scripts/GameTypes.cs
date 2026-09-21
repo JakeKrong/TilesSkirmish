@@ -42,6 +42,18 @@ namespace TilesSkirmish
     public enum PoseChoice : byte { Auto = 0, Idle = 1, Attack = 2, Guard = 3, Cast = 4 }
 
     /// <summary>
+    /// What a <see cref="SkillKind.Beam"/> looks like arriving. The same argument as
+    /// <see cref="PoseChoice"/> one layer out: Eldritch Blast and Pact Weapon resolve through
+    /// identical code and look nothing alike, and the difference is not something the renderer
+    /// should be deducing from range or damage.
+    ///
+    /// <see cref="Discharge"/> is something arriving down the line - strokes laid on their side.
+    /// <see cref="Sweep"/> is a weapon swung through it, which is what a two-tile melee beam is:
+    /// drawing that as lightning said the Warlock was casting when he was chopping.
+    /// </summary>
+    public enum BeamLook : byte { Discharge = 0, Sweep = 1 }
+
+    /// <summary>
     /// How a skill resolves. Each member is handled in exactly one place in MatchController, named
     /// in the comment beside it, so adding a kind is a matter of finding that one switch.
     /// </summary>
@@ -181,6 +193,10 @@ namespace TilesSkirmish
         [Tooltip("Which pose the caster strikes. Auto takes the one the Kind implies - which is " +
                  "what every skill wants unless one Kind covers two different-looking blows.")]
         public PoseChoice PoseAs;
+
+        [Tooltip("For a Beam, what it looks like arriving: a discharge down the line, or a weapon " +
+                 "swung through it. Read by the view only - it changes nothing about what is hit.")]
+        public BeamLook Look;
 
         [Tooltip("Art for the order-bar button and the lobby's ability row.")]
         public Sprite Icon;

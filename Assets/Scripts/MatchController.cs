@@ -2229,17 +2229,20 @@ namespace TilesSkirmish
                     for (int c = 0; c < beamLine.Count; c++)
                     {
                         int before = beamLine[c];
-                        Strike(i, before, skill.Damage, skill.Cover, hits, damage, log, "blasts");
+                        int dealt = Strike(i, before, skill.Damage, skill.Cover, hits, damage, log, "blasts");
 
-                        if (skill.Shove <= 0) continue;
+                        // Only a blow that landed moves anybody. Shoving on presence rather than on
+                        // damage meant someone the terrain had completely sheltered was still
+                        // thrown a tile backwards - the log saying they were shielded from it while
+                        // the board showed them knocked off their feet by it.
+                        if (skill.Shove <= 0 || dealt <= 0) continue;
 
                         // Queued, not applied. Every beam this turn has to resolve against the same
                         // board: shove as you go and the second half of your own line is measured
                         // against tiles the first half just emptied, and two Warlocks firing at
                         // each other would resolve differently depending on unit order.
                         int victim = UnitAt(before);
-                        if (victim >= 0 && !IsFriendly(Units[i].ActorNumber, Units[victim].ActorNumber))
-                            pendingShoves.Add(new Knockback(victim, cast, skill.Shove, i));
+                        if (victim >= 0) pendingShoves.Add(new Knockback(victim, cast, skill.Shove, i));
                     }
                     continue;
                 }
@@ -2524,8 +2527,14 @@ namespace TilesSkirmish
         /// <summary>
         /// One cell taking a blow: records the hit for playback, then hurts whatever hostile thing
         /// is standing on it. Friendly fire does not exist - a blow passes through your own.
+        ///
+        /// Returns the damage that actually landed, and 0 for every way a blow can come to nothing -
+        /// an empty tile, one of your own, or someone the terrain sheltered completely. Callers are
+        /// free to ignore it, and most do; what needs it is anything a blow does *besides* damage.
+        /// A shove is the first of those, and "the blast was stopped but still threw them across the
+        /// field" is exactly the contradiction the return value exists to prevent.
         /// </summary>
-        void Strike(int attacker, int cell, int baseDamage, CoverRule cover,
+        int Strike(int attacker, int cell, int baseDamage, CoverRule cover,
             List<int> hits, int[] damage, TurnLog log, string verb)
         {
             hits.Add(cell);
@@ -2534,7 +2543,7 @@ namespace TilesSkirmish
             DownBirdAt(cell, by, log);
 
             int victim = UnitAt(cell);
-            if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return;
+            if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return 0;
 
             int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], cover);
 
@@ -2544,13 +2553,14 @@ namespace TilesSkirmish
             {
                 log.At(Named(victim) + Ink.Tint(Ink.Mute, " is shielded from ") + Named(attacker) + Ink.Tint(Ink.Mute, "."),
                     cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
-                return;
+                return 0;
             }
 
             damage[victim] += dealt;
             if (blowsBy != null) blowsBy[victim * Units.Count + attacker] += dealt;
             log.At(Named(attacker) + " " + verb + " " + Named(victim) + " for " + Ink.Loud(Ink.Bad, dealt.ToString()) + ".",
                 cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
+            return dealt;
         }
 
         /// <summary>

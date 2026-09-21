@@ -193,9 +193,23 @@ depending on the order the units happened to be listed in.
 `ResolveShoves` runs after all damage is worked out and *before* the mist. Being driven into the
 mists is what a shove is for, and a push that did not cost the wither would be a push into nowhere.
 
-The victim's new tile is already in the payload's cell array, so a client on an older build simply
-sees someone standing somewhere new. `KnockedBack` is appended so the view can tell a man thrown off
-his feet from one strolling calmly a tile to the left.
+**The throw is drawn after the walk, on the beat the blast lands.** `KnockedFrom` is appended to the
+payload carrying the tile the victim was *standing on* when it hit — not the one they land on, which
+the cell array already has. Both ends are needed because a unit can walk and then be hit: from the
+start-of-turn snapshot and the final cell alone the view draws one smooth stroll along a line the
+unit never took. Given the middle, it walks them to where they were struck and throws them from
+there. The step still happens in full first; a unit gives one order, and a knockback that began
+before it finished moving would be a blow landing early.
+
+`KnockCurve` overshoots and settles rather than easing to 1. Being shoved is not a movement the
+victim chose, so it cannot start gently — the leaving is near-instant, it carries past the tile, and
+the fighter picks itself up onto it. An ease to 1 and no further reads as a second walk, which is
+exactly what this exists not to look like. It starts at `StrikeAt`, the moment the discharge is
+drawn arriving, so cause and effect are legible; the shove sound at `ShoveAt` lands two hundredths
+later and reads as the same event.
+
+It borrows `sfx_shove` from the tile contest. Both are mass hitting mass and the clip already is
+that, so the second event takes the first one's sound rather than earning a near-identical twin.
 
 ### Sword Cleave
 
@@ -475,6 +489,20 @@ So the offer is the reach, and **whether the shot arrives is settled where it is
 - the cursor badge says *"blocked"* as soon as ground you have already scouted adds up to a hundred,
   wherever the tile you are pointing at happens to be, and stays quiet only when the answer would
   depend on ground you have not seen.
+
+**A cover-piercing blow is stopped too, and says so.** `AimCover` used to return nothing at all for
+`CoverRule.Ignored`, on the reasoning that nothing stops it. Only half of that is true, and it was
+the wrong half: ignoring cover means piercing what shelters the *target*, not lobbing a fireball
+through a mountain, and `ResolveOffence` has always refused the throw outright when the line to the
+centre reaches a hundred. So the badge stayed silent, the blocking cross never appeared, and the
+Mage could spend a four-turn cooldown on a crag he was looking at. It still owes no *percentage* —
+ruins take nothing off it — so everything below a hundred is suppressed and only the stop is
+reported.
+
+Worth noting a hundred can be reached without a crag: two tiles of ruins on the line make it, and
+the resolver refuses the throw there too. A beam is the exception, and deliberately — it stops at a
+tile that is *itself* total, because a beam is blocked by a wall rather than by haze, while what it
+loses to accumulated cover is taken off its damage per tile.
 
 Which gives the intended shape: you can shoot into the dark, and what you learn is worth what you
 paid for it.
@@ -1207,9 +1235,19 @@ useless for these. `AudioBank.Play` falls back to near neighbours for both - the
 Mage's stroke, the pact weapon is still a blade - so a gap is never silence, and a silent cast is
 indistinguishable from an order that never resolved.
 
-Sourced clips are brought in mono at 44.1kHz to match the synthesised ones, and imported with the
-same settings: uncompressed PCM, decompressed on load. They are short one-shots fired mid-turn, so a
-decode on first play would be a hitch exactly when the turn is busiest.
+Sourced clips are imported with the same settings as the synthesised ones — uncompressed PCM,
+decompressed on load, since they are one-shots fired mid-turn and a decode on first play is a hitch
+exactly when the turn is busiest — but **not converted to match them**. They keep their own rate and
+their stereo. Folding them to mono to match the generated set is what made them sound thin: two
+channels summed cancel each other wherever they disagree, which is precisely the width somebody put
+there on purpose. Nothing in this game is positional, so the pool plays them as recorded.
+
+They are also **played straight — at pitch and at full gain**, where every synthesised clip is
+wobbled a few percent. That wobble exists so sounds firing constantly do not turn mechanical, and
+both halves of the argument invert here: a recognisable authored sound resampled either way each
+cast is one the player never hears twice the same, and a skill on a three-turn cooldown has no
+repetition to disguise. The wobble was only taking the edges off something already shaped. The
+fallbacks keep theirs, being synthesised clips doing their usual job.
 
 The first set was plain tones over smoothed noise
 and sounded like an 8-bit handheld; the toolkit now does what recorded foley is mostly made of:

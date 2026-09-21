@@ -125,16 +125,25 @@ namespace TilesSkirmish
                 case SoundCue.Bird: Play(bank.bird, Wobble(), 0.75f); break;
                 case SoundCue.Blink: Play(bank.teleport, Wobble(), 0.8f); break;
 
-                // Both fall back rather than going quiet. These two clips are supplied art rather
-                // than synthesised, so nothing regenerates them if one goes missing - and a silent
-                // cast is indistinguishable from an order that never resolved, which is a bug this
-                // project has already shipped once. Near neighbours on purpose: the beam is lit
-                // like the Mage's stroke and the pact weapon is still a blade.
+                // Played straight: at pitch, at full gain, and only wobbled when falling back.
+                //
+                // Every clip above is synthesised, fires constantly, and wobbles so repetition does
+                // not turn mechanical. These two are authored, and both of those arguments invert.
+                // A recognisable sound resampled a few percent either way each cast is a sound the
+                // player never hears twice the same, and on a skill with a three-turn cooldown
+                // there is no repetition to disguise - the wobble was only ever taking the edges
+                // off something someone had already shaped.
+                //
+                // The fallbacks keep their wobble, because they are the synthesised clips doing
+                // their usual job. They are near neighbours on purpose: the beam is lit like the
+                // Mage's stroke, and the pact weapon is still a blade.
                 case SoundCue.Eldritch:
-                    Play(bank.eldritch != null ? bank.eldritch : bank.lightning, Wobble(), 0.9f);
+                    if (bank.eldritch != null) Play(bank.eldritch, 1f, 1f);
+                    else Play(bank.lightning, Wobble(), 0.9f);
                     break;
                 case SoundCue.Pact:
-                    Play(bank.pact != null ? bank.pact : bank.sword, Wobble(), 0.9f);
+                    if (bank.pact != null) Play(bank.pact, 1f, 1f);
+                    else Play(bank.sword, Wobble(), 0.9f);
                     break;
             }
         }

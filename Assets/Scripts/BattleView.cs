@@ -755,10 +755,26 @@ namespace TilesSkirmish
             SkillDef skill = match.PendingSkill;
             bool damaging = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
             if (!damaging || match.Map == null) return -1;
-            if (skill != null && skill.Cover == CoverRule.Ignored) return -1;
 
             bool fromAbove = skill != null && skill.Cover == CoverRule.FromAbove;
-            return KnownCover(match, fog, me.Cell, cell, fromAbove, out stoppedAt);
+            int cover = KnownCover(match, fog, me.Cell, cell, fromAbove, out stoppedAt);
+
+            // A cover-piercing blow used to report nothing at all, on the reasoning that nothing
+            // stops it. That is only half true, and the half it got wrong is the half the player
+            // needs: ignoring cover means piercing what shelters the *target*, not lobbing a
+            // fireball through a mountain, and the resolver has always refused the throw outright
+            // when the line to the centre reaches a hundred. So the badge said nothing, the cross
+            // never appeared, and the Mage spent a four-turn cooldown on a crag he could see.
+            //
+            // It still owes no percentage - ruins take nothing off it - so everything below a
+            // hundred is suppressed, and only the stop is reported.
+            if (skill != null && skill.Cover == CoverRule.Ignored && cover < 100)
+            {
+                stoppedAt = -1;
+                return -1;
+            }
+
+            return cover;
         }
 
         void RenderAimCover(int cover, Vector3 at)
@@ -2315,6 +2331,22 @@ namespace TilesSkirmish
 
             Vector3 from = CellToWorld(match.PrevCells[index]);
 
+            // Driven back by a blow. Checked before the two below because it is the only one of the
+            // three that actually moves somebody: the others end where they began and their curves
+            // assume it, so either of them running on a unit that was thrown would haul it home to
+            // a tile it is no longer standing on.
+            //
+            // The walk still happens first and in full. A unit gives one order, and if that order
+            // was a step then the step is what it did - the blow catches it wherever it got to, and
+            // a knockback that started before the unit finished moving would be a blow landing
+            // early. So it is drawn walking to the tile it was struck on, and thrown from there.
+            int thrownFrom = KnockedFrom(match, index, playing);
+            if (thrownFrom >= 0)
+            {
+                Vector3 stood = CellToWorld(thrownFrom);
+                return Vector3.Lerp(Vector3.Lerp(from, stood, WalkProgress(t)), target, KnockCurve(t));
+            }
+
             // Shouldered off: it walks onto the tile like anyone else and is thrown back off it.
             // The unit ends where it began, so this is drawn from its own tile out and back rather
             // than between two of them - which is why it has to come before the walk below, whose
@@ -2365,6 +2397,54 @@ namespace TilesSkirmish
         /// tail on the end so the figure is standing still, on its own tile, before the beat ends
         /// and the board snaps to the resolved state.
         /// </summary>
+        /// <summary>
+        /// The tile a unit was thrown off this turn, or -1 when it was not or the board is not
+        /// entitled to show it.
+        ///
+        /// Same fog rule as the contest shove, and it is your own blow or your own body that earns
+        /// the right to watch it: a figure hurled backwards out of nowhere is a marker on the tile
+        /// the caster fired from as much as on its own. So it is drawn only when the unit itself is
+        /// already on screen, which <see cref="Drawn"/> settles - a unit the fog is holding is not
+        /// drawn walking either, and this changes nothing about that.
+        /// </summary>
+        static int KnockedFrom(MatchController match, int index, bool playing)
+        {
+            if (!playing || match.KnockedFrom == null || index >= match.KnockedFrom.Length) return -1;
+            return match.KnockedFrom[index];
+        }
+
+        /// <summary>
+        /// How far along the throw a driven-back fighter is, as a fraction of the way to the tile
+        /// it lands on. Flat until the blow lands, so the walk before it plays out untouched.
+        ///
+        /// It overshoots and settles rather than easing in. Being shoved is not a movement the
+        /// victim chose, so it cannot start gently: the leaving is near-instant, it carries past
+        /// the tile, and the fighter picks itself up onto it. An ease to 1 and no further reads as
+        /// a second walk, which is exactly what this exists not to look like.
+        ///
+        /// It begins at the moment the blow is drawn landing, not at the moment the turn resolves
+        /// them - <see cref="StrikeAt"/> rather than <c>ShoveAt</c> - because what the player has
+        /// to read is cause and effect: the discharge reaches them and they go.
+        /// </summary>
+        float KnockCurve(float t)
+        {
+            if (t <= StrikeAt) return 0f;
+
+            const float overshoot = 1.18f;
+            const float span = 0.30f;
+            float k = Mathf.InverseLerp(StrikeAt, Mathf.Min(StrikeAt + span, 1f), t);
+
+            // Out hard, in the first half of an already short window.
+            if (k < 0.55f)
+            {
+                float a = k / 0.55f;
+                return overshoot * (1f - Mathf.Pow(1f - a, 3f));
+            }
+
+            float b = (k - 0.55f) / 0.45f;
+            return Mathf.Lerp(overshoot, 1f, b * b * (3f - 2f * b));
+        }
+
         float ShoveCurve(float t)
         {
             const float clash = MatchController.ShoveAt;

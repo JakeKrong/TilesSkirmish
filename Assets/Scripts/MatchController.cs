@@ -178,16 +178,17 @@ namespace TilesSkirmish
         public int[] Balked { get; private set; }
 
         /// <summary>
-        /// For each unit, the tile a blow drove it onto this turn, or -1. Unlike the two above this
-        /// one really moved somebody: their cell in the payload is already the new tile, and this
-        /// exists so the view can tell a unit that was thrown there from one that walked.
+        /// For each unit, the tile it was standing on when a blow drove it back, or -1. Unlike the
+        /// two above, this one really moved somebody - their cell in the payload is already the
+        /// tile they landed on, and this is where they were thrown *from*.
         ///
-        /// Without it a shove is drawn as a stroll. The interpolation from the start-of-turn
-        /// snapshot to the end cell is identical either way, and a man knocked backwards off his
-        /// feet strolling calmly one tile to the left is the same class of lie as a contest that
-        /// looked like Hold.
+        /// Both ends are needed because a unit can walk and then be hit. Given only the
+        /// start-of-turn snapshot and the final cell, the view draws one smooth stroll along a line
+        /// the unit never took; given the middle, it can walk them to where they stood and throw
+        /// them from there. And without any of it a shove is drawn as a stroll, which is the same
+        /// class of lie as a contest that looked like Hold.
         /// </summary>
-        public int[] KnockedBack { get; private set; }
+        public int[] KnockedFrom { get; private set; }
 
         /// <summary>
         /// What each unit's health did in the turn now playing, indexed like Units: negative for
@@ -799,11 +800,17 @@ namespace TilesSkirmish
         /// </summary>
         void PlayShoveSounds()
         {
-            if (ShovedOff == null) return;
-
-            for (int i = 0; i < Units.Count && i < ShovedOff.Length; i++)
+            for (int i = 0; i < Units.Count; i++)
             {
-                if (ShovedOff[i] < 0 || !AudibleAt(i)) continue;
+                if (!AudibleAt(i)) continue;
+
+                // Two different events, one sound. A tile contest and a blow driving someone back
+                // are both mass hitting mass, and the clip is already what that sounds like - so
+                // the Warlock's shove borrows it rather than earning a near-identical second one.
+                bool contested = ShovedOff != null && i < ShovedOff.Length && ShovedOff[i] >= 0;
+                bool driven = KnockedFrom != null && i < KnockedFrom.Length && KnockedFrom[i] >= 0;
+                if (!contested && !driven) continue;
+
                 AudioBank.PlayShove();
                 break;
             }
@@ -1626,7 +1633,7 @@ namespace TilesSkirmish
             PrevCells = null;
             ShovedOff = null;
             Balked = null;
-            KnockedBack = null;
+            KnockedFrom = null;
             TurnHealthChange = null;
             TurnActions = null;
             TurnTargets = null;
@@ -2386,7 +2393,12 @@ namespace TilesSkirmish
                         break;
                     }
 
-                    knocked[i] = at;
+                    // The tile they were *standing on* when it hit, not the one they land on - the
+                    // payload's cell array already carries where they end up. This is the other
+                    // end, and the view needs both: a unit that walked and was then thrown has to
+                    // be drawn walking to here and thrown from here, and from start and finish
+                    // alone that is one smooth stroll along a line it never took.
+                    knocked[i] = Units[i].Cell;
                     Units[i].Cell = at;
                     log.At(Named(push.By) + " drives " + Named(i) + Ink.Tint(Ink.Mute, " back."),
                         at, Units[i].ActorNumber, Units[push.By].Cell, Units[push.By].ActorNumber);
@@ -2894,7 +2906,7 @@ namespace TilesSkirmish
             // Appended, and read defensively like every field after it: a client on the previous
             // build simply sees a unit standing somewhere new, which is what it saw before there
             // was a shove at all.
-            KnockedBack = d.Length > 20 ? (int[])d[20] : null;
+            KnockedFrom = d.Length > 20 ? (int[])d[20] : null;
 
             // What each unit took or recovered, for the pop-ups. Sent rather than derived from the
             // difference in health: health floors at zero, so a killing blow of ten on someone with

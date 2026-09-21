@@ -1181,7 +1181,19 @@ it is wide, which flattens every kink towards vertical, so the zigzag is authore
 ### Sound
 
 Twenty-three sound effects are synthesised by `SoundDesign.cs` into `Assets/Audio` and written
-straight to WAV - no recorded or external assets. The first set was plain tones over smoothed noise
+straight to WAV. Two more - the Warlock's `eldritch` and `pact` - are **supplied rather than
+synthesised**, and they are the only clips in the game that are. That distinction is why they sit in
+their own `SourcedBankClips` table: `Regenerate Art and Audio` will not rebuild them, so a missing
+one warns rather than erroring, because "regenerate first" is real advice for every other clip and
+useless for these. `AudioBank.Play` falls back to near neighbours for both - the beam is lit like the
+Mage's stroke, the pact weapon is still a blade - so a gap is never silence, and a silent cast is
+indistinguishable from an order that never resolved.
+
+Sourced clips are brought in mono at 44.1kHz to match the synthesised ones, and imported with the
+same settings: uncompressed PCM, decompressed on load. They are short one-shots fired mid-turn, so a
+decode on first play would be a hitch exactly when the turn is busiest.
+
+The first set was plain tones over smoothed noise
 and sounded like an 8-bit handheld; the toolkit now does what recorded foley is mostly made of:
 swept resonant filters for whooshes, fire and wind; modal synthesis (inharmonic partials) for wood,
 steel and mail; a hard-damped Karplus-Strong for the bowstring's slap; fast amplitude flutter for
@@ -1198,9 +1210,11 @@ adding a clip does not disturb any other.
 
 **Which sound an attack or skill makes is a field, not a class check.** `ClassDef.AttackSound` and
 `SkillDef.Sound` hold a `SoundCue`; left on `Auto`, an attack guesses from its range (blade or arrow)
-and a skill from its `SkillKind`. Only two are authored: the Mage's staff is `Arcane` rather than an
-arrow, and the Archer's Volley is `Volley` rather than the Fireball's `Fire` - both area blasts, and
-telling them apart must not mean `Class == Archer` in the playback code.
+and a skill from its `SkillKind`. Four are authored: the Mage's staff is `Arcane` rather than an
+arrow, the Archer's Volley is `Volley` rather than the Fireball's `Fire` - both area blasts, and
+telling them apart must not mean `Class == Archer` in the playback code - and the Warlock's two make
+the same point twice over, since Eldritch Blast and Pact Weapon are *both* `SkillKind.Beam` and
+sound nothing alike.
 
 | Moment | Clip |
 | --- | --- |
@@ -1213,6 +1227,8 @@ telling them apart must not mean `Class == Archer` in the playback code.
 | Wayward Bolt | `lightning` - a crack and thunder rolling in |
 | Scouting Bird | `bird` - wingbeats and a falcon's cry |
 | Shadowstep | `vanish` - a cloak swept round and smoke closing in |
+| Eldritch Blast | `eldritch` - supplied, not synthesised. At 1.9s it outlasts the 1.15s playback and tails into planning, as `lightning` already does |
+| Pact Weapon | `pact` - supplied, not synthesised |
 | A blow lands | `impact` - a saturated body thud, a slap of cloth, and a crack on top |
 | Two fighters collide over a tile | `shove` - mass against mass, mail shaken by it, and boots dragging through grit |
 | Somebody falls | `death` - a soldier going down in mail, and the dropped sword clattering |

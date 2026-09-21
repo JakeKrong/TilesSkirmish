@@ -795,9 +795,10 @@ public static class SoundDesign
 
     /// <summary>
     /// Clips that are supplied rather than synthesised. Wired exactly like the table above, but a
-    /// missing one is a warning instead of an error: everything in <see cref="BankClips"/> is
-    /// rebuilt by Regenerate Art and Audio, so its absence really is a mistake, where these simply
-    /// have not been dropped in yet. AudioBank.Play falls back for both, so the game still sounds.
+    /// missing one warns instead of erroring, because the fix is different: everything in
+    /// <see cref="BankClips"/> is rebuilt by Regenerate Art and Audio, so "regenerate first" is
+    /// real advice for it and useless for these - no amount of regenerating will conjure a sound
+    /// somebody recorded. AudioBank.Play falls back for both, so a gap is never silence.
     /// </summary>
     static readonly string[,] SourcedBankClips =
     {

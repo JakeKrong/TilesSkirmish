@@ -125,10 +125,11 @@ namespace TilesSkirmish
                 case SoundCue.Bird: Play(bank.bird, Wobble(), 0.75f); break;
                 case SoundCue.Blink: Play(bank.teleport, Wobble(), 0.8f); break;
 
-                // Both fall back rather than going quiet. These two clips are supplied art, not
-                // synthesised, so until the files are in the project the skill still has to make a
-                // noise - a silent cast is indistinguishable from an order that never resolved,
-                // which is a bug this project has already shipped once.
+                // Both fall back rather than going quiet. These two clips are supplied art rather
+                // than synthesised, so nothing regenerates them if one goes missing - and a silent
+                // cast is indistinguishable from an order that never resolved, which is a bug this
+                // project has already shipped once. Near neighbours on purpose: the beam is lit
+                // like the Mage's stroke and the pact weapon is still a blade.
                 case SoundCue.Eldritch:
                     Play(bank.eldritch != null ? bank.eldritch : bank.lightning, Wobble(), 0.9f);
                     break;

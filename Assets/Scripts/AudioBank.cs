@@ -33,6 +33,13 @@ namespace TilesSkirmish
         public AudioClip bird;
         public AudioClip heal;
 
+        [Tooltip("The Warlock's two. Sourced rather than synthesised, so unlike every clip above " +
+                 "these are not rebuilt by Regenerate Art and Audio - Wire Audio Bank still finds " +
+                 "them by filename. Left empty they fall back inside AudioBank.Play rather than " +
+                 "going silent, because a skill with no sound reads as an order that was dropped.")]
+        public AudioClip eldritch;
+        public AudioClip pact;
+
         [Header("Match")]
         public AudioClip turnWarning;
         public AudioClip matchStart;
@@ -117,6 +124,17 @@ namespace TilesSkirmish
                 case SoundCue.Dash: Play(bank.dash, Wobble(), 0.75f); break;
                 case SoundCue.Bird: Play(bank.bird, Wobble(), 0.75f); break;
                 case SoundCue.Blink: Play(bank.teleport, Wobble(), 0.8f); break;
+
+                // Both fall back rather than going quiet. These two clips are supplied art, not
+                // synthesised, so until the files are in the project the skill still has to make a
+                // noise - a silent cast is indistinguishable from an order that never resolved,
+                // which is a bug this project has already shipped once.
+                case SoundCue.Eldritch:
+                    Play(bank.eldritch != null ? bank.eldritch : bank.lightning, Wobble(), 0.9f);
+                    break;
+                case SoundCue.Pact:
+                    Play(bank.pact != null ? bank.pact : bank.sword, Wobble(), 0.9f);
+                    break;
             }
         }
 

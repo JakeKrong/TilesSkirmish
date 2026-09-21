@@ -4,7 +4,13 @@ namespace TilesSkirmish
 {
     public enum TerrainType : byte { Plain = 0, Forest = 1, Rock = 2, Water = 3, Ruins = 4 }
 
-    public enum UnitClass : byte { Knight = 0, Archer = 1, Mage = 2, Rogue = 3 }
+    /// <summary>
+    /// Warlock is not offered by the lobby's picker. He is reachable only by typing his name on the
+    /// main page, and clicking any of the four visible classes drops him again - see
+    /// <c>LobbyUI.SecretWord</c>. He is otherwise an ordinary class in every respect, which is the
+    /// point: nothing below this line knows he is a secret, so no resolve step has to.
+    /// </summary>
+    public enum UnitClass : byte { Knight = 0, Archer = 1, Mage = 2, Rogue = 3, Warlock = 4 }
 
     /// <summary>
     /// One order per unit per turn. Skill and SkillTwo are the two skill slots on
@@ -14,8 +20,26 @@ namespace TilesSkirmish
 
     public enum MatchPhase : byte { Waiting = 0, Planning = 1, Resolving = 2, Finished = 3 }
 
-    /// <summary>Which artwork a unit shows. The sprite itself lives on the class asset.</summary>
-    public enum UnitPose : byte { Idle = 0, Attack = 1, Guard = 2 }
+    /// <summary>
+    /// Which artwork a unit shows. The sprite itself lives on the class asset.
+    ///
+    /// <see cref="Cast"/> is for a blow thrown from the hand rather than struck with the weapon.
+    /// It costs nothing to the four classes that have no such art: <see cref="ClassDef.SpriteFor"/>
+    /// falls back through Attack to Idle, so a class without a cast sprite simply swings.
+    /// </summary>
+    public enum UnitPose : byte { Idle = 0, Attack = 1, Guard = 2, Cast = 3 }
+
+    /// <summary>
+    /// Which pose a skill leaves its caster in. Auto takes the pose its <see cref="SkillKind"/>
+    /// implies, which is what every skill authored before this wanted; the rest override it.
+    ///
+    /// It has to be a field on the skill rather than a test on the kind, because one kind now
+    /// covers two very different blows: Eldritch Blast leaves the hand and Pact Weapon is swung,
+    /// and both are <see cref="SkillKind.Beam"/>. The alternative was a second kind that resolved
+    /// identically and differed only in the picture, which is how a resolver grows branches that
+    /// mean nothing.
+    /// </summary>
+    public enum PoseChoice : byte { Auto = 0, Idle = 1, Attack = 2, Guard = 3, Cast = 4 }
 
     /// <summary>
     /// How a skill resolves. Each member is handled in exactly one place in MatchController, named
@@ -30,6 +54,7 @@ namespace TilesSkirmish
         Scout = 4,       // ResolveScouts
         Vanish = 5,      // ResolveMovement - a short step taken unseen
         Bolt = 6,        // ResolveOffence - struck from anywhere on the map, and lights the tile
+        Beam = 7,        // ResolveOffence - a straight line out from the caster, striking everything on it
     }
 
     /// <summary>
@@ -55,6 +80,8 @@ namespace TilesSkirmish
         Dash = 9,
         Bird = 10,
         Blink = 11,
+        Eldritch = 12,
+        Pact = 13,
     }
 
     /// <summary>
@@ -125,7 +152,10 @@ namespace TilesSkirmish
         public int Range;
 
         [Tooltip("Reach of the affected area, measured like range. For a round Shape 1 is a 3x3 and " +
-                 "2 is a 5x5 without its corners; for a cross, 1 is the target and its four neighbours.")]
+                 "2 is a 5x5 without its corners; for a cross, 1 is the target and its four " +
+                 "neighbours. For a Beam it is how many tiles the line runs from the caster, and 0 " +
+                 "means it simply ends on the tile you aimed at - which is the difference between " +
+                 "a bolt that stops where you pointed and a swing that carries through.")]
         public int Radius;
 
         [Tooltip("Outline of a blast's area. Round is everything within the radius; cross is the " +
@@ -141,6 +171,16 @@ namespace TilesSkirmish
 
         [Tooltip("Turns before it can be used again. The turn it is cast does not count down.")]
         public int Cooldown;
+
+        [Tooltip("How many tiles a unit struck by this is driven back, directly away from the " +
+                 "caster. 0 is every skill that does not shove. The push only happens if the tile " +
+                 "behind them is open ground nobody else is standing on - it never crushes anyone " +
+                 "into a crag, and it never stacks two units on one tile.")]
+        public int Shove;
+
+        [Tooltip("Which pose the caster strikes. Auto takes the one the Kind implies - which is " +
+                 "what every skill wants unless one Kind covers two different-looking blows.")]
+        public PoseChoice PoseAs;
 
         [Tooltip("Art for the order-bar button and the lobby's ability row.")]
         public Sprite Icon;
@@ -163,6 +203,7 @@ namespace TilesSkirmish
                     case SkillKind.Scout: return SoundCue.Bird;
                     case SkillKind.Vanish: return SoundCue.Shadow;
                     case SkillKind.Bolt: return SoundCue.Lightning;
+                    case SkillKind.Beam: return SoundCue.Arcane;
                     default: return SoundCue.Blade;
                 }
             }
@@ -179,6 +220,20 @@ namespace TilesSkirmish
             if (Cover == CoverRule.FromAbove)
                 return Ink.Loud(Ink.Warn, "Falls from above - only cover on the tile itself counts.");
             return string.Empty;
+        }
+
+        /// <summary>
+        /// What the shove does, worded once and derived from the number rather than authored, for
+        /// the same reason <see cref="CoverClause"/> is: a skill whose shove is tuned to nothing
+        /// must stop promising one. The caveat is stated because it is the whole skill in practice -
+        /// a blow that only sometimes moves you is a blow you have to look at the ground to predict.
+        /// </summary>
+        public string ShoveClause()
+        {
+            if (Shove <= 0) return string.Empty;
+
+            return Ink.Loud(Ink.Warn, "Drives them back " + Shove + (Shove == 1 ? " tile" : " tiles"))
+                   + Ink.Tint(Ink.Mute, " if the ground behind is open.");
         }
 
         /// <summary>
@@ -208,6 +263,16 @@ namespace TilesSkirmish
             // Up to radius 1 an area is a true square. Past that its corners are cut (see
             // BattleMap.Distance), and "5x5" would promise four tiles it does not cover. A single
             // target has no area to speak of.
+            // A beam's shape is its length, and its length is its range - so it says what it is
+            // instead of a radius it does not have.
+            if (Kind == SkillKind.Beam)
+            {
+                int length = Radius > 0 ? Radius : Range;
+                parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, "line, " + length
+                          + (length == 1 ? " tile" : " tiles")));
+                return string.Join(separator, parts.ToArray());
+            }
+
             int span = Radius * 2 + 1;
             // A cross is named by its shape and counted, since "radius 1" alone would read as the
             // 3x3 every other area of that radius is. Four arms of Radius tiles, plus the centre.
@@ -234,8 +299,13 @@ namespace TilesSkirmish
             // need saying; the rest are what the three numbers already describe.
             if (Kind == SkillKind.Dash) parts.Add("Moves in a straight line.");
             else if (Kind == SkillKind.Teleport) parts.Add("Blinks there, through anything.");
+            else if (Kind == SkillKind.Beam)
+                parts.Add("Strikes everyone in the line, not only what you aimed at.");
 
             if (!string.IsNullOrEmpty(Text)) parts.Add(Text.Trim());
+
+            string shove = ShoveClause();
+            if (shove.Length > 0) parts.Add(shove);
 
             string clause = CoverClause();
             if (clause.Length > 0) parts.Add(clause);
@@ -350,8 +420,24 @@ namespace TilesSkirmish
     /// </summary>
     public static class ClassLibrary
     {
-        public const int Count = 4;
-        public const int PoseCount = 3;
+        public const int Count = 5;
+
+        /// <summary>
+        /// How many classes the lobby offers and bots are allowed to roll. Everything from here to
+        /// <see cref="Count"/> is unlockable only, and the gap is the whole mechanism - there is no
+        /// "is secret" flag anywhere, so nothing can forget to check one.
+        ///
+        /// A human who has unlocked one still plays it normally: the restriction is on what the
+        /// picker shows and what the hall hands a bot, not on what a unit may be.
+        /// </summary>
+        public const int PublicCount = 4;
+
+        /// <summary>
+        /// Poses painted per class. Unlike <see cref="MaxSkills"/> this is not on the wire - no
+        /// payload carries a pose, and the view derives it from the recorded action - so widening
+        /// it costs the art generator a column and nothing else.
+        /// </summary>
+        public const int PoseCount = 4;
 
         /// <summary>
         /// Skill slots per class. Raising it widens the order bar and the per-unit cooldown array
@@ -440,8 +526,19 @@ namespace TilesSkirmish
             SkillDef skill = Get(unitClass).SkillAt(SkillSlot(action));
             if (skill == null) return UnitPose.Idle;
 
+            // The skill's own answer wins where it has one. Everything below is the default it is
+            // overriding, not a second opinion.
+            switch (skill.PoseAs)
+            {
+                case PoseChoice.Idle: return UnitPose.Idle;
+                case PoseChoice.Attack: return UnitPose.Attack;
+                case PoseChoice.Guard: return UnitPose.Guard;
+                case PoseChoice.Cast: return UnitPose.Cast;
+            }
+
             if (skill.Kind == SkillKind.SelfGuard) return UnitPose.Guard;
-            if (skill.Kind == SkillKind.AreaBlast || skill.Kind == SkillKind.Bolt) return UnitPose.Attack;
+            if (skill.Kind == SkillKind.AreaBlast || skill.Kind == SkillKind.Bolt
+                || skill.Kind == SkillKind.Beam) return UnitPose.Attack;
             return UnitPose.Idle;
         }
 

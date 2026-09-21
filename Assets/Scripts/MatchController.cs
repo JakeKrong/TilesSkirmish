@@ -178,6 +178,18 @@ namespace TilesSkirmish
         public int[] Balked { get; private set; }
 
         /// <summary>
+        /// For each unit, the tile a blow drove it onto this turn, or -1. Unlike the two above this
+        /// one really moved somebody: their cell in the payload is already the new tile, and this
+        /// exists so the view can tell a unit that was thrown there from one that walked.
+        ///
+        /// Without it a shove is drawn as a stroll. The interpolation from the start-of-turn
+        /// snapshot to the end cell is identical either way, and a man knocked backwards off his
+        /// feet strolling calmly one tile to the left is the same class of lie as a contest that
+        /// looked like Hold.
+        /// </summary>
+        public int[] KnockedBack { get; private set; }
+
+        /// <summary>
         /// What each unit's health did in the turn now playing, indexed like Units: negative for
         /// damage taken - blows and mist together, after cover and guarding - and positive for
         /// health recovered by holding. A unit that is hit does not heal, so one signed number
@@ -1205,6 +1217,15 @@ namespace TilesSkirmish
                     for (int cell = 0; cell < Map.CellCount; cell++) into.Add(cell);
                     break;
 
+                case SkillKind.Beam:
+                    // Range alone, exactly like a blast, and for the reason CellsInRange exists:
+                    // the offer is geometry and nothing else. Dropping tiles with a crag on the
+                    // line would look like the careful answer and would be a fog leak - the hole in
+                    // your own highlight would tell you a crag was there on ground you had never
+                    // scouted. You find out what was in the way by firing at it.
+                    Map.CellsInRange(me.Cell, skill.Range, into);
+                    break;
+
                 default:
                     // Range alone, like everything else. What a blow from above ignores and what
                     // an ordinary one is stopped by is settled when it is thrown, not when it is
@@ -1605,6 +1626,7 @@ namespace TilesSkirmish
             PrevCells = null;
             ShovedOff = null;
             Balked = null;
+            KnockedBack = null;
             TurnHealthChange = null;
             TurnActions = null;
             TurnTargets = null;
@@ -1854,9 +1876,17 @@ namespace TilesSkirmish
                 balked[i] = -1;
             }
 
+            // Where a beam drove each unit, or -1. Separate from the contest shove above: that one
+            // is ground somebody was refused, this one is ground somebody was moved off, and only
+            // this one changes where the mist then finds them.
+            var knocked = new int[count];
+            for (int i = 0; i < count; i++) knocked[i] = -1;
+            pendingShoves.Clear();
+
             ResolveGuards(acting, usedSlot, log);
             ResolveMovement(acting, usedSlot, shoved, balked, log);
             ResolveOffence(acting, usedSlot, damage, hits, log);
+            ResolveShoves(knocked, log);
             ResolveZone(damage, log);
             var healed = new int[count];
             ApplyDamage(acting, damage, healed, log);
@@ -1905,7 +1935,7 @@ namespace TilesSkirmish
             // window and everyone else a short one, and their playback beats would disagree.
             nextDeadline = resolvedAt + latencyAllowanceMs + ResolveMs + PlanningMs;
 
-            BroadcastTurn(acting, hits, log.ToArray(), startCells, startAlive, shoved, balked, healthChange);
+            BroadcastTurn(acting, hits, log.ToArray(), startCells, startAlive, shoved, balked, healthChange, knocked);
             CheckForWinner();
         }
 
@@ -2172,6 +2202,48 @@ namespace TilesSkirmish
                     continue;
                 }
 
+                if (skill.Kind == SkillKind.Beam)
+                {
+                    int aim = acting[i].TargetCell;
+                    if (Map.Distance(Units[i].Cell, aim) > skill.Range) continue;
+
+                    // Spent whatever it lands on, like every other cast: a crag one tile out does
+                    // not un-throw it, and a cast that silently cost nothing reads as a dropped
+                    // order. There is no separate "blocked" branch as the blast has, because a beam
+                    // has no centre to be denied - BeamCells simply stops at the crag, and the
+                    // tiles it did reach are struck.
+                    Units[i].Cooldowns[slot] = skill.Cooldown;
+                    usedSlot[i] = slot;
+                    Reveal(i, log);
+                    log.At(Named(i) + " looses " + Ink.Bold(skill.Name) + ".",
+                        Units[i].Cell, Units[i].ActorNumber, aim, -1);
+
+                    BeamCells(skill, Units[i].Cell, aim, beamLine);
+
+                    // The caster's tile is remembered before anything is struck. A shove is
+                    // measured from where the blow came from, and if a later beam this same turn
+                    // drove the caster somewhere else, the push would be reckoned from a square
+                    // they were not standing on when they cast.
+                    int cast = Units[i].Cell;
+
+                    for (int c = 0; c < beamLine.Count; c++)
+                    {
+                        int before = beamLine[c];
+                        Strike(i, before, skill.Damage, skill.Cover, hits, damage, log, "blasts");
+
+                        if (skill.Shove <= 0) continue;
+
+                        // Queued, not applied. Every beam this turn has to resolve against the same
+                        // board: shove as you go and the second half of your own line is measured
+                        // against tiles the first half just emptied, and two Warlocks firing at
+                        // each other would resolve differently depending on unit order.
+                        int victim = UnitAt(before);
+                        if (victim >= 0 && !IsFriendly(Units[i].ActorNumber, Units[victim].ActorNumber))
+                            pendingShoves.Add(new Knockback(victim, cast, skill.Shove, i));
+                    }
+                    continue;
+                }
+
                 if (skill.Kind != SkillKind.AreaBlast) continue;
 
                 int center = acting[i].TargetCell;
@@ -2211,6 +2283,115 @@ namespace TilesSkirmish
         /// <summary>Resolution's own list. Never reentrant - one blast resolves at a time.</summary>
         readonly List<int> blastScratch = new List<int>();
 
+        /// <summary>The tiles of the beam being resolved. Its own list for the same reason.</summary>
+        readonly List<int> beamLine = new List<int>();
+
+        /// <summary>One unit owed a push, and everything needed to work out where to.</summary>
+        struct Knockback
+        {
+            public readonly int Victim;
+            public readonly int From;
+            public readonly int Tiles;
+            public readonly int By;
+
+            public Knockback(int victim, int from, int tiles, int by)
+            {
+                Victim = victim;
+                From = from;
+                Tiles = tiles;
+                By = by;
+            }
+        }
+
+        /// <summary>
+        /// Pushes owed by blows already struck this turn, applied together once every blow has
+        /// landed. Cleared at the top of each turn.
+        /// </summary>
+        readonly List<Knockback> pendingShoves = new List<Knockback>();
+
+        /// <summary>
+        /// Where a unit standing on <paramref name="at"/> goes when driven back by something thrown
+        /// from <paramref name="from"/>, or -1 if the ground behind them will not take them.
+        ///
+        /// The direction is the sign of the offset on each axis, which is the same eight-way
+        /// compass the board moves on - measured from the caster's tile rather than from the tile
+        /// before it on the line, so a beam that arrives diagonally pushes diagonally.
+        ///
+        /// Public because the view asks it too. Whether the push happens is a fact about the board,
+        /// and a preview that worked it out separately would eventually promise a shove the resolver
+        /// refuses - which, for a skill whose whole point is repositioning, is the one lie that
+        /// matters.
+        /// </summary>
+        public int ShoveDestination(int from, int at)
+        {
+            if (Map == null || from < 0 || at < 0 || from == at) return -1;
+
+            int dx = Map.X(at) - Map.X(from);
+            int dy = Map.Y(at) - Map.Y(from);
+            int x = Map.X(at) + (dx == 0 ? 0 : (dx > 0 ? 1 : -1));
+            int y = Map.Y(at) + (dy == 0 ? 0 : (dy > 0 ? 1 : -1));
+
+            if (!Map.InBounds(x, y)) return -1;
+
+            int behind = Map.Index(x, y);
+            if (!Map.IsPassable(behind)) return -1;
+
+            // Nobody home. Birds are not asked about: they do not hold ground, they die to whatever
+            // touches their tile, and a unit arriving is something touching it.
+            return UnitAt(behind) >= 0 ? -1 : behind;
+        }
+
+        /// <summary>
+        /// Applies every push owed this turn, after all damage is worked out and before the mist is.
+        ///
+        /// After the blows, so each beam is measured against the board the turn opened with rather
+        /// than one the beam before it rearranged. Before the mist, because being driven into the
+        /// mists is the thing a shove is *for*, and a push that did not cost the wither would be a
+        /// push into nowhere.
+        ///
+        /// In unit order and once each. Two Warlocks catching the same target would otherwise walk
+        /// it two tiles or fight over the direction, and which of those happened would depend on
+        /// the order the units were listed in, which is not a rule anybody can plan against.
+        /// </summary>
+        void ResolveShoves(int[] knocked, TurnLog log)
+        {
+            if (pendingShoves.Count == 0) return;
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                for (int s = 0; s < pendingShoves.Count; s++)
+                {
+                    Knockback push = pendingShoves[s];
+                    if (push.Victim != i || !Units[i].Alive) continue;
+                    if (knocked[i] >= 0) break;
+
+                    int at = Units[i].Cell;
+                    for (int step = 0; step < push.Tiles; step++)
+                    {
+                        int behind = ShoveDestination(push.From, at);
+                        if (behind < 0) break;
+                        at = behind;
+                    }
+
+                    if (at == Units[i].Cell)
+                    {
+                        // Said out loud. The shove is half the reason to aim this at someone, and a
+                        // blow that visibly should have moved them and did not reads as a bug -
+                        // the same argument as announcing a blocked shot.
+                        log.At(Named(i) + Ink.Tint(Ink.Mute, " is driven against the ground behind and holds."),
+                            Units[i].Cell, Units[i].ActorNumber, Units[push.By].Cell, Units[push.By].ActorNumber);
+                        break;
+                    }
+
+                    knocked[i] = at;
+                    Units[i].Cell = at;
+                    log.At(Named(push.By) + " drives " + Named(i) + Ink.Tint(Ink.Mute, " back."),
+                        at, Units[i].ActorNumber, Units[push.By].Cell, Units[push.By].ActorNumber);
+                    break;
+                }
+            }
+        }
+
         /// <summary>
         /// Every tile a blast centred on <paramref name="center"/> lands on: everything within
         /// <see cref="SkillDef.Radius"/> by <see cref="BattleMap.Distance"/>, clipped to the board.
@@ -2223,6 +2404,86 @@ namespace TilesSkirmish
         /// eventually disagree, and the preview would start lying about the thing it exists to show.
         /// Returns nothing for a skill that is not a blast, so callers do not have to ask twice.
         /// </summary>
+        /// <summary>
+        /// Every tile a beam covers: the straight run from the caster out to the tile aimed at, the
+        /// caster's own square excluded and the target's included. That is exactly
+        /// <see cref="BattleMap.LineBetween"/>, which is the point of calling it rather than walking
+        /// a line here - the cover sum, the fog check and this have to agree about which tiles the
+        /// shot involved, and they only do that by asking the same walk.
+        ///
+        /// The run stops at the first crag. A beam strikes everything *in the line*, and a mountain
+        /// is in the line: without this the tiles past it stayed in the list, the preview washed
+        /// them, and <see cref="Strike"/> then quietly dealt nothing to each because cover had
+        /// already reached a hundred. Stopping here makes the two answers one answer.
+        ///
+        /// Shared with the aim preview and the view for the same reason <see cref="BlastCells"/> is.
+        /// Returns nothing for a skill that is not a beam, so callers need not ask twice.
+        /// </summary>
+        public void BeamCells(SkillDef skill, int from, int target, List<int> into)
+        {
+            BeamFullLine(skill, from, target, into);
+
+            for (int i = 0; i < into.Count; i++)
+            {
+                // The tile that stops it is still struck - you hit the crag - but nothing beyond it
+                // is. Anything short of total only takes a bite, and Strike does that per cell.
+                if (Map.CoverAt(into[i]) < 100) continue;
+                into.RemoveRange(i + 1, into.Count - i - 1);
+                return;
+            }
+        }
+
+        /// <summary>
+        /// The beam's line before terrain is allowed to stop it: pure geometry from the caster to
+        /// wherever the line ends.
+        ///
+        /// Split out for the view, which may not always be allowed to apply the truncation. Where
+        /// the crag that stops a beam sits on ground the player has never scouted, stopping the
+        /// preview there would report that tile's terrain - so the overlay asks for this instead
+        /// and truncates on its own fog-aware terms. See <c>BattleView.KnownBeam</c>.
+        /// </summary>
+        public void BeamFullLine(SkillDef skill, int from, int target, List<int> into)
+        {
+            into.Clear();
+            if (skill == null || Map == null || from < 0 || target < 0) return;
+            if (skill.Kind != SkillKind.Beam) return;
+            if (Map.Distance(from, target) > skill.Range) return;
+
+            // Where the line actually ends. Two beams want two different things from the tile you
+            // picked: Eldritch Blast stops on it, and Pact Weapon only takes its *direction* and
+            // carries a fixed two tiles regardless - you swing through the man in front of you.
+            //
+            // Both are one walk, because the far end is worked out first and the walk is the same
+            // either way. Radius is what says which: nothing, and the line ends where you aimed.
+            int end = target;
+            if (skill.Radius > 0)
+            {
+                int dx = Map.X(target) - Map.X(from);
+                int dy = Map.Y(target) - Map.Y(from);
+                int sx = dx == 0 ? 0 : (dx > 0 ? 1 : -1);
+                int sy = dy == 0 ? 0 : (dy > 0 ? 1 : -1);
+
+                // Walked out one tile at a time and stopped at the board's edge, rather than
+                // computed and clamped: a clamped endpoint slides along the border and bends the
+                // line, which would have a swing at the map edge sweeping sideways along it.
+                for (int step = 1; step <= skill.Radius; step++)
+                {
+                    int x = Map.X(from) + sx * step, y = Map.Y(from) + sy * step;
+                    if (!Map.InBounds(x, y)) break;
+                    end = Map.Index(x, y);
+                }
+            }
+
+            Map.LineBetween(from, end, beamScratch);
+            into.AddRange(beamScratch);
+        }
+
+        /// <summary>
+        /// Beam resolution's own list, kept off <c>blastScratch</c> because a beam's callers pass
+        /// their own list in and the two would overlap the moment anything asked mid-walk.
+        /// </summary>
+        readonly List<int> beamScratch = new List<int>();
+
         public void BlastCells(SkillDef skill, int center, List<int> into)
         {
             into.Clear();
@@ -2528,7 +2789,7 @@ namespace TilesSkirmish
         }
 
         void BroadcastTurn(Order[] acting, List<int> hits, string[] log, int[] startCells,
-            byte[] startAlive, int[] shoved, int[] balked, int[] healthChange)
+            byte[] startAlive, int[] shoved, int[] balked, int[] healthChange, int[] knocked)
         {
             int count = Units.Count;
             var cells = new int[count];
@@ -2555,7 +2816,7 @@ namespace TilesSkirmish
             {
                 TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
                 nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks(), shoved, healthChange,
-                PackTallies(), balked
+                PackTallies(), balked, knocked
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -2619,6 +2880,11 @@ namespace TilesSkirmish
             // was refused a tile, so it comes back off its own wire like everyone else's.
             ShovedOff = (int[])d[16];
             Balked = d.Length > 19 ? (int[])d[19] : null;
+
+            // Appended, and read defensively like every field after it: a client on the previous
+            // build simply sees a unit standing somewhere new, which is what it saw before there
+            // was a shove at all.
+            KnockedBack = d.Length > 20 ? (int[])d[20] : null;
 
             // What each unit took or recovered, for the pop-ups. Sent rather than derived from the
             // difference in health: health floors at zero, so a killing blow of ten on someone with

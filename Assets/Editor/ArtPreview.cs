@@ -39,15 +39,23 @@ public static class ArtPreview
 
     static readonly Color Backdrop = new Color(0.17f, 0.17f, 0.20f, 1f);
 
-    static readonly string[] Classes = { "knight", "archer", "mage", "rogue" };
+    static readonly string[] Classes = { "knight", "archer", "mage", "rogue", "warlock" };
     static readonly string[] Poses = { "idle", "attack", "guard" };
+
+    /// <summary>
+    /// Only the Warlock has a cast sprite, so it is a column of its own rather than a fourth entry
+    /// in <see cref="Poses"/> - crossed with every class that grid would be four fifths missing
+    /// files, and Load would warn once per terrain row for each of them.
+    /// </summary>
+    static readonly string[] CastClasses = { "warlock" };
     static readonly string[] Terrain = { "plain", "forest", "rock", "water", "ruins" };
 
     static readonly string[] Effects =
     {
         "fx_slash", "fx_arrow", "fx_burst", "fx_puff", "fx_ward",
         "ui_highlight", "ui_marker", "ui_hit", "marker_ring",
-        "ui_aim_dot", "ui_aim_cross", "fx_bolt", "fx_spark"
+        "ui_aim_dot", "ui_aim_cross", "fx_bolt", "fx_spark",
+        "fx_eldritch_0", "fx_eldritch_1", "fx_eldritch_2"
     };
 
     static readonly string[] Icons =
@@ -88,6 +96,11 @@ public static class ArtPreview
                 labels.Add(cls + "/" + pose);
             }
         }
+        foreach (string cls in CastClasses)
+        {
+            units.Add(Load(ArtDir + "/unit_" + cls + "_cast.png"));
+            labels.Add(cls + "/cast");
+        }
 
         int cols = units.Count;
         int rows = tiles.Count;
@@ -126,6 +139,8 @@ public static class ArtPreview
         foreach (string cls in Classes)
             foreach (string pose in Poses)
                 units.Add(Load(ArtDir + "/unit_" + cls + "_" + pose + ".png"));
+        foreach (string cls in CastClasses)
+            units.Add(Load(ArtDir + "/unit_" + cls + "_cast.png"));
 
         var sheet = new Sheet(units.Count * TrueCell, tiles.Count * TrueCell, Backdrop);
 

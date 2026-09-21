@@ -26,6 +26,16 @@ namespace TilesSkirmish
                  + "Flashed in turn, so the channel changes shape between flashes.")]
         public Sprite[] lightningSprites;
 
+        [Tooltip("Strokes of a beam's discharge, authored top to bottom like the lightning above "
+                 + "and rotated onto the line it is drawn along. Painted in colour rather than "
+                 + "tinted at draw time: this one needs a near-black rim and a bright core at once, "
+                 + "and a multiply gives you one or the other.")]
+        public Sprite[] eldritchSprites;
+
+        [Tooltip("Colour of what a beam leaves on each tile it crossed. Only the afterglow reads "
+                 + "this - the strokes carry their own colour.")]
+        public Color eldritchTint = new Color(0.35f, 0.85f, 0.32f, 1f);
+
         [Tooltip("The crackle a Bolt is gathered as on the caster's staff. Not the class's "
                  + "projectile: what is wound up is the stroke that falls, not something thrown.")]
         public Sprite sparkSprite;
@@ -518,7 +528,7 @@ namespace TilesSkirmish
                     previewHighlight, 2, 1f);
 
             RenderCleavePreview(match, ref used);
-            RenderBlastPreview(match, ref used);
+            RenderBlastPreview(match, fog, ref used);
 
             // A faint outline under the mouse, so hovering to inspect gives feedback even when
             // no order is being aimed.
@@ -1020,11 +1030,12 @@ namespace TilesSkirmish
         /// judgement this preview exists for. That patch comes from <see cref="FogOfWar.CellsAround"/>,
         /// the call that reveals it once the bird is up.
         /// </summary>
-        void RenderBlastPreview(MatchController match, ref int used)
+        void RenderBlastPreview(MatchController match, FogOfWar fog, ref int used)
         {
             SkillDef skill = match.PendingSkill;
             if (skill == null || match.Map == null) return;
-            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Scout) return;
+            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Scout
+                && skill.Kind != SkillKind.Beam) return;
 
             UnitState me = match.LocalUnit();
             if (me == null || !me.Alive) return;
@@ -1042,6 +1053,8 @@ namespace TilesSkirmish
 
             if (skill.Kind == SkillKind.Scout)
                 FogOfWar.CellsAround(match.Map, at, match.BirdVisionFor(me.ActorNumber), blastPreview);
+            else if (skill.Kind == SkillKind.Beam)
+                KnownBeam(match, fog, skill, me.Cell, at, blastPreview);
             else
                 match.BlastCells(skill, at, blastPreview);
 
@@ -1051,6 +1064,41 @@ namespace TilesSkirmish
 
         /// <summary>The view's own list, so it never shares the resolver's mid-walk.</summary>
         readonly List<int> blastPreview = new List<int>();
+
+        /// <summary>
+        /// The beam as the player is entitled to see it: the tiles <see cref="MatchController.BeamCells"/>
+        /// says it covers, but truncated at a crag only where the player already knows the crag is
+        /// there.
+        ///
+        /// This is the aim overlay's cover figure again in a different shape. BeamCells stops the
+        /// line dead at a hundred percent of cover, and it is right to - a mountain is in the line.
+        /// Drawn straight onto the board, though, that stop *is* a readout of the tile that caused
+        /// it: a preview that ends one tile short over ground nobody has scouted says "crag" as
+        /// plainly as painting one. So the wash runs the full length over unexplored ground and
+        /// gets it wrong there, which is the honest answer - you find out what was in the way by
+        /// firing at it.
+        ///
+        /// Over explored ground the two agree exactly, because both stop on the same predicate.
+        /// </summary>
+        void KnownBeam(MatchController match, FogOfWar fog, SkillDef skill, int from, int at, List<int> into)
+        {
+            match.BeamCells(skill, from, at, into);
+            if (fog == null || into.Count == 0) return;
+
+            // BeamCells has already stopped somewhere. If the tile it stopped on is one the player
+            // has never seen, the stop itself is the leak - so the line is re-walked to its full
+            // geometric length and the truncation given back only where it was earned.
+            int last = into[into.Count - 1];
+            if (match.Map.CoverAt(last) < 100 || fog.IsExplored(last)) return;
+
+            match.BeamFullLine(skill, from, at, into);
+            for (int i = 0; i < into.Count; i++)
+            {
+                if (match.Map.CoverAt(into[i]) < 100 || !fog.IsExplored(into[i])) continue;
+                into.RemoveRange(i + 1, into.Count - i - 1);
+                return;
+            }
+        }
 
         /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.
@@ -1201,6 +1249,10 @@ namespace TilesSkirmish
                     // strike needs the tile it lands on; neither stands in for the other.
                     DrawBolt(ref used, origin, destination, t, fog.IsVisible(from),
                         fog.IsVisible(target), FacingOf(i));
+                }
+                else if (skill.Kind == SkillKind.Beam)
+                {
+                    DrawBeam(ref used, match, fog, from, target, skill, t);
                 }
             }
         }
@@ -1841,6 +1893,80 @@ namespace TilesSkirmish
 
         /// <summary>Tiles of sky the stroke comes out of.</summary>
         const float LightningHeight = 2.8f;
+
+        /// <summary>
+        /// A beam discharging down its own line: the same three strokes the Mage's bolt flashes,
+        /// laid on their side and stretched from the caster to the far end of what was actually
+        /// struck.
+        ///
+        /// The strokes are painted top-to-bottom like the Mage's, so they are rotated onto the
+        /// line rather than redrawn along it. That is deliberate reuse - a zigzag authored for a
+        /// vertical fall has its kinks in the right places for any straight run, and a second set
+        /// drawn horizontally would be two shapes to keep in step.
+        ///
+        /// **Its length comes from <see cref="MatchController.BeamCells"/>, not from the tile that
+        /// was aimed at.** A beam stopped by a crag has to be drawn stopping at the crag: drawn to
+        /// the target regardless, the animation would show it sweeping through ground the log says
+        /// it never reached, which is the animation contradicting the log - the same trap the
+        /// blast's flight cutoff exists to avoid.
+        ///
+        /// Unlike the preview there is no fog softening here. This plays only over tiles the turn
+        /// has already resolved on, and the strike itself is public: everyone watching saw it stop.
+        /// </summary>
+        void DrawBeam(ref int used, MatchController match, FogOfWar fog, int from, int target,
+            SkillDef skill, float t)
+        {
+            if (t < StrikeAt || t > AfterglowTo) return;
+            if (eldritchSprites == null || eldritchSprites.Length == 0) return;
+
+            match.BeamCells(skill, from, target, beamDrawn);
+            if (beamDrawn.Count == 0) return;
+
+            Vector3 origin = CellToWorld(from);
+            Vector3 end = CellToWorld(beamDrawn[beamDrawn.Count - 1]);
+            Vector3 along = end - origin;
+            float length = along.magnitude;
+            if (length <= 0.0001f) return;
+
+            // Half a tile past the last struck square, so the discharge covers the tile it ends on
+            // rather than stopping dead at its centre.
+            float span = length + tileSize * 0.5f;
+            float angle = Mathf.Atan2(along.y, along.x) * Mathf.Rad2Deg - 90f;
+            Vector3 middle = origin + along.normalized * (span * 0.5f);
+
+            if (t <= StrikeTo)
+            {
+                float k = Mathf.InverseLerp(StrikeAt, StrikeTo, t);
+
+                // Hard, dim, hard again, then out - the Mage's own cadence, for the same reason:
+                // one even fade reads as a line somebody drew rather than as something discharging.
+                int flash = k < 0.18f ? 0 : k < 0.30f ? 1 : k < 0.46f ? 2 : 3;
+                float bright = flash == 0 ? 1f
+                             : flash == 1 ? 0.30f
+                             : flash == 2 ? 0.95f
+                             : 1f - Mathf.InverseLerp(0.46f, 1f, k);
+
+                int[] order = { 0, 1, 1, 2 };
+                Sprite stroke = eldritchSprites[order[flash] % eldritchSprites.Length];
+
+                PaintAt(overlayRoot, stroke, ref used, middle,
+                    new Color(1f, 1f, 1f, bright), 7,
+                    new Vector2(tileSize * 0.8f, span), angle);
+            }
+
+            // What is left on each tile it crossed once the discharge has gone.
+            float g = Mathf.InverseLerp(StrikeAt, AfterglowTo, t);
+            for (int i = 0; i < beamDrawn.Count; i++)
+            {
+                if (fog != null && !fog.IsVisible(beamDrawn[i])) continue;
+                PaintAt(overlayRoot, puffSprite, ref used, CellToWorld(beamDrawn[i]),
+                    new Color(eldritchTint.r, eldritchTint.g, eldritchTint.b, (1f - g) * 0.55f), 7,
+                    tileSize * (0.3f + g * 0.45f), 0f);
+            }
+        }
+
+        /// <summary>The view's own list, so it never shares the resolver's mid-walk.</summary>
+        readonly List<int> beamDrawn = new List<int>();
 
         void DrawBlink(ref int used, Vector3 from, Vector3 to, float t)
         {

@@ -85,6 +85,7 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 | Archer | 22 | 2 | 5 | 8 | 6 | **Volley** — 3×3 at range 5 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
+| Warlock *(secret)* | 23 | 2 | 1 | 8 | 5 | **Eldritch Blast** — a line out to range 4 for 10, striking everyone on it, and driving each one tile back (cd 3)<br>**Pact Weapon** — a swing two tiles deep straight ahead for 12, ignoring cover (cd 4) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -99,6 +100,84 @@ with a single ability fills. Raising the slot count adds a tile to the unit pane
 per-unit cooldown array inside every turn payload, so it is a deliberate cost rather than a free
 knob. It no longer widens the order bar: that was the other half of the cost until the skills
 moved off it.
+
+### The Warlock is not on the roster
+
+He is the fifth class and the lobby shows four. Type `warlock` anywhere on the main page and the
+character sheet turns to him; click any of the four portraits and he is gone again. There is no
+button of his own, so the sheet changing under four unlit portraits is the whole reveal.
+
+The mechanism is a gap rather than a flag. `ClassLibrary.PublicCount` is 4 and `Count` is 5, and
+everything that *offers* a class — the lobby picker, and the hall filling seats with bots — counts
+to `PublicCount`, while everything that *plays* one counts to `Count`. There is no `IsSecret`
+anywhere, so no resolve step, payload or readout has to remember he exists: to all of them he is an
+ordinary class. Bots never roll him, because a bot turning up as the secret class would hand it to
+anybody who filled a hall.
+
+The unlock does not survive the app. Joining writes the pick to `PlayerPrefs` — the Game scene reads
+the class from there, so it must — which means a Warlock match leaves a 4 behind in the prefs.
+`LobbyUI.Start` therefore clamps what it restores to `PublicCount - 1`. The word is meant to be
+typed, not earned once.
+
+`LobbyUI.ListenForSecret` reads `Input.inputString` rather than testing keycodes, so the word is
+typed the same way on a keyboard that does not put W, A and K where a US one does. It also runs
+*before* the picker sees the letter keys, and reports whether the letter it just took was part of
+the word — A and W both step the picker otherwise, and a secret that visibly rummages through the
+roster while you spell it is not much of a secret.
+
+### A beam strikes everything in its line
+
+`SkillKind.Beam` runs a straight line out from the caster and strikes every tile on it. Both of the
+Warlock's skills are beams, which is the point of the kind existing: they differ in length, damage,
+cover and what they do on arrival, and none of that is worth a second resolve branch.
+
+The two do want different things from the tile you aim at, though, and `SkillDef.Radius` is what
+says which:
+
+- **Radius 0** — the line ends on the tile you picked. Eldritch Blast, aimed up to 4 tiles out.
+- **Radius n** — the line takes only the *direction* of the tile you picked and runs n tiles
+  regardless. Pact Weapon is range 1, radius 2: you point at a neighbour and swing through them
+  into the tile beyond.
+
+Both are one walk. The far end is worked out first and then `BattleMap.LineBetween` is asked for the
+tiles, which is the same call `CoverBetween` and the aim overlay use — three walks would eventually
+disagree about which tiles a shot involved.
+
+The line stops at the first crag. A beam strikes everything *in* the line and a mountain is in the
+line; without the stop, the tiles past it stayed in the list, the preview washed them, and `Strike`
+then quietly dealt nothing to each because cover had already reached a hundred. Stopping in
+`BeamCells` makes those two answers one answer.
+
+**The preview cannot always apply that stop.** A line that ends one tile short over ground nobody
+has scouted says "crag" as plainly as drawing one — the same leak as the aim overlay's cover figure.
+So `MatchController.BeamFullLine` hands back the untruncated geometry and `BattleView.KnownBeam`
+re-applies the stop only at crags the player has already seen. Over explored ground the two agree
+exactly, because both stop on the same predicate. Over unexplored ground the wash over-promises,
+which is the honest answer: you find out what was in the way by firing at it.
+
+### Being driven back
+
+`SkillDef.Shove` is how many tiles a blow pushes whoever it hits, directly away from the tile it was
+thrown from. A field on the skill, never a test on the class — the same rule as cover-piercing.
+
+Direction is the sign of the offset on each axis, which is the eight-way compass the board already
+moves on, measured from the caster's square rather than from the tile before the victim on the line.
+A beam arriving diagonally therefore pushes diagonally. The push happens only if the tile behind is
+passable and nobody is standing on it: it never crushes anyone into a crag, and it never stacks two
+units on one tile. Failing to move is announced, because a blow that visibly should have moved
+someone and did not reads as a bug — the same argument as announcing a blocked shot.
+
+**Pushes are queued during offence and applied in one pass afterwards**, in unit order and once per
+victim. Applied as each beam resolves, the second half of a line would be measured against tiles the
+first half had just emptied, and two Warlocks firing at each other would resolve differently
+depending on the order the units happened to be listed in.
+
+`ResolveShoves` runs after all damage is worked out and *before* the mist. Being driven into the
+mists is what a shove is for, and a push that did not cost the wither would be a push into nowhere.
+
+The victim's new tile is already in the payload's cell array, so a client on an older build simply
+sees someone standing somewhere new. `KnockedBack` is appended so the view can tell a man thrown off
+his feet from one strolling calmly a tile to the left.
 
 ### Sword Cleave
 
@@ -879,13 +958,27 @@ they looked like more loose blocks, and the tile looked blocked.
 
 ## Character art
 
-Twelve sprites: four classes x three poses (idle / attack / guard), drawn in the editor script
-with signed-distance primitives (`Canvas2D`) and coverage antialiasing rather than hand-authored
-pixels. Class colour is baked into the artwork; each unit's **player identity** is the coloured
-ellipse at its feet, derived from the actor number, with the local player's in gold.
+Sixteen sprites: five classes x three poses (idle / attack / guard), plus a fourth **cast** pose for
+the Warlock alone. All drawn in the editor script with signed-distance primitives (`Canvas2D`) and
+coverage antialiasing rather than hand-authored pixels. Class colour is baked into the artwork; each
+unit's **player identity** is the coloured ellipse at its feet, derived from the actor number, with
+the local player's in gold.
 
-Note that only the Knight has a self-guard skill, so the archer / mage / rogue guard poses are
-generated but currently unused - they are there for whenever those classes get a defensive ability.
+Note that only the Knight and the Warlock have a self-guard or parry, so the archer / mage / rogue
+guard poses are generated but currently unused - they are there for whenever those classes get a
+defensive ability.
+
+`UnitPose.Cast` is for a blow that leaves the hand rather than one struck with the weapon, and it
+costs the other four classes nothing: `ClassDef.SpriteFor` falls back from Cast to Attack, so the
+generator paints no cast sprite for them at all. Painting one anyway would put four duplicate PNGs
+under version control, each with its own `.meta`, for a pose those classes can never strike. Unlike
+`MaxSkills`, `PoseCount` is not on the wire — no payload carries a pose, the view derives it from
+the recorded action — so widening it cost the art generator a column and nothing else.
+
+Which pose a skill leaves its caster in is `SkillDef.PoseAs`, defaulting to Auto, which takes the
+pose the `SkillKind` implies. It has to be a field because one kind now covers two very different
+blows: Eldritch Blast leaves the hand and Pact Weapon is swung, and both are `SkillKind.Beam`. The
+alternative was a second kind that resolved identically and differed only in the picture.
 
 A weapon is laid out by one routine rather than per pose. `Sword` walks an axis from the hand -
 pommel, dark leather grip, crossguard, then a blade that tapers to a point - so the three Knight

@@ -141,7 +141,12 @@ namespace TilesSkirmish
             PhotonNetwork.AutomaticallySyncScene = true;
             ValidateWiring();
 
-            selected = Mathf.Clamp(CharacterChoice.Index, 0, ClassLibrary.Count - 1);
+            // Clamped to the *public* classes, not to every class. Joining writes the pick to
+            // PlayerPrefs - the Game scene reads the class from there, so it has to - which means
+            // a Warlock match leaves a 4 behind in the prefs. Restoring that would hand him back
+            // free on every later launch, and the word is meant to be typed. So the secret survives
+            // exactly as long as the screen does.
+            selected = Mathf.Clamp(CharacterChoice.Index, 0, ClassLibrary.PublicCount - 1);
 
             for (int i = 0; i < classButtons.Length; i++)
             {
@@ -400,9 +405,14 @@ namespace TilesSkirmish
 
             if (busy) return;
 
-            if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A))
+            // Before the picker gets the letter keys, because the word shares two of them with it.
+            // Typing "warlock" steps the picker left on the A otherwise, and a secret that visibly
+            // rummages through the roster while you spell it is not much of a secret.
+            bool spelling = ListenForSecret();
+
+            if (!spelling && (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A)))
                 Select((selected - 1 + classButtons.Length) % classButtons.Length);
-            else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D))
+            else if (!spelling && (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D)))
                 Select((selected + 1) % classButtons.Length);
             else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
                      || Input.GetKeyDown(KeyCode.Space))
@@ -467,6 +477,58 @@ namespace TilesSkirmish
             "Who wins a tile two fighters step into. Higher takes it; equal and neither moves.",
             "How far you see. Woods and crags block line of sight, so reach without vision is wasted.",
         };
+
+        /// <summary>Type it on the main page and he is yours for as long as the screen is up.</summary>
+        const string SecretWord = "warlock";
+
+        /// <summary>
+        /// As much of <see cref="SecretWord"/> as has been typed in a row. Always a prefix of it:
+        /// a letter that cannot continue the word drops characters off the front until what is left
+        /// can, so "wawarlock" still finds it and no separate reset is needed.
+        /// </summary>
+        string spelled = string.Empty;
+
+        /// <summary>
+        /// Watches the keyboard for the word, and says whether the letter just typed was part of it
+        /// so the caller can keep that letter away from the class picker.
+        ///
+        /// Read from <c>Input.inputString</c> rather than by testing KeyCodes, so it is the
+        /// characters the player actually produced - the word is typed the same way on a keyboard
+        /// that does not put W, A and K where a US one does.
+        /// </summary>
+        bool ListenForSecret()
+        {
+            string typed = Input.inputString;
+            for (int i = 0; i < typed.Length; i++)
+            {
+                spelled += char.ToLowerInvariant(typed[i]);
+                while (spelled.Length > 0 && !SecretWord.StartsWith(spelled))
+                    spelled = spelled.Substring(1);
+
+                if (spelled != SecretWord) continue;
+
+                spelled = string.Empty;
+                RevealSecret();
+                return true;
+            }
+
+            return spelled.Length > 0;
+        }
+
+        /// <summary>
+        /// Hands over the hidden class. Deliberately not <see cref="Select"/>: that writes the pick
+        /// to PlayerPrefs, and this one is not supposed to outlive the session. Nothing lights up on
+        /// the roster either - there is no button for him - so the character sheet changing under
+        /// the four unlit portraits is the whole reveal.
+        /// </summary>
+        void RevealSecret()
+        {
+            if (selected == (int)UnitClass.Warlock) return;
+
+            selected = (int)UnitClass.Warlock;
+            AudioBank.PlayUiConfirm();
+            Refresh();
+        }
 
         void Select(int index)
         {

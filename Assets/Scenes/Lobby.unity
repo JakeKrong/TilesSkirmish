@@ -8223,6 +8223,8 @@ MonoBehaviour:
   dash: {fileID: 8300000, guid: 1b1b6c8a45f32354689e3e1db76124ec, type: 3}
   bird: {fileID: 8300000, guid: baf724cf30498434198f67d257a55836, type: 3}
   heal: {fileID: 8300000, guid: 7efd724c03c23ac42ad83bf5df7a624c, type: 3}
+  eldritch: {fileID: 8300000, guid: a642c56a3620a0b40a4589339b5a2e55, type: 3}
+  pact: {fileID: 8300000, guid: 1665f58f2889db749bf1585f7fbf3997, type: 3}
   turnWarning: {fileID: 8300000, guid: 49f9c807a581bd64b979a2a0d51e4040, type: 3}
   matchStart: {fileID: 8300000, guid: c52bc388c4b076c40a117a3025970d2a, type: 3}
   victory: {fileID: 8300000, guid: c3f1f6b7b00db0243a2098fd88d8b471, type: 3}

@@ -121,6 +121,11 @@ namespace TilesSkirmish
         /// <summary>
         /// The class the hall has least of, humans included, with ties broken at random. Four
         /// Knights against one player is a less interesting first match than one of everything.
+        ///
+        /// Only the public classes are rolled. A bot turning up as the secret one would hand it to
+        /// anybody who filled a hall, which is the one way a hidden class stops being hidden - and
+        /// the counting still spans every class, so a human who has unlocked it still tips the
+        /// balance the bots are trying to even out.
         /// </summary>
         static UnitClass PickClass(Room room, string roster)
         {
@@ -137,12 +142,13 @@ namespace TilesSkirmish
             }
 
             int fewest = int.MaxValue;
-            for (int i = 0; i < counts.Length; i++) fewest = Mathf.Min(fewest, counts[i]);
+            for (int i = 0; i < ClassLibrary.PublicCount && i < counts.Length; i++)
+                fewest = Mathf.Min(fewest, counts[i]);
 
-            int start = Random.Range(0, ClassLibrary.Count);
-            for (int step = 0; step < ClassLibrary.Count; step++)
+            int start = Random.Range(0, ClassLibrary.PublicCount);
+            for (int step = 0; step < ClassLibrary.PublicCount; step++)
             {
-                int id = (start + step) % ClassLibrary.Count;
+                int id = (start + step) % ClassLibrary.PublicCount;
                 if (counts[id] == fewest) return (UnitClass)id;
             }
             return UnitClass.Knight;

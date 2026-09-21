@@ -606,6 +606,30 @@ namespace TilesSkirmish
                     return;
                 }
 
+                case SkillKind.Beam:
+                {
+                    if (foes.Count == 0) return;
+                    float stay = Position(me.Cell, 1f, false) + AmbushBonus() - cost;
+
+                    // Every tile in range is worth trying, not only tiles with somebody on them: a
+                    // beam is aimed *through* people, so the best shot is often past the one you
+                    // can see. The line it would actually cover comes from the resolver's own
+                    // BeamCells, never from a walk of its own - a balance change to what stops a
+                    // beam must not leave bots wanting shots the turn refuses.
+                    match.CellsForOrder(me, order, candidates);
+                    for (int i = 0; i < candidates.Count; i++)
+                    {
+                        match.BeamCells(skill, me.Cell, candidates[i], area);
+
+                        float value = 0f;
+                        for (int c = 0; c < area.Count; c++)
+                            value += StrikeValue(area[c], skill.Damage, skill.Cover, BlastHitChance);
+
+                        if (value > 0f) Offer(order, candidates[i], stay + value);
+                    }
+                    return;
+                }
+
                 case SkillKind.Bolt:
                 {
                     if (foes.Count == 0) return;
@@ -920,6 +944,11 @@ namespace TilesSkirmish
                     if (skill == null || skill.Damage <= 0 || !MatchController.SkillReady(foe.Unit, s)) continue;
 
                     if (skill.Kind == SkillKind.AreaBlast && distance <= skill.Range + skill.Radius)
+                        worst = Mathf.Max(worst, match.DamageAfterCover(skill.Damage, foe.Cell, cell, skill.Cover, false));
+                    // A beam reaches its range in a line, so a tile inside that range is as
+                    // dangerous as one a blast could centre on - and more so, since standing behind
+                    // somebody else is no shelter from it.
+                    else if (skill.Kind == SkillKind.Beam && distance <= skill.Range)
                         worst = Mathf.Max(worst, match.DamageAfterCover(skill.Damage, foe.Cell, cell, skill.Cover, false));
                     else if (skill.Kind == SkillKind.Bolt)
                         worst = Mathf.Max(worst, skill.Damage * 0.25f);

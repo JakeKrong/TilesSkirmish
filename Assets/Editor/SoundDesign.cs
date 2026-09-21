@@ -793,6 +793,18 @@ public static class SoundDesign
         { "defeat", "sfx_defeat" }, { "mist", "sfx_mist" },
     };
 
+    /// <summary>
+    /// Clips that are supplied rather than synthesised. Wired exactly like the table above, but a
+    /// missing one warns instead of erroring, because the fix is different: everything in
+    /// <see cref="BankClips"/> is rebuilt by Regenerate Art and Audio, so "regenerate first" is
+    /// real advice for it and useless for these - no amount of regenerating will conjure a sound
+    /// somebody recorded. AudioBank.Play falls back for both, so a gap is never silence.
+    /// </summary>
+    static readonly string[,] SourcedBankClips =
+    {
+        { "eldritch", "sfx_eldritch" }, { "pact", "sfx_pact" },
+    };
+
     static readonly string[] BankScenes = { "Assets/Scenes/Lobby.unity", "Assets/Scenes/Game.unity" };
 
     /// <summary>
@@ -817,6 +829,20 @@ public static class SoundDesign
                 var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioDir + "/" + BankClips[i, 1] + ".wav");
                 if (field == null) { Debug.LogError("AudioBank has no field " + BankClips[i, 0]); continue; }
                 if (clip == null) { Debug.LogError("Missing clip " + BankClips[i, 1] + " - regenerate first."); continue; }
+                field.objectReferenceValue = clip;
+            }
+
+            for (int i = 0; i < SourcedBankClips.GetLength(0); i++)
+            {
+                SerializedProperty field = so.FindProperty(SourcedBankClips[i, 0]);
+                var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioDir + "/" + SourcedBankClips[i, 1] + ".wav");
+                if (field == null) { Debug.LogError("AudioBank has no field " + SourcedBankClips[i, 0]); continue; }
+                if (clip == null)
+                {
+                    Debug.LogWarning("No " + SourcedBankClips[i, 1] + ".wav yet - "
+                                     + SourcedBankClips[i, 0] + " falls back until one is added.");
+                    continue;
+                }
                 field.objectReferenceValue = clip;
             }
 

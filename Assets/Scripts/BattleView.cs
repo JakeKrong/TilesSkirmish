@@ -26,6 +26,20 @@ namespace TilesSkirmish
                  + "Flashed in turn, so the channel changes shape between flashes.")]
         public Sprite[] lightningSprites;
 
+        [Tooltip("Strokes of a beam's discharge, authored top to bottom like the lightning above "
+                 + "and rotated onto the line it is drawn along. Painted in colour rather than "
+                 + "tinted at draw time: this one needs a near-black rim and a bright core at once, "
+                 + "and a multiply gives you one or the other.")]
+        public Sprite[] eldritchSprites;
+
+        [Tooltip("Colour of what a beam leaves on each tile it crossed. Only the afterglow reads "
+                 + "this - the strokes carry their own colour.")]
+        public Color eldritchTint = new Color(0.35f, 0.85f, 0.32f, 1f);
+
+        [Tooltip("The blade swung by a beam whose Look is Sweep. Drawn grip-at-centre pointing "
+                 + "right, so the view can anchor it on the caster and rotate it about the hand.")]
+        public Sprite sweepSprite;
+
         [Tooltip("The crackle a Bolt is gathered as on the caster's staff. Not the class's "
                  + "projectile: what is wound up is the stroke that falls, not something thrown.")]
         public Sprite sparkSprite;
@@ -518,7 +532,7 @@ namespace TilesSkirmish
                     previewHighlight, 2, 1f);
 
             RenderCleavePreview(match, ref used);
-            RenderBlastPreview(match, ref used);
+            RenderBlastPreview(match, fog, ref used);
 
             // A faint outline under the mouse, so hovering to inspect gives feedback even when
             // no order is being aimed.
@@ -745,10 +759,26 @@ namespace TilesSkirmish
             SkillDef skill = match.PendingSkill;
             bool damaging = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
             if (!damaging || match.Map == null) return -1;
-            if (skill != null && skill.Cover == CoverRule.Ignored) return -1;
 
             bool fromAbove = skill != null && skill.Cover == CoverRule.FromAbove;
-            return KnownCover(match, fog, me.Cell, cell, fromAbove, out stoppedAt);
+            int cover = KnownCover(match, fog, me.Cell, cell, fromAbove, out stoppedAt);
+
+            // A cover-piercing blow used to report nothing at all, on the reasoning that nothing
+            // stops it. That is only half true, and the half it got wrong is the half the player
+            // needs: ignoring cover means piercing what shelters the *target*, not lobbing a
+            // fireball through a mountain, and the resolver has always refused the throw outright
+            // when the line to the centre reaches a hundred. So the badge said nothing, the cross
+            // never appeared, and the Mage spent a four-turn cooldown on a crag he could see.
+            //
+            // It still owes no percentage - ruins take nothing off it - so everything below a
+            // hundred is suppressed, and only the stop is reported.
+            if (skill != null && skill.Cover == CoverRule.Ignored && cover < 100)
+            {
+                stoppedAt = -1;
+                return -1;
+            }
+
+            return cover;
         }
 
         void RenderAimCover(int cover, Vector3 at)
@@ -1020,11 +1050,12 @@ namespace TilesSkirmish
         /// judgement this preview exists for. That patch comes from <see cref="FogOfWar.CellsAround"/>,
         /// the call that reveals it once the bird is up.
         /// </summary>
-        void RenderBlastPreview(MatchController match, ref int used)
+        void RenderBlastPreview(MatchController match, FogOfWar fog, ref int used)
         {
             SkillDef skill = match.PendingSkill;
             if (skill == null || match.Map == null) return;
-            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Scout) return;
+            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Scout
+                && skill.Kind != SkillKind.Beam) return;
 
             UnitState me = match.LocalUnit();
             if (me == null || !me.Alive) return;
@@ -1042,6 +1073,8 @@ namespace TilesSkirmish
 
             if (skill.Kind == SkillKind.Scout)
                 FogOfWar.CellsAround(match.Map, at, match.BirdVisionFor(me.ActorNumber), blastPreview);
+            else if (skill.Kind == SkillKind.Beam)
+                KnownBeam(match, fog, skill, me.Cell, at, blastPreview);
             else
                 match.BlastCells(skill, at, blastPreview);
 
@@ -1051,6 +1084,41 @@ namespace TilesSkirmish
 
         /// <summary>The view's own list, so it never shares the resolver's mid-walk.</summary>
         readonly List<int> blastPreview = new List<int>();
+
+        /// <summary>
+        /// The beam as the player is entitled to see it: the tiles <see cref="MatchController.BeamCells"/>
+        /// says it covers, but truncated at a crag only where the player already knows the crag is
+        /// there.
+        ///
+        /// This is the aim overlay's cover figure again in a different shape. BeamCells stops the
+        /// line dead at a hundred percent of cover, and it is right to - a mountain is in the line.
+        /// Drawn straight onto the board, though, that stop *is* a readout of the tile that caused
+        /// it: a preview that ends one tile short over ground nobody has scouted says "crag" as
+        /// plainly as painting one. So the wash runs the full length over unexplored ground and
+        /// gets it wrong there, which is the honest answer - you find out what was in the way by
+        /// firing at it.
+        ///
+        /// Over explored ground the two agree exactly, because both stop on the same predicate.
+        /// </summary>
+        void KnownBeam(MatchController match, FogOfWar fog, SkillDef skill, int from, int at, List<int> into)
+        {
+            match.BeamCells(skill, from, at, into);
+            if (fog == null || into.Count == 0) return;
+
+            // BeamCells has already stopped somewhere. If the tile it stopped on is one the player
+            // has never seen, the stop itself is the leak - so the line is re-walked to its full
+            // geometric length and the truncation given back only where it was earned.
+            int last = into[into.Count - 1];
+            if (match.Map.CoverAt(last) < 100 || fog.IsExplored(last)) return;
+
+            match.BeamFullLine(skill, from, at, into);
+            for (int i = 0; i < into.Count; i++)
+            {
+                if (match.Map.CoverAt(into[i]) < 100 || !fog.IsExplored(into[i])) continue;
+                into.RemoveRange(i + 1, into.Count - i - 1);
+                return;
+            }
+        }
 
         /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.
@@ -1202,6 +1270,10 @@ namespace TilesSkirmish
                     DrawBolt(ref used, origin, destination, t, fog.IsVisible(from),
                         fog.IsVisible(target), FacingOf(i));
                 }
+                else if (skill.Kind == SkillKind.Beam)
+                {
+                    DrawBeam(ref used, match, fog, from, target, skill, t);
+                }
             }
         }
 
@@ -1245,7 +1317,31 @@ namespace TilesSkirmish
         /// </summary>
         void DrawCleave(ref int used, Vector3 from, Vector3 to, float t)
         {
-            if (cleaveSprite == null) { DrawSlash(ref used, from, to, t); return; }
+            DrawWeaponArc(ref used, from, to, t, cleaveSprite, 3f, CleaveArc, false);
+        }
+
+        /// <summary>
+        /// A weapon swung from <paramref name="from"/> through <paramref name="to"/>, the shared
+        /// body of the Knight's cleave and the Warlock's Pact Weapon.
+        ///
+        /// Shared because they are the same event - a blade put through a span of ground - and what
+        /// differs is passed in. <paramref name="reachTiles"/> is how wide the sprite is drawn, and
+        /// <paramref name="downward"/> reverses the swing: a cleave comes up across the body where
+        /// a two-handed chop comes down.
+        ///
+        /// The <paramref name="sprite"/> is a parameter too, because the two weapons are not the
+        /// same shape. The Knight's is a wide crescent, which is what his cleave covers - three
+        /// tiles of the ring at once. A beam strikes a straight line, and the crescent scaled to
+        /// reach the far end of one swept a quarter of the board: an effect claiming ground the
+        /// rules never touch, which is the same class of lie as an aim line drawn through a crag.
+        ///
+        /// What stays shared is the *motion*, which is the part worth having one of. Tuning it
+        /// tunes both, and that is the intended cost.
+        /// </summary>
+        void DrawWeaponArc(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite,
+            float reachTiles, float arcDegrees, bool downward)
+        {
+            if (sprite == null) { DrawSlash(ref used, from, to, t); return; }
             if (t < CleaveFrom || t > CleaveTo) return;
 
             float k = Mathf.InverseLerp(CleaveFrom, CleaveTo, t);
@@ -1254,7 +1350,9 @@ namespace TilesSkirmish
 
             float facing = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
 
-            float swing = Mathf.Lerp(-CleaveArc, CleaveArc, 1f - Mathf.Pow(1f - k, 4f));
+            float from0 = downward ? arcDegrees : -arcDegrees;
+            float to0 = downward ? -arcDegrees : arcDegrees;
+            float swing = Mathf.Lerp(from0, to0, 1f - Mathf.Pow(1f - k, 4f));
 
             // On in a couple of frames, then a decaying trail rather than a linear dissolve - a
             // straight fade reads as the blade dimming where a curve reads as it having gone.
@@ -1262,8 +1360,8 @@ namespace TilesSkirmish
                 ? k / 0.07f
                 : Mathf.Pow(1f - Mathf.InverseLerp(0.07f, 1f, k), 1.7f);
 
-            PaintAt(overlayRoot, cleaveSprite, ref used, from,
-                new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * 3f, facing + swing);
+            PaintAt(overlayRoot, sprite, ref used, from,
+                new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * reachTiles, facing + swing);
         }
 
         /// <summary>
@@ -1842,6 +1940,103 @@ namespace TilesSkirmish
         /// <summary>Tiles of sky the stroke comes out of.</summary>
         const float LightningHeight = 2.8f;
 
+        /// <summary>
+        /// A beam discharging down its own line: the same three strokes the Mage's bolt flashes,
+        /// laid on their side and stretched from the caster to the far end of what was actually
+        /// struck.
+        ///
+        /// The strokes are painted top-to-bottom like the Mage's, so they are rotated onto the
+        /// line rather than redrawn along it. That is deliberate reuse - a zigzag authored for a
+        /// vertical fall has its kinks in the right places for any straight run, and a second set
+        /// drawn horizontally would be two shapes to keep in step.
+        ///
+        /// **Its length comes from <see cref="MatchController.BeamCells"/>, not from the tile that
+        /// was aimed at.** A beam stopped by a crag has to be drawn stopping at the crag: drawn to
+        /// the target regardless, the animation would show it sweeping through ground the log says
+        /// it never reached, which is the animation contradicting the log - the same trap the
+        /// blast's flight cutoff exists to avoid.
+        ///
+        /// Unlike the preview there is no fog softening here. This plays only over tiles the turn
+        /// has already resolved on, and the strike itself is public: everyone watching saw it stop.
+        /// </summary>
+        void DrawBeam(ref int used, MatchController match, FogOfWar fog, int from, int target,
+            SkillDef skill, float t)
+        {
+            match.BeamCells(skill, from, target, beamDrawn);
+            if (beamDrawn.Count == 0) return;
+
+            Vector3 origin = CellToWorld(from);
+            Vector3 end = CellToWorld(beamDrawn[beamDrawn.Count - 1]);
+            Vector3 along = end - origin;
+            float length = along.magnitude;
+            if (length <= 0.0001f) return;
+
+            // A conjured blade rather than a discharge, swung over the span the beam actually
+            // reached - no further. The sprite is drawn grip-at-centre with its point at 0.93 of
+            // the way to the edge, so a sprite n tiles across reaches 0.465n from the pivot; the
+            // sum below inverts that for a point landing half a tile past the last square struck.
+            //
+            // Half a tile, not more. A blade that stops dead on a tile centre reads as parried,
+            // and one that carries a whole tile past the last thing it hit is swinging at ground
+            // the skill does not touch.
+            //
+            // The swing is narrow as well as short. Both numbers used to be the Knight's, and his
+            // are right for what his blow covers: forty-five degrees either side of the aim is
+            // ninety in total, which is exactly the three tiles of the ring a cleave strikes. A
+            // beam strikes a straight line, so the same arc fanned the blade across ground the
+            // skill never touches - the size was only half of why it looked too big.
+            if (skill.Look == BeamLook.Sweep)
+            {
+                const float tipFraction = 0.465f;
+                const float sweepArc = 17f;
+                float tiles = length / Mathf.Max(tileSize, 0.0001f) + 0.5f;
+                DrawWeaponArc(ref used, origin, end, t, sweepSprite, tiles / tipFraction, sweepArc, true);
+                return;
+            }
+
+            if (t < StrikeAt || t > AfterglowTo) return;
+            if (eldritchSprites == null || eldritchSprites.Length == 0) return;
+
+            // Half a tile past the last struck square, so the discharge covers the tile it ends on
+            // rather than stopping dead at its centre.
+            float span = length + tileSize * 0.5f;
+            float angle = Mathf.Atan2(along.y, along.x) * Mathf.Rad2Deg - 90f;
+            Vector3 middle = origin + along.normalized * (span * 0.5f);
+
+            if (t <= StrikeTo)
+            {
+                float k = Mathf.InverseLerp(StrikeAt, StrikeTo, t);
+
+                // Hard, dim, hard again, then out - the Mage's own cadence, for the same reason:
+                // one even fade reads as a line somebody drew rather than as something discharging.
+                int flash = k < 0.18f ? 0 : k < 0.30f ? 1 : k < 0.46f ? 2 : 3;
+                float bright = flash == 0 ? 1f
+                             : flash == 1 ? 0.30f
+                             : flash == 2 ? 0.95f
+                             : 1f - Mathf.InverseLerp(0.46f, 1f, k);
+
+                int[] order = { 0, 1, 1, 2 };
+                Sprite stroke = eldritchSprites[order[flash] % eldritchSprites.Length];
+
+                PaintAt(overlayRoot, stroke, ref used, middle,
+                    new Color(1f, 1f, 1f, bright), 7,
+                    new Vector2(tileSize * 0.8f, span), angle);
+            }
+
+            // What is left on each tile it crossed once the discharge has gone.
+            float g = Mathf.InverseLerp(StrikeAt, AfterglowTo, t);
+            for (int i = 0; i < beamDrawn.Count; i++)
+            {
+                if (fog != null && !fog.IsVisible(beamDrawn[i])) continue;
+                PaintAt(overlayRoot, puffSprite, ref used, CellToWorld(beamDrawn[i]),
+                    new Color(eldritchTint.r, eldritchTint.g, eldritchTint.b, (1f - g) * 0.55f), 7,
+                    tileSize * (0.3f + g * 0.45f), 0f);
+            }
+        }
+
+        /// <summary>The view's own list, so it never shares the resolver's mid-walk.</summary>
+        readonly List<int> beamDrawn = new List<int>();
+
         void DrawBlink(ref int used, Vector3 from, Vector3 to, float t)
         {
             // The puff changes tiles as the figure does, so it is never left marking an empty one.
@@ -2153,6 +2348,22 @@ namespace TilesSkirmish
 
             Vector3 from = CellToWorld(match.PrevCells[index]);
 
+            // Driven back by a blow. Checked before the two below because it is the only one of the
+            // three that actually moves somebody: the others end where they began and their curves
+            // assume it, so either of them running on a unit that was thrown would haul it home to
+            // a tile it is no longer standing on.
+            //
+            // The walk still happens first and in full. A unit gives one order, and if that order
+            // was a step then the step is what it did - the blow catches it wherever it got to, and
+            // a knockback that started before the unit finished moving would be a blow landing
+            // early. So it is drawn walking to the tile it was struck on, and thrown from there.
+            int thrownFrom = KnockedFrom(match, index, playing);
+            if (thrownFrom >= 0)
+            {
+                Vector3 stood = CellToWorld(thrownFrom);
+                return Vector3.Lerp(Vector3.Lerp(from, stood, WalkProgress(t)), target, KnockCurve(t));
+            }
+
             // Shouldered off: it walks onto the tile like anyone else and is thrown back off it.
             // The unit ends where it began, so this is drawn from its own tile out and back rather
             // than between two of them - which is why it has to come before the walk below, whose
@@ -2203,6 +2414,54 @@ namespace TilesSkirmish
         /// tail on the end so the figure is standing still, on its own tile, before the beat ends
         /// and the board snaps to the resolved state.
         /// </summary>
+        /// <summary>
+        /// The tile a unit was thrown off this turn, or -1 when it was not or the board is not
+        /// entitled to show it.
+        ///
+        /// Same fog rule as the contest shove, and it is your own blow or your own body that earns
+        /// the right to watch it: a figure hurled backwards out of nowhere is a marker on the tile
+        /// the caster fired from as much as on its own. So it is drawn only when the unit itself is
+        /// already on screen, which <see cref="Drawn"/> settles - a unit the fog is holding is not
+        /// drawn walking either, and this changes nothing about that.
+        /// </summary>
+        static int KnockedFrom(MatchController match, int index, bool playing)
+        {
+            if (!playing || match.KnockedFrom == null || index >= match.KnockedFrom.Length) return -1;
+            return match.KnockedFrom[index];
+        }
+
+        /// <summary>
+        /// How far along the throw a driven-back fighter is, as a fraction of the way to the tile
+        /// it lands on. Flat until the blow lands, so the walk before it plays out untouched.
+        ///
+        /// It overshoots and settles rather than easing in. Being shoved is not a movement the
+        /// victim chose, so it cannot start gently: the leaving is near-instant, it carries past
+        /// the tile, and the fighter picks itself up onto it. An ease to 1 and no further reads as
+        /// a second walk, which is exactly what this exists not to look like.
+        ///
+        /// It begins at the moment the blow is drawn landing, not at the moment the turn resolves
+        /// them - <see cref="StrikeAt"/> rather than <c>ShoveAt</c> - because what the player has
+        /// to read is cause and effect: the discharge reaches them and they go.
+        /// </summary>
+        float KnockCurve(float t)
+        {
+            if (t <= StrikeAt) return 0f;
+
+            const float overshoot = 1.18f;
+            const float span = 0.30f;
+            float k = Mathf.InverseLerp(StrikeAt, Mathf.Min(StrikeAt + span, 1f), t);
+
+            // Out hard, in the first half of an already short window.
+            if (k < 0.55f)
+            {
+                float a = k / 0.55f;
+                return overshoot * (1f - Mathf.Pow(1f - a, 3f));
+            }
+
+            float b = (k - 0.55f) / 0.45f;
+            return Mathf.Lerp(overshoot, 1f, b * b * (3f - 2f * b));
+        }
+
         float ShoveCurve(float t)
         {
             const float clash = MatchController.ShoveAt;

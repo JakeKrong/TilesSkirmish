@@ -38,6 +38,20 @@ public static class TilesSkirmishSetup
     static readonly Color ArcherGreen = new Color(0.28f, 0.46f, 0.28f);
     static readonly Color MagePurple = new Color(0.42f, 0.30f, 0.58f);
     static readonly Color RogueDark = new Color(0.30f, 0.30f, 0.39f);
+
+    // The Warlock. A near-black coat that has to stay distinguishable from its own contour, lined
+    // and sashed in the one crimson, and a blast that is dark at the rim and hot in the middle.
+    static readonly Color WarlockSkin = new Color(0.47f, 0.30f, 0.21f);
+    static readonly Color WarlockCoat = new Color(0.19f, 0.16f, 0.22f);
+    static readonly Color WarlockCoatDark = new Color(0.11f, 0.10f, 0.15f);
+    static readonly Color WarlockLining = new Color(0.34f, 0.11f, 0.13f);
+    static readonly Color WarlockSash = new Color(0.62f, 0.16f, 0.19f);
+    static readonly Color WarlockHorn = new Color(0.37f, 0.32f, 0.28f);
+    static readonly Color WarlockHair = new Color(0.12f, 0.10f, 0.10f);
+    static readonly Color Ember = new Color(0.95f, 0.38f, 0.26f);
+    static readonly Color VoidDark = new Color(0.03f, 0.09f, 0.04f);
+    static readonly Color VoidGreen = new Color(0.10f, 0.32f, 0.12f);
+    static readonly Color VoidCore = new Color(0.50f, 0.92f, 0.36f);
     static readonly Color Arcane = new Color(0.55f, 0.85f, 0.95f);
     static readonly Color Crimson = new Color(0.70f, 0.22f, 0.22f);
 
@@ -439,15 +453,22 @@ public static class TilesSkirmishSetup
     static Sprite[] PaintCharacters()
     {
         var result = new Sprite[ClassLibrary.Count * ClassLibrary.PoseCount];
-        string[] classNames = { "knight", "archer", "mage", "rogue" };
-        string[] poseNames = { "idle", "attack", "guard" };
+        string[] classNames = { "knight", "archer", "mage", "rogue", "warlock" };
+        string[] poseNames = { "idle", "attack", "guard", "cast" };
 
         for (int cls = 0; cls < ClassLibrary.Count; cls++)
         {
             for (int p = 0; p < ClassLibrary.PoseCount; p++)
             {
-                var canvas = new Canvas2D(CharacterSize);
                 var pose = (UnitPose)p;
+
+                // Only the class that throws something gets a cast sprite. ClassDef.SpriteFor
+                // falls back from Cast to Attack, so the other four need no fourth drawing - and
+                // painting one anyway would put four duplicate PNGs under version control, each
+                // with its own .meta, for a pose those classes can never strike.
+                if (pose == UnitPose.Cast && (UnitClass)cls != UnitClass.Warlock) continue;
+
+                var canvas = new Canvas2D(CharacterSize);
                 float shadow;
 
                 switch ((UnitClass)cls)
@@ -455,6 +476,7 @@ public static class TilesSkirmishSetup
                     case UnitClass.Knight: DrawKnight(canvas, pose); shadow = 0.38f; break;
                     case UnitClass.Archer: DrawArcher(canvas, pose); shadow = 0.36f; break;
                     case UnitClass.Mage: DrawMage(canvas, pose); shadow = 0.38f; break;
+                    case UnitClass.Warlock: DrawWarlock(canvas, pose); shadow = 0.30f; break;
                     default: DrawRogue(canvas, pose); shadow = 0.34f; break;
                 }
 
@@ -824,6 +846,337 @@ public static class TilesSkirmishSetup
         c.Capsule(lean + 0.30f, -0.34f, lean + 0.30f, -0.22f, 0.045f, Leather);
     }
 
+    /// <summary>
+    /// The Warlock. Four poses rather than three: what he throws leaves his hand, and the swing
+    /// that suits Pact Weapon says nothing about Eldritch Blast.
+    /// </summary>
+    static void DrawWarlock(Canvas2D c, UnitPose pose)
+    {
+        switch (pose)
+        {
+            case UnitPose.Attack: DrawWarlockSlash(c); return;
+            case UnitPose.Guard: DrawWarlockParry(c); return;
+            case UnitPose.Cast: DrawWarlockBlast(c); return;
+            default: DrawWarlockIdle(c); return;
+        }
+    }
+
+    /// <summary>
+    /// Stood square, rapier down at his side on a straight arm carried thirty degrees out from
+    /// vertical. The point-down blade is most of what tells this class apart at a glance: the
+    /// Knight carries his sword up across the body and the Rogue's knife is short, so a long line
+    /// dropped past the hem is a silhouette nobody else has.
+    /// </summary>
+    static void DrawWarlockIdle(Canvas2D c)
+    {
+        WarlockLegs(c, 0f, 0f);
+        WarlockCoatSkirt(c, 0f, 0f, true, 0f);
+        WarlockTorso(c, 0f, 0f);
+        WarlockHead(c, 0f, 0.38f);
+
+        // Carried well clear of the body. At the shoulder's own width the whole arm lay inside the
+        // coat's silhouette, and since sleeve and coat are both dark and the contour only traces
+        // the outside, there was no edge anywhere along it - two invisible arms and a sword that
+        // hung off nothing.
+        WarlockArm(c, -0.175f, 0.11f, -30f, 0.42f);
+        c.Ellipse(-0.385f, -0.254f, 0.040f, 0.040f, WarlockSkin);
+
+        // The blade leaves the hand twelve degrees steeper than the arm arrives at it. Run dead in
+        // line with the arm it splays out like a compass leg; hung plumb it is a single vertical
+        // stick. The small wrist break is the whole rest position.
+        WarlockArm(c, 0.175f, 0.11f, 30f, 0.42f);
+        Rapier(c, 0.385f, -0.254f, -72f, 0.52f);
+        c.Ellipse(0.385f, -0.254f, 0.040f, 0.040f, WarlockSkin);
+    }
+
+    /// <summary>
+    /// Pact Weapon: the cut, caught on the upswing - hand low and forward, the point already
+    /// climbing. Rising rather than falling because the frame BattleView holds longest should be
+    /// the one with the blow still ahead of it, and because a downswing finishes across his own
+    /// legs and hem where the steel has nothing clean to travel through.
+    /// </summary>
+    static void DrawWarlockSlash(Canvas2D c)
+    {
+        const float lean = 0.06f;
+        const float drop = -0.02f;
+
+        // Wide enough that both feet clear the hem, and booted, or the stride is one dark mass
+        // with the skirt: legs and coat are both near-black and the contour traces only the
+        // outside, so a shin below the hem simply joins it.
+        c.Capsule(-0.02f, -0.30f + drop, -0.38f, -0.72f, 0.058f, WarlockCoatDark);
+        c.Capsule(0.12f, -0.30f + drop, 0.30f, -0.50f, 0.060f, WarlockCoatDark);
+        c.Capsule(0.30f, -0.50f, 0.44f, -0.72f, 0.056f, WarlockCoatDark);
+        c.Box(-0.40f, -0.72f, 0.066f, 0.042f, 0.02f, Leather);
+        c.Box(0.46f, -0.72f, 0.066f, 0.042f, 0.02f, Leather);
+
+        // The idle's coat with its hem lifted a hand's width, not a silhouette of its own. Two
+        // bespoke attack coats were tried and both read as the outfit having gone wrong rather
+        // than as the man having moved; the lift is what a coat does when its wearer does.
+        WarlockCoatSkirt(c, lean, drop, true, 0.10f);
+        WarlockTorso(c, lean, drop);
+        WarlockHead(c, lean + 0.05f, 0.38f + drop);
+
+        c.Capsule(lean - 0.10f, 0.10f + drop, -0.30f, -0.06f + drop, 0.038f, WarlockCoatDark);
+        c.Ellipse(-0.33f, -0.09f + drop, 0.038f, 0.038f, WarlockSkin);
+
+        // The cutting arm runs its full length out from the shoulder. Held in close the hilt sat
+        // against the horns and the blade appeared to sprout from the side of his head.
+        c.Capsule(lean + 0.13f, 0.08f + drop, lean + 0.34f, -0.06f + drop, 0.040f, WarlockCoatDark);
+        c.Ellipse(lean + 0.31f, -0.045f + drop, 0.034f, 0.040f, Gold);
+        Rapier(c, lean + 0.38f, -0.07f + drop, 62f, 0.66f);
+        c.Ellipse(lean + 0.36f, -0.065f + drop, 0.038f, 0.038f, WarlockSkin);
+    }
+
+    /// <summary>
+    /// The guard. The coat pulls shut into one closed trapezoid and the blade comes up en garde -
+    /// a parry reads as the figure getting narrower and taller, where the Knight's guard reads as
+    /// him getting wider behind a shield.
+    /// </summary>
+    static void DrawWarlockParry(Canvas2D c)
+    {
+        const float drop = -0.14f;
+
+        WarlockLegs(c, 0f, drop);
+        WarlockCoatSkirt(c, 0f, drop, false, 0f);
+        WarlockTorso(c, 0f, drop);
+        WarlockHead(c, 0f, 0.36f + drop);
+
+        // Point up and forward, off hand tucked in behind it. A vertical blade beside a standing
+        // figure is the idle pose again - the diagonal is the whole tell.
+        c.Capsule(0.15f, 0.08f + drop, 0.24f, 0.00f + drop, 0.040f, WarlockCoatDark);
+        c.Ellipse(0.225f, 0.025f + drop, 0.036f, 0.030f, Gold);
+        Rapier(c, 0.26f, 0.02f + drop, 52f, 0.72f);
+        c.Ellipse(0.25f, 0.01f + drop, 0.040f, 0.040f, WarlockSkin);
+
+        c.Capsule(-0.15f, 0.08f + drop, -0.085f, -0.08f + drop, 0.040f, WarlockCoatDark);
+        c.Ellipse(-0.075f, -0.11f + drop, 0.038f, 0.038f, WarlockSkin);
+    }
+
+    /// <summary>
+    /// Eldritch Blast: the rapier drops back and down out of the way and the off hand comes up and
+    /// forward, because the one thing this pose has to say is which hand the power leaves from. A
+    /// figure holding a sword and throwing something is otherwise just a figure holding a sword.
+    /// </summary>
+    static void DrawWarlockBlast(Canvas2D c)
+    {
+        const float lean = 0.02f;
+        const float drop = -0.02f;
+
+        c.Capsule(-0.06f, -0.28f + drop, -0.24f, -0.76f, 0.058f, WarlockCoatDark);
+        c.Capsule(0.10f, -0.28f + drop, 0.24f, -0.76f, 0.058f, WarlockCoatDark);
+
+        WarlockCoatSkirt(c, lean, drop, true, 0f);
+        WarlockTorso(c, lean, drop);
+        WarlockHead(c, lean + 0.04f, 0.38f + drop);
+
+        c.Capsule(lean - 0.15f, 0.10f + drop, -0.30f, -0.16f + drop, 0.038f, WarlockCoatDark);
+        Rapier(c, -0.33f, -0.20f + drop, -104f, 0.52f);
+        c.Ellipse(-0.32f, -0.19f + drop, 0.038f, 0.038f, WarlockSkin);
+
+        c.Capsule(lean - 0.02f, 0.08f + drop, lean + 0.34f, 0.06f + drop, 0.040f, WarlockCoatDark);
+        c.Ellipse(lean + 0.30f, 0.065f + drop, 0.034f, 0.042f, Gold);
+        c.Ellipse(lean + 0.38f, 0.055f + drop, 0.040f, 0.040f, WarlockSkin);
+
+        EldritchBurst(c, lean + 0.50f, 0.055f + drop);
+    }
+
+    static void WarlockLegs(Canvas2D c, float lean, float drop)
+    {
+        c.Capsule(lean - 0.095f, -0.76f, lean - 0.082f, -0.28f + drop, 0.058f, WarlockCoatDark);
+        c.Capsule(lean + 0.095f, -0.76f, lean + 0.082f, -0.28f + drop, 0.058f, WarlockCoatDark);
+        c.Box(lean - 0.104f, -0.75f, 0.068f, 0.043f, 0.02f, Leather);
+        c.Box(lean + 0.104f, -0.75f, 0.068f, 0.043f, 0.02f, Leather);
+    }
+
+    /// <summary>
+    /// A straight arm from the shoulder, at <paramref name="degrees"/> out from hanging vertically -
+    /// so 0 is straight down and positive swings it away from the body on the right. Stated that
+    /// way because that is the way the pose was specified, and converting it at each call site is
+    /// how two arms end up disagreeing by a few degrees nobody can find later. The gold cuff is not
+    /// decoration: sleeve and coat are near enough the same dark that the arm has no edge where it
+    /// crosses the body, and the cuff is what settles where the sleeve ends.
+    /// </summary>
+    static void WarlockArm(Canvas2D c, float shoulderX, float shoulderY, float degrees, float length)
+    {
+        float a = Mathf.Deg2Rad * (degrees - 90f);
+        float hx = shoulderX + Mathf.Cos(a) * length;
+        float hy = shoulderY + Mathf.Sin(a) * length;
+
+        c.Capsule(shoulderX, shoulderY, hx, hy, 0.040f, WarlockCoatDark);
+        c.Ellipse(shoulderX + (hx - shoulderX) * 0.88f, shoulderY + (hy - shoulderY) * 0.88f,
+            0.036f, 0.036f, Gold);
+    }
+
+    /// <summary>
+    /// The skirt of the coat. Split, it opens on the crimson it is lined with, which is where most
+    /// of the red in this figure lives - the sash alone is one stripe, and a coat this dark is all
+    /// silhouette without something inside it. A silhouette has no front.
+    /// </summary>
+    static void WarlockCoatSkirt(Canvas2D c, float lean, float drop, bool split, float hemLift)
+    {
+        float hem = -0.62f + hemLift;
+        float notch = -0.60f + hemLift;
+
+        if (!split)
+        {
+            c.Polygon(new[]
+            {
+                new Vector2(lean - 0.192f, 0.20f + drop),
+                new Vector2(lean + 0.192f, 0.20f + drop),
+                new Vector2(lean + 0.295f, hem - 0.02f),
+                new Vector2(lean - 0.295f, hem - 0.02f)
+            }, WarlockCoat);
+            c.Capsule(lean, 0.18f + drop, lean, hem, 0.016f, Gold);
+            return;
+        }
+
+        c.Box(lean, -0.34f + drop + hemLift, 0.122f, 0.25f, 0.04f, WarlockLining);
+
+        c.Polygon(new[]
+        {
+            new Vector2(lean - 0.185f, 0.20f + drop),
+            new Vector2(lean + 0.185f, 0.20f + drop),
+            new Vector2(lean + 0.285f, hem),
+            new Vector2(lean + 0.147f, notch),
+            new Vector2(lean, -0.18f + drop),
+            new Vector2(lean - 0.147f, notch),
+            new Vector2(lean - 0.285f, hem)
+        }, WarlockCoat);
+
+        c.Capsule(lean + 0.147f, notch, lean, -0.18f + drop, 0.015f, Gold);
+        c.Capsule(lean - 0.147f, notch, lean, -0.18f + drop, 0.015f, Gold);
+    }
+
+    static void WarlockTorso(Canvas2D c, float lean, float drop)
+    {
+        c.Box(lean, 0.02f + drop, 0.160f, 0.23f, 0.07f, WarlockCoat);
+        c.Ellipse(lean - 0.160f, 0.13f + drop, 0.074f, 0.066f, WarlockCoat);
+        c.Ellipse(lean + 0.160f, 0.13f + drop, 0.074f, 0.066f, WarlockCoat);
+
+        c.Capsule(lean - 0.128f, 0.20f + drop, lean + 0.10f, -0.09f + drop, 0.044f, WarlockSash);
+        c.Box(lean, -0.14f + drop, 0.184f, 0.041f, 0.02f, WarlockSash);
+        c.Ellipse(lean, -0.14f + drop, 0.031f, 0.041f, Gold);
+
+        c.Box(lean, 0.22f + drop, 0.090f, 0.068f, 0.03f, WarlockCoatDark);
+    }
+
+    static void WarlockHead(Canvas2D c, float x, float y)
+    {
+        c.Ellipse(x, y, 0.150f, 0.175f, WarlockSkin);
+        c.Ellipse(x, y + 0.082f, 0.147f, 0.104f, WarlockHair);
+
+        // Two dots is all a face gets at this size - the Rogue's whole expression is one gold
+        // glint - but they are what turns the head from a brown ellipse under horns into something
+        // facing you, and they are the only warm colour above the sash.
+        c.Ellipse(x - 0.055f, y - 0.005f, 0.025f, 0.025f, Ember);
+        c.Ellipse(x + 0.055f, y - 0.005f, 0.025f, 0.025f, Ember);
+
+        RamHorn(c, x + 0.25f, y + 0.06f, 0.150f, 140f, -70f);
+        RamHorn(c, x - 0.25f, y + 0.06f, 0.150f, 40f, 250f);
+    }
+
+    /// <summary>
+    /// One ram horn, as an arc of capsules whose radius and thickness both fall off along the
+    /// sweep. A constant arc gives a rod bent into a hoop; the horn only reads as horn once the
+    /// curl tightens and tapers together.
+    ///
+    /// Just over half a turn, not the full coil a real ram carries. Coiled right round, the two of
+    /// them closed over the head and the figure read as a curly wig with a face in it - at 96px the
+    /// horns are this class's whole signature, and they have to sit beside the skull, not around it.
+    /// </summary>
+    static void RamHorn(Canvas2D c, float cx, float cy, float radius, float fromDegrees, float toDegrees)
+    {
+        const int segments = 16;
+        float px = 0f, py = 0f, pt = 0f;
+
+        for (int i = 0; i <= segments; i++)
+        {
+            float t = i / (float)segments;
+            float a = Mathf.Deg2Rad * Mathf.Lerp(fromDegrees, toDegrees, t);
+            float r = radius * Mathf.Lerp(1f, 0.60f, t);
+            float x = cx + Mathf.Cos(a) * r;
+            float y = cy + Mathf.Sin(a) * r;
+            float thick = Mathf.Lerp(0.062f, 0.020f, t);
+
+            if (i > 0) c.Capsule(px, py, x, y, (pt + thick) * 0.5f, WarlockHorn);
+            px = x;
+            py = y;
+            pt = thick;
+        }
+    }
+
+    /// <summary>
+    /// A rapier: pommel, grip, a swept cup, then a blade far thinner and longer than the Knight's.
+    /// Laid along an axis from the hand outward, so the four poses cannot disagree about where the
+    /// hilt ends - the same reason <see cref="Sword"/> exists.
+    ///
+    /// The cup is the one piece of a rapier a 96px silhouette can carry, and it is what stops the
+    /// weapon reading as the Rogue's knife with a longer blade.
+    /// </summary>
+    static void Rapier(Canvas2D c, float handX, float handY, float degrees, float length)
+    {
+        float a = Mathf.Deg2Rad * degrees;
+        var along = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+        var across = new Vector2(-along.y, along.x);
+
+        var hand = new Vector2(handX, handY);
+        Vector2 pommel = hand - along * 0.13f;
+        Vector2 cup = hand + along * 0.055f;
+        Vector2 back = hand + along * 0.10f;
+        Vector2 tip = hand + along * length;
+
+        c.Ellipse(pommel.x, pommel.y, 0.036f, 0.036f, Gold);
+        c.Capsule(pommel.x, pommel.y, hand.x, hand.y, 0.028f, Leather);
+
+        c.Ellipse(cup.x, cup.y, 0.058f, 0.058f, Steel);
+        c.Ellipse(cup.x - along.x * 0.016f, cup.y - along.y * 0.016f, 0.034f, 0.034f, WarlockCoatDark);
+        c.Capsule(cup.x + across.x * 0.078f, cup.y + across.y * 0.078f,
+                  cup.x - across.x * 0.078f, cup.y - across.y * 0.078f, 0.015f, Steel);
+
+        Vector2 shoulder = tip - along * 0.16f;
+        c.Capsule(back.x, back.y, shoulder.x, shoulder.y, 0.021f, Steel);
+        c.Tri(shoulder + across * 0.021f, shoulder - across * 0.021f, tip, Steel);
+    }
+
+    /// <summary>
+    /// What leaves the hand: a black-green halo, a deep green body, one hot core, and three lances
+    /// thrown forward off it. Painted dark outward-in so the rim is the darkest part - the figure's
+    /// contour then lands on an edge that is already near black, which keeps the thing reading as a
+    /// hole in the air rather than as a lamp.
+    /// </summary>
+    static void EldritchBurst(Canvas2D c, float x, float y)
+    {
+        c.Ellipse(x, y, 0.135f, 0.125f, VoidDark);
+
+        Lance(c, x, y, 20f, 0.30f, 0.055f);
+        Lance(c, x, y, 0f, 0.42f, 0.065f);
+        Lance(c, x, y, -22f, 0.26f, 0.050f);
+
+        c.Ellipse(x, y, 0.085f, 0.080f, VoidGreen);
+        c.Ellipse(x, y, 0.038f, 0.036f, VoidCore);
+    }
+
+    /// <summary>One lance of the burst: a dark tapered spear with a brighter streak inside it.</summary>
+    static void Lance(Canvas2D c, float x, float y, float degrees, float length, float width)
+    {
+        float a = Mathf.Deg2Rad * degrees;
+        var along = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+        var across = new Vector2(-along.y, along.x);
+        var root = new Vector2(x, y);
+        Vector2 tip = root + along * length;
+
+        for (int pass = 0; pass < 3; pass++)
+        {
+            float w = width * (pass == 0 ? 1f : pass == 1 ? 0.62f : 0.26f);
+            Color ink = pass == 0 ? VoidDark : pass == 1 ? VoidGreen : VoidCore;
+            Vector2 end = pass == 0 ? tip : root + along * (length * (pass == 1 ? 0.88f : 0.70f));
+            Vector2 shoulder = end - along * (length * 0.30f);
+
+            c.Capsule(root.x, root.y, shoulder.x, shoulder.y, w, ink);
+            c.Tri(shoulder + across * w, shoulder - across * w, end, ink);
+        }
+    }
+
     // ================================================================ effect sprites
 
     /// <summary>How many strokes of lightning are painted. Must match UiBuilder's own count.</summary>
@@ -994,6 +1347,104 @@ public static class TilesSkirmishSetup
             spark.Ellipse(0f, 0f, 0.15f, 0.15f, Color.white);
         }
 
+        // Eldritch Blast's beam. Built the way the strokes above are and then pulled two ways:
+        // thinner, and sharper. Same construction on purpose - those strokes are the house style
+        // for arriving magic, and a second effect that argues with them reads as a different game
+        // rather than as a different school of it.
+        //
+        // Painted in colour rather than neutral white. Every other effect here is white and tinted
+        // by whoever throws it, and this one cannot be: a multiply gives you either a near-black
+        // rim or a bright centre, never both, and this blast is defined by having both. The halo
+        // is nearly five times the core's width and fully opaque, which is where the dark comes
+        // from - a hot filament inside a black-green sheath.
+        //
+        // Sharper is seven points to the Mage's six with wider lateral throws, so the turns are
+        // more acute and there are more of them. Thinner is the whole stroke, not just the core:
+        // at 96px a core under half a pixel wide renders as partial coverage and then magnifies
+        // back out to the width of its flank, so "thinner" has to be spent where it shows.
+        Vector2[][] voidStrokes =
+        {
+            new[]
+            {
+                new Vector2(0.34f, 0.96f), new Vector2(-0.46f, 0.62f), new Vector2(0.40f, 0.30f),
+                new Vector2(-0.38f, -0.04f), new Vector2(0.36f, -0.38f), new Vector2(-0.26f, -0.68f),
+                new Vector2(0.04f, -0.96f),
+            },
+            new[]
+            {
+                new Vector2(-0.28f, 0.96f), new Vector2(0.52f, 0.58f), new Vector2(-0.42f, 0.24f),
+                new Vector2(0.34f, -0.10f), new Vector2(-0.34f, -0.44f), new Vector2(0.22f, -0.70f),
+                new Vector2(-0.06f, -0.96f),
+            },
+            new[]
+            {
+                new Vector2(0.12f, 0.96f), new Vector2(-0.54f, 0.60f), new Vector2(0.44f, 0.22f),
+                new Vector2(-0.30f, -0.12f), new Vector2(0.40f, -0.42f), new Vector2(-0.20f, -0.72f),
+                new Vector2(0.02f, -0.96f),
+            },
+        };
+
+        // Each fork leaves from a kink the stroke already has, so the branch grows out of the bolt
+        // instead of crossing it.
+        Vector2[][] voidForks =
+        {
+            new[] { new Vector2(0.40f, 0.30f), new Vector2(0.88f, 0.02f), new Vector2(0.66f, -0.32f) },
+            new[] { new Vector2(-0.42f, 0.24f), new Vector2(-0.90f, -0.04f), new Vector2(-0.68f, -0.38f) },
+            new[] { new Vector2(0.44f, 0.22f), new Vector2(0.92f, -0.06f), new Vector2(0.70f, -0.40f) },
+        };
+
+        float[] voidWidths = { 0.034f, 0.017f, 0.008f };
+        Color[] voidInks = { VoidDark, VoidGreen, new Color(0.40f, 0.75f, 0.30f) };
+        float[] voidForkWidths = { 0.014f, 0.008f, 0.004f };
+
+        var eldritch = new Canvas2D[LightningFrames];
+        for (int f = 0; f < LightningFrames; f++)
+        {
+            eldritch[f] = new Canvas2D(CharacterSize);
+            Vector2[] stroke = voidStrokes[f];
+
+            for (int pass = 0; pass < voidWidths.Length; pass++)
+            {
+                for (int i = 1; i < stroke.Length; i++)
+                {
+                    float taper = Mathf.Lerp(1f, 0.42f, (i - 1) / (float)(stroke.Length - 2));
+                    eldritch[f].Capsule(stroke[i - 1].x, stroke[i - 1].y, stroke[i].x, stroke[i].y,
+                        voidWidths[pass] * taper, voidInks[pass]);
+                }
+
+                eldritch[f].Capsule(voidForks[f][0].x, voidForks[f][0].y,
+                    voidForks[f][1].x, voidForks[f][1].y, voidForkWidths[pass], voidInks[pass]);
+                eldritch[f].Capsule(voidForks[f][1].x, voidForks[f][1].y,
+                    voidForks[f][2].x, voidForks[f][2].y, voidForkWidths[pass] * 0.62f, voidInks[pass]);
+            }
+        }
+
+        // Pact Weapon: a conjured blade, drawn pointing right with its grip at the middle of the
+        // sprite rather than at the edge. The view anchors it on the caster and rotates it, so the
+        // grip has to sit on the pivot - drawn edge to edge it would swing about its own midpoint,
+        // which is a blade thrown end over end rather than one swung.
+        //
+        // Only the right half of the canvas is used, and that is the cost of the pivot being where
+        // the hand is. It is a 96px texture; the empty half is worth a swing that reads.
+        //
+        // A blade rather than the Knight's crescent because the two cover different ground. His
+        // cleave is a wide arc across three tiles of the ring and the sprite is that arc; this
+        // strikes two tiles in a straight line, and scaled up to reach them the crescent swept a
+        // quarter of the board - an effect claiming ground the rules do not touch.
+        var pact = new Canvas2D(CharacterSize);
+        {
+            pact.Ellipse(0.03f, 0f, 0.055f, 0.055f, VoidDark);
+            pact.Capsule(0.03f, 0f, 0.15f, 0f, 0.038f, VoidGreen);
+            pact.Box(0.17f, 0f, 0.022f, 0.14f, 0.01f, VoidCore);
+
+            // Three passes down one blade, widest and darkest first, so the edge carries a black
+            // rim and a hot centre at once - the same three-pass build as the beam's strokes, for
+            // the same reason: a multiply could not give both.
+            Blade(pact, 0.21f, 0f, 0.97f, 0f, 0.072f, 0.24f, VoidDark);
+            Blade(pact, 0.21f, 0f, 0.95f, 0f, 0.046f, 0.22f, VoidGreen);
+            Blade(pact, 0.21f, 0f, 0.93f, 0f, 0.017f, 0.20f, VoidCore);
+        }
+
         var ward = new Canvas2D(CharacterSize);
         Arc(ward, 0f, 0f, 0.74f, 0f, 360f, 0.06f, new Color(1f, 1f, 1f, 0.9f), 28);
         for (int i = 0; i < 6; i++)
@@ -1015,6 +1466,10 @@ public static class TilesSkirmishSetup
             Encode("fx_lightning_0", CharacterSize, lightning[0].Pixels, CharacterSize),
             Encode("fx_lightning_1", CharacterSize, lightning[1].Pixels, CharacterSize),
             Encode("fx_lightning_2", CharacterSize, lightning[2].Pixels, CharacterSize),
+            Encode("fx_eldritch_0", CharacterSize, eldritch[0].Pixels, CharacterSize),
+            Encode("fx_eldritch_1", CharacterSize, eldritch[1].Pixels, CharacterSize),
+            Encode("fx_eldritch_2", CharacterSize, eldritch[2].Pixels, CharacterSize),
+            Encode("fx_pact", CharacterSize, pact.Pixels, CharacterSize),
         };
     }
 

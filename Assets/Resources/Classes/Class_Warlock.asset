@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d98f64cd856f47a45a10ff87f7c87a96, type: 3}
+  m_Name: Class_Warlock
+  m_EditorClassIdentifier: Assembly-CSharp::TilesSkirmish.ClassDef
+  Id: 4
+  Name: Warlock
+  Blurb: A duellist who bargained for reach. The rapier answers what gets close;
+    what does not is torn off its feet from across the field.
+  MaxHp: 23
+  MoveRange: 1
+  AttackRange: 1
+  AttackDamage: 8
+  Vision: 5
+  Strength: 2
+  Skills:
+  - Name: Eldritch Blast
+    Kind: 7
+    Text: 
+    Range: 4
+    Radius: 0
+    Shape: 0
+    Damage: 10
+    Cover: 0
+    Cooldown: 3
+    Shove: 1
+    PoseAs: 4
+    Look: 0
+    Icon: {fileID: 21300000, guid: 486e6004c1b7c9d4982b825f3ee7e805, type: 3}
+    Sound: 12
+  - Name: Pact Weapon
+    Kind: 7
+    Text: Carries through the tile beyond.
+    Range: 1
+    Radius: 2
+    Shape: 0
+    Damage: 12
+    Cover: 2
+    Cooldown: 4
+    Shove: 0
+    PoseAs: 2
+    Look: 1
+    Icon: {fileID: 21300000, guid: 0ccc324fb4b724c4a86dc1723661d707, type: 3}
+    Sound: 13
+  Passive: 0
+  ExtraAbilities: []
+  Icon: {fileID: 21300000, guid: c1817038da49d024e81f6737e7c346a1, type: 3}
+  PassiveIcon: {fileID: 0}
+  IdlePose: {fileID: 21300000, guid: c1817038da49d024e81f6737e7c346a1, type: 3}
+  AttackPose: {fileID: 21300000, guid: b396ab2f71cd6ce49afccf78ff790348, type: 3}
+  GuardPose: {fileID: 21300000, guid: 03419c1e3d06dd64d83c88b216a8ecb5, type: 3}
+  CastPose: {fileID: 21300000, guid: 2405e752d1e86214d8a9dfa4caad962d, type: 3}
+  Projectile: {fileID: 0}
+  ProjectileTint: {r: 1, g: 1, b: 1, a: 1}
+  AttackSound: 1
+  Tint: {r: 1, g: 1, b: 1, a: 1}

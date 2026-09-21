@@ -85,6 +85,7 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 | Archer | 22 | 2 | 5 | 8 | 6 | **Volley** — 3×3 at range 5 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
 | Mage | 20 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover (cd 4)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
+| Warlock *(secret)* | 23 | 2 | 1 | 8 | 5 | **Eldritch Blast** — a line out to range 4 for 10, striking everyone on it, and driving back one tile each one it actually hurts (cd 3)<br>**Pact Weapon** — a swing two tiles deep straight ahead for 12, ignoring cover (cd 4) |
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -99,6 +100,131 @@ with a single ability fills. Raising the slot count adds a tile to the unit pane
 per-unit cooldown array inside every turn payload, so it is a deliberate cost rather than a free
 knob. It no longer widens the order bar: that was the other half of the cost until the skills
 moved off it.
+
+### The Warlock is not on the roster
+
+He is the fifth class and the lobby shows four. Type `warlock` anywhere on the main page and the
+character sheet turns to him; click any of the four portraits and he is gone again. There is no
+button of his own, so the sheet changing under four unlit portraits is the whole reveal.
+
+The mechanism is a gap rather than a flag. `ClassLibrary.PublicCount` is 4 and `Count` is 5, and
+everything that *offers* a class — the lobby picker, and the hall filling seats with bots — counts
+to `PublicCount`, while everything that *plays* one counts to `Count`. There is no `IsSecret`
+anywhere, so no resolve step, payload or readout has to remember he exists: to all of them he is an
+ordinary class. Bots never roll him, because a bot turning up as the secret class would hand it to
+anybody who filled a hall.
+
+The unlock does not survive the app. Joining writes the pick to `PlayerPrefs` — the Game scene reads
+the class from there, so it must — which means a Warlock match leaves a 4 behind in the prefs.
+`LobbyUI.Start` therefore clamps what it restores to `PublicCount - 1`. The word is meant to be
+typed, not earned once.
+
+`LobbyUI.ListenForSecret` reads `Input.inputString` rather than testing keycodes, so the word is
+typed the same way on a keyboard that does not put W, A and K where a US one does. It also runs
+*before* the picker sees the letter keys, and reports whether the letter it just took was part of
+the word — A and W both step the picker otherwise, and a secret that visibly rummages through the
+roster while you spell it is not much of a secret.
+
+### A beam strikes everything in its line
+
+`SkillKind.Beam` runs a straight line out from the caster and strikes every tile on it. Both of the
+Warlock's skills are beams, which is the point of the kind existing: they differ in length, damage,
+cover and what they do on arrival, and none of that is worth a second resolve branch.
+
+The two do want different things from the tile you aim at, though, and `SkillDef.Radius` is what
+says which:
+
+- **Radius 0** — the line ends on the tile you picked. Eldritch Blast, aimed up to 4 tiles out.
+- **Radius n** — the line takes only the *direction* of the tile you picked and runs n tiles
+  regardless. Pact Weapon is range 1, radius 2: you point at a neighbour and swing through them
+  into the tile beyond.
+
+Both are one walk. The far end is worked out first and then `BattleMap.LineBetween` is asked for the
+tiles, which is the same call `CoverBetween` and the aim overlay use — three walks would eventually
+disagree about which tiles a shot involved.
+
+**What a beam looks like is `SkillDef.Look`, not a guess from its numbers.** One kind covers a
+discharge arriving down the line and a weapon swung through it, and the renderer should not be
+deducing which from range or damage — the same argument as `SkillDef.Sound` and `PoseAs`. Drawn as
+lightning, Pact Weapon said the Warlock was casting when he was chopping.
+
+`Sweep` shares `DrawWeaponArc` with the Knight's cleave, because the *motion* is the same event — a
+blade put through a span of ground — and that is the part worth having one of. Everything that
+differs is passed in, and all three of those were the Knight's by default at first, which is why
+the swing came out far too big for what it hits:
+
+- **the sprite.** His is a wide crescent, because a cleave covers three tiles of the ring at once.
+  A beam covers a straight line, and the crescent scaled to reach the end of one swept a quarter of
+  the board. `fx_pact` is a conjured blade instead, drawn grip-at-centre pointing right so the view
+  can anchor it on the caster and rotate it about the hand; drawn edge to edge it would pivot on its
+  own midpoint, which is a blade thrown end over end rather than swung;
+- **the reach.** The blade's point sits at 0.465 of the sprite's width from the pivot, so the size
+  is that fraction inverted against a point landing half a tile past the last square struck. Half a
+  tile, not more: a blade stopping dead on a tile centre reads as parried, and one carrying a whole
+  tile past the last thing it hit is swinging at ground the skill does not touch;
+- **the arc.** Forty-five degrees either side is ninety in total, which is exactly the three ring
+  tiles a cleave strikes and nothing like a straight line. A sweep gets seventeen, so the blade
+  comes down *along* the line rather than fanning across it.
+
+The line stops at the first crag. A beam strikes everything *in* the line and a mountain is in the
+line; without the stop, the tiles past it stayed in the list, the preview washed them, and `Strike`
+then quietly dealt nothing to each because cover had already reached a hundred. Stopping in
+`BeamCells` makes those two answers one answer.
+
+**The preview cannot always apply that stop.** A line that ends one tile short over ground nobody
+has scouted says "crag" as plainly as drawing one — the same leak as the aim overlay's cover figure.
+So `MatchController.BeamFullLine` hands back the untruncated geometry and `BattleView.KnownBeam`
+re-applies the stop only at crags the player has already seen. Over explored ground the two agree
+exactly, because both stop on the same predicate. Over unexplored ground the wash over-promises,
+which is the honest answer: you find out what was in the way by firing at it.
+
+### Being driven back
+
+`SkillDef.Shove` is how many tiles a blow pushes whoever it hits, directly away from the tile it was
+thrown from. A field on the skill, never a test on the class — the same rule as cover-piercing.
+
+Direction is the sign of the offset on each axis, which is the eight-way compass the board already
+moves on, measured from the caster's square rather than from the tile before the victim on the line.
+A beam arriving diagonally therefore pushes diagonally. The push happens only if the tile behind is
+passable and nobody is standing on it: it never crushes anyone into a crag, and it never stacks two
+units on one tile. Failing to move is announced, because a blow that visibly should have moved
+someone and did not reads as a bug — the same argument as announcing a blocked shot.
+
+**Only a blow that landed moves anybody.** `Strike` returns the damage it dealt — 0 for an empty
+tile, one of your own, or someone the terrain sheltered completely — and the shove is queued on that
+figure rather than on the victim merely standing there. Queued on presence, a unit that the ruins
+had entirely shielded was still thrown a tile backwards: the log saying they were shielded from it
+while the board showed them knocked off their feet by it. Partial cover still shoves, because the
+blow still arrived; only a blow that came to nothing does nothing.
+
+That return value is what any *other* non-damage consequence should hang off too. A blow's side
+effects and its damage must agree about whether it happened.
+
+**Pushes are queued during offence and applied in one pass afterwards**, in unit order and once per
+victim. Applied as each beam resolves, the second half of a line would be measured against tiles the
+first half had just emptied, and two Warlocks firing at each other would resolve differently
+depending on the order the units happened to be listed in.
+
+`ResolveShoves` runs after all damage is worked out and *before* the mist. Being driven into the
+mists is what a shove is for, and a push that did not cost the wither would be a push into nowhere.
+
+**The throw is drawn after the walk, on the beat the blast lands.** `KnockedFrom` is appended to the
+payload carrying the tile the victim was *standing on* when it hit — not the one they land on, which
+the cell array already has. Both ends are needed because a unit can walk and then be hit: from the
+start-of-turn snapshot and the final cell alone the view draws one smooth stroll along a line the
+unit never took. Given the middle, it walks them to where they were struck and throws them from
+there. The step still happens in full first; a unit gives one order, and a knockback that began
+before it finished moving would be a blow landing early.
+
+`KnockCurve` overshoots and settles rather than easing to 1. Being shoved is not a movement the
+victim chose, so it cannot start gently — the leaving is near-instant, it carries past the tile, and
+the fighter picks itself up onto it. An ease to 1 and no further reads as a second walk, which is
+exactly what this exists not to look like. It starts at `StrikeAt`, the moment the discharge is
+drawn arriving, so cause and effect are legible; the shove sound at `ShoveAt` lands two hundredths
+later and reads as the same event.
+
+It borrows `sfx_shove` from the tile contest. Both are mass hitting mass and the clip already is
+that, so the second event takes the first one's sound rather than earning a near-identical twin.
 
 ### Sword Cleave
 
@@ -378,6 +504,20 @@ So the offer is the reach, and **whether the shot arrives is settled where it is
 - the cursor badge says *"blocked"* as soon as ground you have already scouted adds up to a hundred,
   wherever the tile you are pointing at happens to be, and stays quiet only when the answer would
   depend on ground you have not seen.
+
+**A cover-piercing blow is stopped too, and says so.** `AimCover` used to return nothing at all for
+`CoverRule.Ignored`, on the reasoning that nothing stops it. Only half of that is true, and it was
+the wrong half: ignoring cover means piercing what shelters the *target*, not lobbing a fireball
+through a mountain, and `ResolveOffence` has always refused the throw outright when the line to the
+centre reaches a hundred. So the badge stayed silent, the blocking cross never appeared, and the
+Mage could spend a four-turn cooldown on a crag he was looking at. It still owes no *percentage* —
+ruins take nothing off it — so everything below a hundred is suppressed and only the stop is
+reported.
+
+Worth noting a hundred can be reached without a crag: two tiles of ruins on the line make it, and
+the resolver refuses the throw there too. A beam is the exception, and deliberately — it stops at a
+tile that is *itself* total, because a beam is blocked by a wall rather than by haze, while what it
+loses to accumulated cover is taken off its damage per tile.
 
 Which gives the intended shape: you can shoot into the dark, and what you learn is worth what you
 paid for it.
@@ -879,13 +1019,27 @@ they looked like more loose blocks, and the tile looked blocked.
 
 ## Character art
 
-Twelve sprites: four classes x three poses (idle / attack / guard), drawn in the editor script
-with signed-distance primitives (`Canvas2D`) and coverage antialiasing rather than hand-authored
-pixels. Class colour is baked into the artwork; each unit's **player identity** is the coloured
-ellipse at its feet, derived from the actor number, with the local player's in gold.
+Sixteen sprites: five classes x three poses (idle / attack / guard), plus a fourth **cast** pose for
+the Warlock alone. All drawn in the editor script with signed-distance primitives (`Canvas2D`) and
+coverage antialiasing rather than hand-authored pixels. Class colour is baked into the artwork; each
+unit's **player identity** is the coloured ellipse at its feet, derived from the actor number, with
+the local player's in gold.
 
-Note that only the Knight has a self-guard skill, so the archer / mage / rogue guard poses are
-generated but currently unused - they are there for whenever those classes get a defensive ability.
+Note that only the Knight and the Warlock have a self-guard or parry, so the archer / mage / rogue
+guard poses are generated but currently unused - they are there for whenever those classes get a
+defensive ability.
+
+`UnitPose.Cast` is for a blow that leaves the hand rather than one struck with the weapon, and it
+costs the other four classes nothing: `ClassDef.SpriteFor` falls back from Cast to Attack, so the
+generator paints no cast sprite for them at all. Painting one anyway would put four duplicate PNGs
+under version control, each with its own `.meta`, for a pose those classes can never strike. Unlike
+`MaxSkills`, `PoseCount` is not on the wire — no payload carries a pose, the view derives it from
+the recorded action — so widening it cost the art generator a column and nothing else.
+
+Which pose a skill leaves its caster in is `SkillDef.PoseAs`, defaulting to Auto, which takes the
+pose the `SkillKind` implies. It has to be a field because one kind now covers two very different
+blows: Eldritch Blast leaves the hand and Pact Weapon is swung, and both are `SkillKind.Beam`. The
+alternative was a second kind that resolved identically and differed only in the picture.
 
 A weapon is laid out by one routine rather than per pose. `Sword` walks an axis from the hand -
 pommel, dark leather grip, crossguard, then a blade that tapers to a point - so the three Knight
@@ -1088,7 +1242,29 @@ it is wide, which flattens every kink towards vertical, so the zigzag is authore
 ### Sound
 
 Twenty-three sound effects are synthesised by `SoundDesign.cs` into `Assets/Audio` and written
-straight to WAV - no recorded or external assets. The first set was plain tones over smoothed noise
+straight to WAV. Two more - the Warlock's `eldritch` and `pact` - are **supplied rather than
+synthesised**, and they are the only clips in the game that are. That distinction is why they sit in
+their own `SourcedBankClips` table: `Regenerate Art and Audio` will not rebuild them, so a missing
+one warns rather than erroring, because "regenerate first" is real advice for every other clip and
+useless for these. `AudioBank.Play` falls back to near neighbours for both - the beam is lit like the
+Mage's stroke, the pact weapon is still a blade - so a gap is never silence, and a silent cast is
+indistinguishable from an order that never resolved.
+
+Sourced clips are imported with the same settings as the synthesised ones — uncompressed PCM,
+decompressed on load, since they are one-shots fired mid-turn and a decode on first play is a hitch
+exactly when the turn is busiest — but **not converted to match them**. They keep their own rate and
+their stereo. Folding them to mono to match the generated set is what made them sound thin: two
+channels summed cancel each other wherever they disagree, which is precisely the width somebody put
+there on purpose. Nothing in this game is positional, so the pool plays them as recorded.
+
+They are also **played straight — at pitch and at full gain**, where every synthesised clip is
+wobbled a few percent. That wobble exists so sounds firing constantly do not turn mechanical, and
+both halves of the argument invert here: a recognisable authored sound resampled either way each
+cast is one the player never hears twice the same, and a skill on a three-turn cooldown has no
+repetition to disguise. The wobble was only taking the edges off something already shaped. The
+fallbacks keep theirs, being synthesised clips doing their usual job.
+
+The first set was plain tones over smoothed noise
 and sounded like an 8-bit handheld; the toolkit now does what recorded foley is mostly made of:
 swept resonant filters for whooshes, fire and wind; modal synthesis (inharmonic partials) for wood,
 steel and mail; a hard-damped Karplus-Strong for the bowstring's slap; fast amplitude flutter for
@@ -1105,9 +1281,11 @@ adding a clip does not disturb any other.
 
 **Which sound an attack or skill makes is a field, not a class check.** `ClassDef.AttackSound` and
 `SkillDef.Sound` hold a `SoundCue`; left on `Auto`, an attack guesses from its range (blade or arrow)
-and a skill from its `SkillKind`. Only two are authored: the Mage's staff is `Arcane` rather than an
-arrow, and the Archer's Volley is `Volley` rather than the Fireball's `Fire` - both area blasts, and
-telling them apart must not mean `Class == Archer` in the playback code.
+and a skill from its `SkillKind`. Four are authored: the Mage's staff is `Arcane` rather than an
+arrow, the Archer's Volley is `Volley` rather than the Fireball's `Fire` - both area blasts, and
+telling them apart must not mean `Class == Archer` in the playback code - and the Warlock's two make
+the same point twice over, since Eldritch Blast and Pact Weapon are *both* `SkillKind.Beam` and
+sound nothing alike.
 
 | Moment | Clip |
 | --- | --- |
@@ -1120,6 +1298,8 @@ telling them apart must not mean `Class == Archer` in the playback code.
 | Wayward Bolt | `lightning` - a crack and thunder rolling in |
 | Scouting Bird | `bird` - wingbeats and a falcon's cry |
 | Shadowstep | `vanish` - a cloak swept round and smoke closing in |
+| Eldritch Blast | `eldritch` - supplied, not synthesised. At 1.9s it outlasts the 1.15s playback and tails into planning, as `lightning` already does |
+| Pact Weapon | `pact` - supplied, not synthesised |
 | A blow lands | `impact` - a saturated body thud, a slap of cloth, and a crack on top |
 | Two fighters collide over a tile | `shove` - mass against mass, mail shaken by it, and boots dragging through grit |
 | Somebody falls | `death` - a soldier going down in mail, and the dropped sword clattering |

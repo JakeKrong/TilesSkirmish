@@ -1419,6 +1419,32 @@ public static class TilesSkirmishSetup
             }
         }
 
+        // Pact Weapon: a conjured blade, drawn pointing right with its grip at the middle of the
+        // sprite rather than at the edge. The view anchors it on the caster and rotates it, so the
+        // grip has to sit on the pivot - drawn edge to edge it would swing about its own midpoint,
+        // which is a blade thrown end over end rather than one swung.
+        //
+        // Only the right half of the canvas is used, and that is the cost of the pivot being where
+        // the hand is. It is a 96px texture; the empty half is worth a swing that reads.
+        //
+        // A blade rather than the Knight's crescent because the two cover different ground. His
+        // cleave is a wide arc across three tiles of the ring and the sprite is that arc; this
+        // strikes two tiles in a straight line, and scaled up to reach them the crescent swept a
+        // quarter of the board - an effect claiming ground the rules do not touch.
+        var pact = new Canvas2D(CharacterSize);
+        {
+            pact.Ellipse(0.03f, 0f, 0.055f, 0.055f, VoidDark);
+            pact.Capsule(0.03f, 0f, 0.15f, 0f, 0.038f, VoidGreen);
+            pact.Box(0.17f, 0f, 0.022f, 0.14f, 0.01f, VoidCore);
+
+            // Three passes down one blade, widest and darkest first, so the edge carries a black
+            // rim and a hot centre at once - the same three-pass build as the beam's strokes, for
+            // the same reason: a multiply could not give both.
+            Blade(pact, 0.21f, 0f, 0.97f, 0f, 0.072f, 0.24f, VoidDark);
+            Blade(pact, 0.21f, 0f, 0.95f, 0f, 0.046f, 0.22f, VoidGreen);
+            Blade(pact, 0.21f, 0f, 0.93f, 0f, 0.017f, 0.20f, VoidCore);
+        }
+
         var ward = new Canvas2D(CharacterSize);
         Arc(ward, 0f, 0f, 0.74f, 0f, 360f, 0.06f, new Color(1f, 1f, 1f, 0.9f), 28);
         for (int i = 0; i < 6; i++)
@@ -1443,6 +1469,7 @@ public static class TilesSkirmishSetup
             Encode("fx_eldritch_0", CharacterSize, eldritch[0].Pixels, CharacterSize),
             Encode("fx_eldritch_1", CharacterSize, eldritch[1].Pixels, CharacterSize),
             Encode("fx_eldritch_2", CharacterSize, eldritch[2].Pixels, CharacterSize),
+            Encode("fx_pact", CharacterSize, pact.Pixels, CharacterSize),
         };
     }
 

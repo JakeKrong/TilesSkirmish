@@ -145,11 +145,26 @@ disagree about which tiles a shot involved.
 
 **What a beam looks like is `SkillDef.Look`, not a guess from its numbers.** One kind covers a
 discharge arriving down the line and a weapon swung through it, and the renderer should not be
-deducing which from range or damage — the same argument as `SkillDef.Sound` and `PoseAs`. `Sweep`
-shares `DrawWeaponArc` with the Knight's cleave, because they are the same event: a blade put
-through a span of ground. The two parameters that differ are how far the arc reaches and which way
-it travels, a cleave coming up across the body where a two-handed chop comes down. Drawn as
+deducing which from range or damage — the same argument as `SkillDef.Sound` and `PoseAs`. Drawn as
 lightning, Pact Weapon said the Warlock was casting when he was chopping.
+
+`Sweep` shares `DrawWeaponArc` with the Knight's cleave, because the *motion* is the same event — a
+blade put through a span of ground — and that is the part worth having one of. Everything that
+differs is passed in, and all three of those were the Knight's by default at first, which is why
+the swing came out far too big for what it hits:
+
+- **the sprite.** His is a wide crescent, because a cleave covers three tiles of the ring at once.
+  A beam covers a straight line, and the crescent scaled to reach the end of one swept a quarter of
+  the board. `fx_pact` is a conjured blade instead, drawn grip-at-centre pointing right so the view
+  can anchor it on the caster and rotate it about the hand; drawn edge to edge it would pivot on its
+  own midpoint, which is a blade thrown end over end rather than swung;
+- **the reach.** The blade's point sits at 0.465 of the sprite's width from the pivot, so the size
+  is that fraction inverted against a point landing half a tile past the last square struck. Half a
+  tile, not more: a blade stopping dead on a tile centre reads as parried, and one carrying a whole
+  tile past the last thing it hit is swinging at ground the skill does not touch;
+- **the arc.** Forty-five degrees either side is ninety in total, which is exactly the three ring
+  tiles a cleave strikes and nothing like a straight line. A sweep gets seventeen, so the blade
+  comes down *along* the line rather than fanning across it.
 
 The line stops at the first crag. A beam strikes everything *in* the line and a mountain is in the
 line; without the stop, the tiles past it stayed in the list, the preview washed them, and `Strike`

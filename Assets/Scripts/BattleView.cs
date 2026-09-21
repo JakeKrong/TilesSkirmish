@@ -36,6 +36,10 @@ namespace TilesSkirmish
                  + "this - the strokes carry their own colour.")]
         public Color eldritchTint = new Color(0.35f, 0.85f, 0.32f, 1f);
 
+        [Tooltip("The blade swung by a beam whose Look is Sweep. Drawn grip-at-centre pointing "
+                 + "right, so the view can anchor it on the caster and rotate it about the hand.")]
+        public Sprite sweepSprite;
+
         [Tooltip("The crackle a Bolt is gathered as on the caster's staff. Not the class's "
                  + "projectile: what is wound up is the stroke that falls, not something thrown.")]
         public Sprite sparkSprite;
@@ -1313,26 +1317,31 @@ namespace TilesSkirmish
         /// </summary>
         void DrawCleave(ref int used, Vector3 from, Vector3 to, float t)
         {
-            DrawWeaponArc(ref used, from, to, t, 3f, false);
+            DrawWeaponArc(ref used, from, to, t, cleaveSprite, 3f, CleaveArc, false);
         }
 
         /// <summary>
         /// A weapon swung from <paramref name="from"/> through <paramref name="to"/>, the shared
         /// body of the Knight's cleave and the Warlock's Pact Weapon.
         ///
-        /// Shared because they are the same event - a blade put through a span of ground - and the
-        /// two things that differ are the two parameters. <paramref name="reachTiles"/> is how far
-        /// the arc is drawn, which for a cleave is the ring of neighbours and for a beam is however
-        /// deep the beam runs. <paramref name="downward"/> reverses the swing: a cleave comes up
-        /// across the body, where a two-handed chop comes down, and the sign is the difference.
+        /// Shared because they are the same event - a blade put through a span of ground - and what
+        /// differs is passed in. <paramref name="reachTiles"/> is how wide the sprite is drawn, and
+        /// <paramref name="downward"/> reverses the swing: a cleave comes up across the body where
+        /// a two-handed chop comes down.
         ///
-        /// Tuning either of them tunes both. That is the intended cost of one routine - if a
-        /// swing is ever right for one weapon and wrong for the other, that is the moment to split
-        /// it, not before.
+        /// The <paramref name="sprite"/> is a parameter too, because the two weapons are not the
+        /// same shape. The Knight's is a wide crescent, which is what his cleave covers - three
+        /// tiles of the ring at once. A beam strikes a straight line, and the crescent scaled to
+        /// reach the far end of one swept a quarter of the board: an effect claiming ground the
+        /// rules never touch, which is the same class of lie as an aim line drawn through a crag.
+        ///
+        /// What stays shared is the *motion*, which is the part worth having one of. Tuning it
+        /// tunes both, and that is the intended cost.
         /// </summary>
-        void DrawWeaponArc(ref int used, Vector3 from, Vector3 to, float t, float reachTiles, bool downward)
+        void DrawWeaponArc(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite,
+            float reachTiles, float arcDegrees, bool downward)
         {
-            if (cleaveSprite == null) { DrawSlash(ref used, from, to, t); return; }
+            if (sprite == null) { DrawSlash(ref used, from, to, t); return; }
             if (t < CleaveFrom || t > CleaveTo) return;
 
             float k = Mathf.InverseLerp(CleaveFrom, CleaveTo, t);
@@ -1341,8 +1350,8 @@ namespace TilesSkirmish
 
             float facing = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
 
-            float from0 = downward ? CleaveArc : -CleaveArc;
-            float to0 = downward ? -CleaveArc : CleaveArc;
+            float from0 = downward ? arcDegrees : -arcDegrees;
+            float to0 = downward ? -arcDegrees : arcDegrees;
             float swing = Mathf.Lerp(from0, to0, 1f - Mathf.Pow(1f - k, 4f));
 
             // On in a couple of frames, then a decaying trail rather than a linear dissolve - a
@@ -1351,7 +1360,7 @@ namespace TilesSkirmish
                 ? k / 0.07f
                 : Mathf.Pow(1f - Mathf.InverseLerp(0.07f, 1f, k), 1.7f);
 
-            PaintAt(overlayRoot, cleaveSprite, ref used, from,
+            PaintAt(overlayRoot, sprite, ref used, from,
                 new Color(1f, 0.97f, 0.88f, alpha), 7, tileSize * reachTiles, facing + swing);
         }
 
@@ -1962,18 +1971,26 @@ namespace TilesSkirmish
             float length = along.magnitude;
             if (length <= 0.0001f) return;
 
-            // A weapon rather than a discharge, swung over the span the beam actually reached.
+            // A conjured blade rather than a discharge, swung over the span the beam actually
+            // reached - no further. The sprite is drawn grip-at-centre with its point at 0.93 of
+            // the way to the edge, so a sprite n tiles across reaches 0.465n from the pivot; the
+            // sum below inverts that for a point landing half a tile past the last square struck.
             //
-            // Half a tile is added so the arc carries past the last square it struck rather than
-            // stopping dead on its centre - a blade that halts mid-tile reads as having been
-            // parried. The division is because the cleave sprite draws its arc at a third of the
-            // sprite's width out from the middle, so a blade meant to land n tiles away has to be
-            // drawn three times that across. The Knight's cleave is the same sum with n = 1.
+            // Half a tile, not more. A blade that stops dead on a tile centre reads as parried,
+            // and one that carries a whole tile past the last thing it hit is swinging at ground
+            // the skill does not touch.
+            //
+            // The swing is narrow as well as short. Both numbers used to be the Knight's, and his
+            // are right for what his blow covers: forty-five degrees either side of the aim is
+            // ninety in total, which is exactly the three tiles of the ring a cleave strikes. A
+            // beam strikes a straight line, so the same arc fanned the blade across ground the
+            // skill never touches - the size was only half of why it looked too big.
             if (skill.Look == BeamLook.Sweep)
             {
-                const float arcRadiusFraction = 1f / 3f;
+                const float tipFraction = 0.465f;
+                const float sweepArc = 17f;
                 float tiles = length / Mathf.Max(tileSize, 0.0001f) + 0.5f;
-                DrawWeaponArc(ref used, origin, end, t, tiles / arcRadiusFraction, true);
+                DrawWeaponArc(ref used, origin, end, t, sweepSprite, tiles / tipFraction, sweepArc, true);
                 return;
             }
 

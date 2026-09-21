@@ -55,7 +55,7 @@ public static class ArtPreview
         "fx_slash", "fx_arrow", "fx_burst", "fx_puff", "fx_ward",
         "ui_highlight", "ui_marker", "ui_hit", "marker_ring",
         "ui_aim_dot", "ui_aim_cross", "fx_bolt", "fx_spark",
-        "fx_eldritch_0", "fx_eldritch_1", "fx_eldritch_2"
+        "fx_eldritch_0", "fx_eldritch_1", "fx_eldritch_2", "fx_pact"
     };
 
     static readonly string[] Icons =

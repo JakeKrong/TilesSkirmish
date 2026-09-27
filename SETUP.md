@@ -1869,6 +1869,24 @@ turns, nearly all of them two melee fighters or two Mages dancing. That was a ru
 bot bug, and the fix was the rule - the ring now ends on one tile, which two units cannot share, so
 someone is always standing in the mist and its damage grows every six turns. Not yet re-measured.
 
+**And then the one tile became a siege.** A Knight on 2 HP held the last safe tile; the Knight and
+Rogue beside it, both near full health, walked at that tile for three turns and died in the mist
+without swinging once. Two faults, both about a step that cannot land:
+
+- A move was scored as if it had arrived, less a flat 3 for somebody standing there. But a step
+  onto a tile whose occupant stays is simply refused (see [The loop](#the-loop)), so
+  the bot was pricing "stand in the mist again" as "be safe". `Landing` now scores a step as the
+  chance it lands times the tile, plus the chance it is turned back times where the bot already
+  stands. `Refused` is that chance: an occupant in sight who is expected to hold, or a tile another
+  bot has already claimed with equal or greater Strength - which is also what keeps two equal bots
+  from deadlocking over it, so the flat 3 for a claimed tile went too. `Cornered` asks the same.
+- `Whereabouts` expected a threatened foe to step aside, and counted stepping into the mist as a way
+  to do it. A foe on safe ground no longer dodges into the mist, and one with nowhere else to go
+  holds. That made the 2 HP Knight a near-certain kill instead of a likely miss.
+
+Priced honestly, walking at the tile is worth nothing while it is held, the blow that clears it is
+worth a kill, and the tile is free the turn after.
+
 **Hurt bots held still to be shot.** A bot at or under 40% health, on a tile an enemy could hit,
 chose Hold about one time in twenty, and those holds ended in death 27% of the time in 4-player
 matches (39% in 1v1), with another 21-30% taking a hit and so never getting the heal. Tracing

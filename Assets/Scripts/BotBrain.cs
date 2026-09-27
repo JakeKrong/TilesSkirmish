@@ -127,10 +127,11 @@ namespace TilesSkirmish
         readonly List<int> spillArea = new List<int>();
 
         /// <summary>
-        /// Tiles bots have already chosen to walk to this turn. Two bots of equal Strength stepping
-        /// onto one tile both stay put, and without this they would keep choosing it together.
+        /// Tiles bots have already chosen to walk to this turn, and the Strength of the strongest
+        /// one headed there. Two bots of equal Strength stepping onto one tile both stay put, and
+        /// without this they would keep choosing it together. See <see cref="Refused"/>.
         /// </summary>
-        readonly HashSet<int> claimed = new HashSet<int>();
+        readonly Dictionary<int, int> claimed = new Dictionary<int, int>();
 
         UnitState me;
         ClassDef def;
@@ -194,7 +195,11 @@ namespace TilesSkirmish
             for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++) ConsiderSkill(slot);
 
             if (best.Type == OrderType.Move || (best.TargetCell != me.Cell && IsRelocation(best.Type)))
-                claimed.Add(best.TargetCell);
+            {
+                int strongest;
+                claimed.TryGetValue(best.TargetCell, out strongest);
+                claimed[best.TargetCell] = Mathf.Max(strongest, def.Strength);
+            }
 
             return best;
         }
@@ -470,13 +475,13 @@ namespace TilesSkirmish
                     bool unseen = skill.Kind == SkillKind.Vanish || HiddenNextTurn();
                     match.CellsForOrder(me, ClassLibrary.OrderForSlot(slot), candidates);
                     for (int i = 0; i < candidates.Count; i++)
-                        least = Mathf.Min(least, Peril(candidates[i], unseen));
+                        least = Mathf.Min(least, PerilOfStep(candidates[i], unseen));
                 }
             }
 
             match.CellsForOrder(me, OrderType.Move, candidates);
             for (int i = 0; i < candidates.Count; i++)
-                least = Mathf.Min(least, Peril(candidates[i], HiddenNextTurn()));
+                least = Mathf.Min(least, PerilOfStep(candidates[i], HiddenNextTurn()));
 
             return least >= me.Hp;
         }
@@ -485,6 +490,17 @@ namespace TilesSkirmish
         float Peril(int cell, bool hidden)
         {
             return ThreatAt(cell, hidden) + MistAt(cell);
+        }
+
+        /// <summary>
+        /// <see cref="Peril"/> for an order that walks to <paramref name="cell"/>, counting the chance
+        /// it is turned back and the bot ends the turn where it started - see <see cref="Refused"/>.
+        /// </summary>
+        float PerilOfStep(int cell, bool hidden)
+        {
+            float refused = Refused(cell);
+            float there = Peril(cell, hidden);
+            return refused <= 0f ? there : refused * Peril(me.Cell, hidden) + (1f - refused) * there;
         }
 
         float MistAt(int cell)
@@ -520,7 +536,7 @@ namespace TilesSkirmish
         {
             match.CellsForOrder(me, OrderType.Move, candidates);
             for (int i = 0; i < candidates.Count; i++)
-                Offer(OrderType.Move, candidates[i], Position(candidates[i], 1f, HiddenNextTurn()));
+                Offer(OrderType.Move, candidates[i], Landing(candidates[i], HiddenNextTurn()));
         }
 
         void ConsiderAttacks()
@@ -665,7 +681,7 @@ namespace TilesSkirmish
                 {
                     match.CellsForOrder(me, order, candidates);
                     for (int i = 0; i < candidates.Count; i++)
-                        Offer(order, candidates[i], Position(candidates[i], 1f, HiddenNextTurn()) - cost);
+                        Offer(order, candidates[i], Landing(candidates[i], HiddenNextTurn()) - cost);
                     return;
                 }
 
@@ -678,7 +694,7 @@ namespace TilesSkirmish
 
                     match.CellsForOrder(me, order, candidates);
                     for (int i = 0; i < candidates.Count; i++)
-                        Offer(order, candidates[i], Position(candidates[i], 1f, true) - cost);
+                        Offer(order, candidates[i], Landing(candidates[i], true) - cost);
                     return;
                 }
 
@@ -754,10 +770,15 @@ namespace TilesSkirmish
             if (foe.Age > 0) return cell == foe.Cell ? 0.4f / foe.Age : 0f;
 
             if (!Pressed(foe)) return cell == foe.Cell ? 1f : 0f;
-            if (cell == foe.Cell) return FlinchStay;
+
+            // A foe on safe ground does not dodge into the mist: that trades a blow that might land
+            // for damage that certainly will. Counted as a way out, it made the last safe tile look
+            // easy to walk out of, and a Knight on 2 HP holding it looked more likely gone than there.
+            bool keepsSafe = MistAt(foe.Cell) <= 0f;
+            bool staying = cell == foe.Cell;
 
             int step = map.Distance(foe.Cell, cell);
-            if (step > foe.Def.MoveRange || !CouldStepTo(foe, cell)) return 0f;
+            if (!staying && (step > foe.Def.MoveRange || !CouldStepTo(foe, cell, keepsSafe))) return 0f;
 
             // Where it could go, and which of those close on the bot.
             bool closing = map.Distance(foe.Cell, me.Cell) > foe.Def.AttackRange;
@@ -767,14 +788,17 @@ namespace TilesSkirmish
             for (int i = 0; i < stepScratch.Count; i++)
             {
                 int c = stepScratch[i];
-                if (c == foe.Cell || !CouldStepTo(foe, c)) continue;
+                if (c == foe.Cell || !CouldStepTo(foe, c, keepsSafe)) continue;
                 total++;
 
                 int d = map.Distance(c, me.Cell);
                 if (d < nearest) { nearest = d; nearestCount = 1; }
                 else if (d == nearest) nearestCount++;
             }
-            if (total == 0) return 0f;
+
+            // Nowhere to go, so it holds whether it likes the odds or not.
+            if (total == 0) return staying ? 1f : 0f;
+            if (staying) return FlinchStay;
 
             float moving = 1f - FlinchStay;
             if (!closing || nearestCount == total) return moving / total;
@@ -796,9 +820,10 @@ namespace TilesSkirmish
             return SeesMe(foe) && match.Map.Distance(me.Cell, foe.Cell) <= Reach(def, me);
         }
 
-        bool CouldStepTo(Foe foe, int cell)
+        bool CouldStepTo(Foe foe, int cell, bool keepsSafe)
         {
             if (!match.Map.IsPassable(cell)) return false;
+            if (keepsSafe && MistAt(cell) > 0f) return false;
             int occupant = match.UnitAt(cell);
             return occupant < 0 || match.Units[occupant] == foe.Unit;
         }
@@ -864,14 +889,6 @@ namespace TilesSkirmish
             // ---- cover, only worth much when there is someone to take cover from
             score += map.CoverAt(cell) / 100f * (foes.Count > 0 ? 1.5f : 0.3f);
 
-            // ---- walking into someone or into a tile another bot took
-            if (cell != me.Cell)
-            {
-                int occupant = match.UnitAt(cell);
-                if (occupant >= 0 && !match.IsHiddenFrom(match.Units[occupant], me.ActorNumber)) score -= 3f;
-                if (claimed.Contains(cell)) score -= 3f;
-            }
-
             // ---- the pull towards the fight, or towards the centre when there is none to find
             int target = Quarry(cell);
             if (target >= 0)
@@ -915,6 +932,49 @@ namespace TilesSkirmish
             }
 
             return score;
+        }
+
+        /// <summary>
+        /// What an order that walks to <paramref name="cell"/> is worth: <see cref="Position"/> there
+        /// if the step lands, and where the bot already stands if it is turned back.
+        ///
+        /// This used to be Position alone, less a flat 3 for a tile someone was standing on - which
+        /// priced a step that could never land as a step that had landed. In the last ring a Knight
+        /// on 2 HP held the only safe tile; the Knight and Rogue beside it, both near full health,
+        /// walked at that tile for three turns, balked each time, and died in the mist. Scored as
+        /// what it is, a refused step is a turn spent standing in the mist, and the blow that clears
+        /// the tile wins easily.
+        /// </summary>
+        float Landing(int cell, bool hidden)
+        {
+            float refused = Refused(cell);
+            float there = Position(cell, 1f, hidden);
+            return refused <= 0f ? there : refused * Position(me.Cell, 1f, hidden) + (1f - refused) * there;
+        }
+
+        /// <summary>
+        /// The chance a step to <paramref name="cell"/> is turned back, by the two refusals
+        /// ResolveMovement has: an occupant who stays, or a contest the bot cannot win.
+        ///
+        /// Only an occupant the bot can see counts. A Rogue hidden on the tile turns the step back
+        /// just the same, and the bot learns of it only as a person would, by walking into it.
+        /// </summary>
+        float Refused(int cell)
+        {
+            if (cell == me.Cell) return 0f;
+
+            // Another bot is already headed there. As strong or stronger, and this one is shouldered
+            // off or deadlocks - which also spoils the move of the bot that got there first.
+            int strongest;
+            if (claimed.TryGetValue(cell, out strongest) && strongest >= def.Strength) return 1f;
+
+            int occupant = match.UnitAt(cell);
+            if (occupant < 0) return 0f;
+
+            for (int i = 0; i < foes.Count; i++)
+                if (foes[i].Unit == match.Units[occupant] && foes[i].Age == 0 && !foes[i].Hidden)
+                    return Whereabouts(foes[i], cell);
+            return 0f;
         }
 
         /// <summary>

@@ -9366,6 +9366,10 @@ MonoBehaviour:
   selfStrengthText: {fileID: 252508633}
   selfDamageText: {fileID: 996510921}
   selfSightText: {fileID: 1690818512}
+  selfHpIcon: {fileID: 1462913183}
+  selfStrengthIcon: {fileID: 1825307559}
+  selfDamageIcon: {fileID: 75124161}
+  selfSightIcon: {fileID: 1324888875}
   skillTiles:
   - root: {fileID: 1633763183}
     icon: {fileID: 1633763185}

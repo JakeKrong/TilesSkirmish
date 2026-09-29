@@ -44,6 +44,13 @@ namespace TilesSkirmish
         public TMP_Text selfDamageText;
         public TMP_Text selfSightText;
 
+        [Tooltip("The glyphs beside those numbers. Hidden with them once there is no fighter to " +
+                 "describe: left up, the sword sat across the wrapped 'next round' line.")]
+        public Image selfHpIcon;
+        public Image selfStrengthIcon;
+        public Image selfDamageIcon;
+        public Image selfSightIcon;
+
         /// <summary>
         /// One entry per skill slot in the unit panel: the art, and the turns left painted over it.
         /// Hovering one hands the tile inspector over to that skill - see <see cref="HoveredSkill"/>.
@@ -206,6 +213,10 @@ namespace TilesSkirmish
             if (inspectStatDamage == null) missing.Add("inspectStatDamage");
             if (inspectStatRange == null) missing.Add("inspectStatRange");
             if (selfDamageText == null) missing.Add("selfDamageText");
+            if (selfHpIcon == null) missing.Add("selfHpIcon");
+            if (selfStrengthIcon == null) missing.Add("selfStrengthIcon");
+            if (selfDamageIcon == null) missing.Add("selfDamageIcon");
+            if (selfSightIcon == null) missing.Add("selfSightIcon");
             if (leaveHallButton == null) missing.Add("leaveHallButton");
             if (forfeitButton == null) missing.Add("forfeitButton");
             if (addBotButton == null) missing.Add("addBotButton");
@@ -458,6 +469,7 @@ namespace TilesSkirmish
                 selfStrengthText.text = string.Empty;
                 selfDamageText.text = string.Empty;
                 selfSightText.text = string.Empty;
+                ShowStatIcons(false);
                 HideSkillTiles();
 
                 SetOrderButtons(false);
@@ -480,6 +492,7 @@ namespace TilesSkirmish
                 selfStrengthText.text = Ink.Loud(Ink.Warn, def.Strength.ToString());
                 selfDamageText.text = Ink.Loud(Ink.Bad, def.AttackDamage.ToString());
                 selfSightText.text = Ink.Loud(Ink.Cool, def.Vision.ToString());
+                ShowStatIcons(true);
 
                 ShowSkillTiles(def, me, resolving);
                 SetOrderButtons(!resolving);
@@ -933,6 +946,19 @@ namespace TilesSkirmish
                     skillTiles[i].root.SetActive(false);
 
             if (passiveTile != null && passiveTile.root != null) passiveTile.root.SetActive(false);
+        }
+
+        /// <summary>
+        /// The stat glyphs go with the numbers. Blanking only the numbers left four icons labelling
+        /// nothing, and the fallen and spectating lines wrap onto the Strength row, so the sword
+        /// was drawn straight across "next round".
+        /// </summary>
+        void ShowStatIcons(bool shown)
+        {
+            if (selfHpIcon != null) selfHpIcon.enabled = shown;
+            if (selfStrengthIcon != null) selfStrengthIcon.enabled = shown;
+            if (selfDamageIcon != null) selfDamageIcon.enabled = shown;
+            if (selfSightIcon != null) selfSightIcon.enabled = shown;
         }
 
         /// <summary>

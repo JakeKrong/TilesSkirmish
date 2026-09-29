@@ -2293,6 +2293,13 @@ to be one picture beside a stack of *"Shadowstep — ready in 2"* lines, which s
 width restating what a number on the icon says. Hovering a tile is what gets you the words, in the
 [tile inspector](#it-doubles-as-the-skill-inspector) below.
 
+Once your fighter has fallen, or you joined after the muster and are only watching, the panel says
+so in place of the health figure and the **stat icons go with the numbers**. For a while only the
+numbers were blanked: four glyphs went on labelling nothing, and because *"You fight again next
+round"* wraps onto the Strength row, the attack sword was drawn straight across it. The icons are
+serialized fields on `BattleHUD` like the values beside them, wired by `Rewire UI References`, so
+hiding them is not a lookup by name that a rename could silently break.
+
 The tiles sit **beside** the three stats rather than under them. Three short numbers left a
 panel width of nothing to their right, and the 88px that buys goes to the inspector below, which
 is the panel that actually runs out of room - it carries a whole skill description when you rest

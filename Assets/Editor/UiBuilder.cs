@@ -1632,6 +1632,10 @@ public static class UiBuilder
         SetText(so, canvas, "selfStrengthText", "BattlePanel/SelfPanel/StrengthValue");
         SetText(so, canvas, "selfDamageText", "BattlePanel/SelfPanel/DamageValue");
         SetText(so, canvas, "selfSightText", "BattlePanel/SelfPanel/SightValue");
+        SetComponent<Image>(so, canvas, "selfHpIcon", "BattlePanel/SelfPanel/HpIcon");
+        SetComponent<Image>(so, canvas, "selfStrengthIcon", "BattlePanel/SelfPanel/StrengthIcon");
+        SetComponent<Image>(so, canvas, "selfDamageIcon", "BattlePanel/SelfPanel/DamageIcon");
+        SetComponent<Image>(so, canvas, "selfSightIcon", "BattlePanel/SelfPanel/SightIcon");
 
         SerializedProperty tiles = so.FindProperty("skillTiles");
         tiles.arraySize = TilesSkirmish.ClassLibrary.MaxSkills;

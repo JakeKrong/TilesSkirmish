@@ -86,6 +86,38 @@ namespace TilesSkirmish
         [Tooltip("Authored but currently unread - unit rings colour by actor number, not by class.")]
         public Color Tint = Color.white;
 
+        /// <summary>The passive's name, or empty for a class without one.</summary>
+        public string PassiveName
+        {
+            get
+            {
+                switch (Passive)
+                {
+                    case PassiveKind.None: return string.Empty;
+                    case PassiveKind.Cleave: return "Sword Cleave";
+                    default: return Passive.ToString();
+                }
+            }
+        }
+
+        /// <summary>
+        /// What the passive does, written from the enum and this class's own numbers rather than
+        /// authored on the asset. A passive is a real rule, so its description comes from the thing
+        /// that implements it - and it lives here, not on a screen, because the lobby's sheet and
+        /// the battle's unit panel both describe it and must say the same thing.
+        /// </summary>
+        public string PassiveText()
+        {
+            switch (Passive)
+            {
+                case PassiveKind.Cleave:
+                    return "Every attack sweeps the three tiles facing the target, striking each for "
+                           + Ink.Loud(Ink.Bad, AttackDamage.ToString()) + ".";
+                default:
+                    return string.Empty;
+            }
+        }
+
         /// <summary>How many skill slots this class actually fills.</summary>
         public int SkillCount
         {

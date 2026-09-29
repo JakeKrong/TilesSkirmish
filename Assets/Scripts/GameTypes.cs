@@ -620,9 +620,49 @@ namespace TilesSkirmish
             }
         }
 
-        // The trait list the inspector shows used to be a hand-written sentence per terrain type
-        // here, in parallel with the predicates above - two places to change every rule. BattleHUD
-        // now builds it straight from IsPassable, BlocksVision and CoverPercent.
+        /// <summary>
+        /// The tile's rules, one per line, in the colours the rest of the HUD uses: green helps you,
+        /// red is against you, grey is the absence of either.
+        ///
+        /// This used to be a hand-written sentence per terrain type here, in parallel with the
+        /// predicates above - two places to change every rule. It is built from those predicates
+        /// instead, so a line cannot drift from the rule it describes, and it is here rather than in
+        /// BattleHUD because the tile inspector and the rules page both list it.
+        ///
+        /// A sight line appears only where sight is remarkable, and there is no cover line on ground
+        /// you cannot stand on - except a crag's, see below.
+        /// </summary>
+        public static string Traits(TerrainType t)
+        {
+            var lines = new System.Collections.Generic.List<string>();
+            bool passable = IsPassable(t);
+
+            if (BlocksVision(t))
+                lines.Add(Ink.Loud(Ink.Bad, "Blocks line of sight"));
+            else if (!passable)
+                // Water is the one tile you can see across but not walk into, and that distinction is
+                // the whole reason to inspect it.
+                lines.Add(Ink.Tint(Ink.Mute, "You can see over it"));
+
+            // Cover counts for a shot that crosses this tile as well as one that ends on it, which
+            // is why a crag gets a cover line despite being ground nobody can stand on: it is the
+            // most important thing about that tile rather than noise.
+            //
+            // Amber rather than the green/red the rest of the list uses, because cover is not for
+            // or against you until you know which side of it you are on: the same 30% helps when
+            // you are behind it and hurts when you are shooting through it. Ink.Warn is already
+            // "worth noticing before it costs you", which is exactly the reading wanted here.
+            int cover = CoverPercent(t);
+            if (cover >= 100)
+                lines.Add(Ink.Loud(Ink.Warn, "Blocks all passing projectiles"));
+            else if (cover > 0)
+                lines.Add(Ink.Loud(Ink.Warn, "Provides " + cover + "% cover"));
+            else if (passable)
+                lines.Add(Ink.Tint(Ink.Mute, "No cover"));
+
+            lines.Add(passable ? Ink.Loud(Ink.Good, "Passable") : Ink.Loud(Ink.Bad, "Impassable"));
+            return string.Join("\n", lines.ToArray());
+        }
     }
 
     /// <summary>

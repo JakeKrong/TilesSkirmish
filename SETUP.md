@@ -690,6 +690,50 @@ see."* rather than leaving the last turn's lines up, which read as the log havin
 
 Dead players and spectators see the whole board, so they read the whole log.
 
+### The log reads in groups
+
+A turn's log is shown in four groups, each under a small heading, rather than in the order the
+resolver happened to write it:
+
+| Group | Holds |
+| --- | --- |
+| **ENVIRONMENT** | the mist closing, stirring and biting (*withering* lines, birds lost to it), the host changing, someone leaving |
+| **ACTIONS** | what each fighter did: *"Kim steps north-east."*, *"Bo attacks."*, *"Sam uses **Shadowstep**."*, and tiles fought over |
+| **EFFECTS** | what it caused: damage, shelter, blocked shots, shoves, hiding and being found, a guard going up, birds downed or posted |
+| **FALLEN** | who fell, and the birds that fell with them |
+
+Resolution used to write straight into one stream, so a Fireball's cast, its damage, a stranger's
+step and the mist all came out interleaved. Each line now carries its `LogKind`, `TurnLog` keeps a
+list per kind, and `ToArray` sends them in group order - so the host decides the order once and the
+payload's shape is unchanged apart from the kind prefix on each entry. **That prefix is a wire
+format change: treat it as a version bump**, like any other change to what a turn carries.
+
+The headings are added by the **reader**, in `TurnLog.Read`, not sent by the host. Only the reader
+knows which groups its fog lets through, and a heading sent with the lines would sit over nothing
+for every player whose view had filtered its whole group away - "ACTIONS" above an empty space says
+actions were taken you are not being shown.
+
+Two things follow from sorting. **Every line has to stand on its own**, because the line written
+before it may now be in another group: *"It is blocked."* became *"Kim's **Fireball** is blocked."*
+And a fighter's order and its result are separate lines in separate groups by design - the order
+in ACTIONS, the damage or effect in EFFECTS - so the order line can be witnessed by the fighter alone
+while the result keeps its own witnesses. A blow landing on you from someone in the fog shows its
+damage under EFFECTS with no matching *"attacks"* line, and that is the fog working, not a line lost.
+
+**Every skill is announced the same way**, *"Kim uses **Skill**."*, where it used to be a verb per
+ability ("braces behind", "looses", "calls down", "sends up", "darts ahead"). What a skill then did
+is its own line among the effects - *"Kim braces behind **Shield Wall**: blows land at half strength
+this turn."*, *"Sam melts into shadow."*, *"Ada's bird takes up its post, watching everything within
+2 tiles."* The guard's figure is `MatchController.GuardFactor`, the constant the damage rule
+multiplies by, so the line cannot disagree with the blow.
+
+**Movement is logged once it is settled**, by `LogTravel` after the contests, so a line says what
+happened rather than what was tried: *"steps east"*, *"uses **Swift Step**, dashing north"*, or
+*"uses **Swift Step**, but is shouldered off the tile."* Directions are the eight compass points,
+north being up the screen. A step turned back at somebody's tile is still not logged - the line
+would be witnessed by that tile, and a hidden Rogue standing on it is exactly who it would name. A
+vanished Rogue's own step is told to the Rogue alone (*"slips east, unseen."*).
+
 ### Coloured log lines
 
 The battle log is built on the master and shipped inside the turn payload, so rich-text markup is
@@ -726,7 +770,7 @@ Inside the lines, three things always look the same:
   own name for the gold one on arrival (`Ink.MarkYou`). That swap is an exact string replace, which
   is why `Name` must stay deterministic. Nicknames are wrapped in `<noparse>` because players type them.
 - **Damage figures** are bold `Bad` red: "*name* hits *name* for **7**."
-- **Skill names** are bold: "*name* looses **Fireball**."
+- **Skill names** are bold: "*name* uses **Fireball**."
 
 ## Architecture
 
@@ -745,10 +789,11 @@ rebuilt from script (see [Layout as code](#layout-as-code)).
 | [FogOfWar.cs](Assets/Scripts/FogOfWar.cs) | Per-client visibility and explored memory |
 | [BattleView.cs](Assets/Scripts/BattleView.cs) | Board, fog, zone, units, targeting overlays |
 | [BattleHUD.cs](Assets/Scripts/BattleHUD.cs) | Waiting room, order bar, result screen |
-| [LobbyUI.cs](Assets/Scripts/LobbyUI.cs) | Class picker, joins the one shared hall |
+| [LobbyUI.cs](Assets/Scripts/LobbyUI.cs) | Class picker, joins a hall, and writes the How to Play guide |
 | [TilesSkirmishSetup.cs](Assets/Editor/TilesSkirmishSetup.cs) | The generator described above |
 | [SoundDesign.cs](Assets/Editor/SoundDesign.cs) | The sound half of it - see [Sound](#sound) |
 | [UiBuilder.cs](Assets/Editor/UiBuilder.cs) | Scene layout as code - see below |
+| [GuidePictures.cs](Assets/Editor/GuidePictures.cs) | Photographs the board for the guide - see [How to Play](#how-to-play) |
 
 Terrain comes from a **seed the master broadcasts**, rebuilt locally by every client through an
 xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
@@ -1129,7 +1174,7 @@ Mouse works throughout; the keyboard covers everything too.
 | Planning | `Q` Move, `W` Attack, `E` / `R` skills, `Space` Hold |
 | Aiming | `←` `↑` `→` `↓` move the cursor, `Enter` commits, `Esc` backs out |
 | Result | `Enter` fight again, `Esc` leave |
-| Rules overlay | `Esc` closes it, and closes *only* it |
+| How to Play | `←` `→` (or `↑` `↓`, `Page Up` `Page Down`) turn pages, `Home` / `End` jump to either end, `Esc` closes it and *only* it |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
 | Lobby | a **Quit** button sits in the bottom-left corner, and **How to Play** under the status line |
 
@@ -1142,32 +1187,87 @@ Every aimed order sits on one row - `Q` `W` `E` `R` - where it used to be `1` `2
 spreading one decision across two rows. Hold is on `Space` because it commits on the press and on `3`
 it sat one slip from Attack. For the same reason `Space` no longer commits an aim: pressed mid-aim it
 drops the aim and holds, so the key means one thing whether or not a cursor is up. The
-result screen's buttons and the rules overlay's controls section still show keys too.
+result screen's buttons and the guide's Controls page still show keys too.
 `TilesSkirmish/Rebuild Menu Buttons` owns those captions and colours: buttons that sit together never
 share a colour — green enters, blue opens a private room (gold once it would join one), slate
 explains, red leaves.
 
 ### How to Play
 
-A **How to Play** button under the lobby's status line raises a full-screen overlay: two columns
-covering the goal, the five-second turn, the order bar, cover, the fog, the mists, and the tile
-inspector. `Esc` closes it, and while it is up `Esc` closes *only* it — quitting the whole game
-because someone finished reading the rules is the sort of thing you do to a player once. The scrim
-behind it is a raycast target, so nothing underneath can be clicked by accident either.
+A **How to Play** button under the lobby's status line raises a full-screen guide of ten pages,
+with a contents list down the left: *The Goal*, *The Great Hall*, *A Turn*, *Your Orders*, *The
+Fighters*, *Terrain*, *Cover*, *Sight and Fog*, *The Mist* and *Controls*. It replaced a single
+page of two text columns, which had grown to cover all of that in one wall of prose with nothing
+to look at.
 
-Built by `TilesSkirmish/Rebuild How To Play`, but the **copy is not in the builder**. `LobbyUI`
-writes both columns at runtime so the cover figures come from `TerrainLibrary` rather than from
-memory — a rules page that disagrees with the rules is worse than no rules page. Only numbers a
-balance pass would move are generated; the prose around them is authored, because nothing reads
-prose during a turn.
+Every page is one of two layouts, both built by `TilesSkirmish/Rebuild How To Play` and switched
+between by `LobbyUI` rather than rearranged at runtime:
 
-The one figure still typed by hand is the five-second turn, which lives on the **Match** object in
-the Game scene and is not reachable from the lobby. It is the game's identity rather than a balance
-knob, so the drift risk is low - but it is the line to change if `planningSeconds` ever does.
+| Layout | Pages | Holds |
+| --- | --- | --- |
+| Picture | Goal, Hall, Turn, Cover, Sight and Fog, Mist | a picture with a line under it, a boxed tip, and the text in a column beside |
+| Cards | Orders, Fighters, Terrain, Controls | up to five cards across the top - a glyph, portrait or tile, a name and a few lines - and two columns of text under them |
 
-There are no screenshots in it. Everything it explains is either a rule or a keystroke, and the two
-surfaces a picture would help with most - the board and the tile inspector - are exactly the ones a
-new player is looking at while they read. Worth revisiting if a playtest says otherwise.
+The cards sit in a `HorizontalLayoutGroup`, so the four class cards and the five terrain cards
+share the width without any page placing them. Two columns under them rather than one because a
+single line across the page ran well past a hundred characters.
+
+**Keys and touch.** `←` `→` (and `↑` `↓`, `Page Up` `Page Down`) turn pages, `Home` and `End` jump
+to either end, and `Esc` closes it - and while it is up `Esc` closes *only* it, because quitting the
+whole game when someone finished reading is the sort of thing you do to a player once. Every one
+of those has a button: **Previous** and **Next** either side of a page counter, a contents row per
+page, and **Back** under the contents. The guide's buttons have uGUI navigation switched off, or the
+arrow keys would move a selection between rows on the same press that turns the page. It opens on
+the page it was closed on. The frame is opaque, unlike the other panels - at their 96% the character
+sheet behind read through the text columns as a faint second page.
+
+**The copy is not in the builder.** `LobbyUI` writes every page at runtime, and every figure in it is
+read from what the simulation reads, so a rules page cannot disagree with the rules:
+
+- class stats, skills and passives from the class assets, **public classes only** - the guide
+  counts to `ClassLibrary.PublicCount`, since a rules page listing the Warlock would be the secret
+  printed on the menu
+- the terrain cards' rules from `TerrainLibrary.Traits`, the same lines the tile inspector shows
+- cover figures from `TerrainLibrary.CoverPercent`, and which skills ignore cover or fall from above
+  from each skill's `Cover` field - so a skill that stops piercing cover drops out of the sentence
+- the Scouting Bird's radius and the Rogue's hiding skill found by `SkillKind`, not by name -
+  and the skills named in *A Turn*'s **Moves always come first** section likewise, as every skill
+  whose kind is a way of moving, so the rule that moves resolve before any attack or skill lists
+  exactly the skills it covers
+- seats and room-code length from `RoomCode`
+
+The numbers that live on the **Match** object in the Game scene - the turn length, the heal for
+holding, how often the mist shrinks, what it costs and where it stops - cannot be read from the
+lobby at runtime. `Rebuild How To Play` copies them into `LobbyUI.guideRules` from the scene itself,
+so they are the scene's own figures rather than ones typed from memory, **but only as of the last
+rebuild**: re-run it after changing any of them. The Health stat tip on the character sheet reads
+the same copy. The prose around the numbers is authored, because nothing reads prose during a turn.
+
+#### The pictures
+
+Five of the pictures are photographs of the board rendered by `TilesSkirmish/Render Guide Pictures`
+([GuidePictures.cs](Assets/Editor/GuidePictures.cs)) into `Assets/Art/Guide`; the sixth, the Great
+Hall, is the hall backdrop. Each is a small field laid out by hand - terrain as rows of letters,
+fighters, and single frames of the effects the board animates - staged in a scratch scene that is
+closed unsaved, with every sprite, colour, size and sorting order read off the **Board** in the Game
+scene. A highlight in the guide is the highlight a player sees.
+
+- **No numbers are drawn into them.** A cover figure baked into a PNG is a rules readout nobody
+  re-renders when a balance pass moves it; the text beside the picture carries the figures.
+- **The fog picture is the game's fog**, not a drawing of it: `FogOfWar.Recompute` over a real
+  `BattleMap` built from the picture's layout (the hand-laid constructor exists for this), so the
+  blind spot behind the woods is the one a player would have. The cover picture checks its own
+  claims the same way - that the shot crosses woods and that the crag stands between the archer
+  and the second enemy - and warns if an edit to the layout breaks either.
+- **Public classes only**, for the reason the text is.
+- The Fireball is drawn a beat after it lands, deeper than the in-game frame, whose flash reads as a
+  pale disc once it stands still.
+
+Files are overwritten in place so their GUIDs survive, and a second run is a zero diff. The first
+photograph after a domain reload came out different from every one after it - sprites not yet loaded
+at full resolution - so one picture is taken and thrown away before any are kept. Re-run after
+**Regenerate Art and Audio**, or after changing anything a picture shows; `Rebuild How To Play`
+renders them itself only if they are missing.
 
 Aiming starts on the nearest visible enemy for Attack and Skill, and on the nearest tile for Move.
 The cursor prefers a straight line in the direction pressed and falls back to the closest
@@ -1482,6 +1582,14 @@ The host therefore sets the deadline a second time at the end of `ResolveTurn`, 
 matches what it is about to send. Claimed only from the pre-turn board, the turn the last person
 fell would have given the host a five-second window and everyone else a 1.5-second one.
 
+**The screen says so.** A small notice - *"Only bots remain - fast-forwarding to the end"* - sits
+under the timer rail, centred over the board, for as long as `OnlyBotsStanding` holds and two or
+more are left (with one left the result screen is the notice). Unannounced, the clock suddenly
+running at a third of its pace looked like the game racing out of control in front of the players
+who had fallen and were watching it finish. It is a dark pill rather than bare text because it sits
+over the board's top row. Built by `Rebuild Unit Panel` (`BotsNotice`), shown by
+`BattleHUD.UpdateBotsNotice`.
+
 ## Tile inspector
 
 The panel under your unit describes whatever the pointer is over - or, while aiming by keyboard,
@@ -1505,8 +1613,8 @@ fixed side — `Ink.Warn` already means "worth noticing before it costs you". Th
 **crag** a cover line despite it being ground nobody can stand on, which would have been noise before
 and is now the most important thing about it.
 
-The line is the figure and a verb - "Provide 30% Cover", and for a crag "Blocks all passing
-projectiles". It once read "30% cover, crossed or stood in", which is the rule stated correctly and
+The line is the figure and a verb - "Provides 30% cover", and for a crag "Blocks all passing
+projectiles". The list is `TerrainLibrary.Traits`, which the guide's terrain cards read too. It once read "30% cover, crossed or stood in", which is the rule stated correctly and
 four extra words on a line you read on every tile you point at. That the figure counts both ways is what the amber is already saying, and it
 is written out once here rather than on every hover.
 
@@ -1683,7 +1791,8 @@ One panel rather than two, because they are never both wanted: the pointer is on
 place, and a second box would have to go somewhere the board currently is.
 
 The header caption says which job it is doing — **TILE** with the coordinates in the corner,
-**SKILL** with the key that casts it, and **INSPECT** over *"Hover a tile or skill"* before either.
+**SKILL** with the key that casts it, **PASSIVE** with *always on* when the pointer is on the
+passive tile, and **INSPECT** over *"Hover a tile or skill"* before any of them.
 It used to be scene text reading TILE whatever the panel held.
 
 Above the rule are the skill's numbers, one per line: **Damage, Range, Area**, in that order for
@@ -2194,6 +2303,21 @@ art**, under a scrim. The number used to be a chip in the same corner the key is
 where you put something a player is allowed to miss - and the turns left on a skill is the one
 thing about a recharging one you have to read. The tile is also the button: clicking it casts,
 because the order bar no longer has anything to click.
+
+**A passive gets a tile too**, after the class's skills - the Knight's Sword Cleave sits beside
+Shield Wall. It shows the class's `PassiveIcon` with a strip reading **PASSIVE** along its foot
+where a skill tile carries its key, and it is neither a button nor a raycast target: there is
+nothing to cast, and a tile that lit up under the pointer like its neighbours would promise that
+there was. `BattleHUD.ShowPassiveTile` slides it up against the last skill the class actually has,
+so a one-skill class shows two tiles side by side rather than a skill, a gap and the passive. A class
+with every skill slot filled *and* a passive would run it past the panel's right edge; none does,
+and the fix then is a wider panel.
+
+Resting the pointer on it hands the inspector a **PASSIVE** view - name, *always on*, and
+`ClassDef.PassiveText()`, the same words the lobby's sheet uses. Both screens read that one method
+(it moved out of `LobbyUI` for this), so the rule cannot be described two ways. Like the skill
+descriptions it is hover-only, which is one more surface for the touch rework to carry: a finger has
+no hover, and there is no key for a thing you never cast.
 
 ### Layout budget
 

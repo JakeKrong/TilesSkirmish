@@ -61,6 +61,21 @@ namespace TilesSkirmish
             Generate(seed);
         }
 
+        /// <summary>
+        /// A map laid out by hand rather than grown from a seed, bottom row first. Nothing in a match
+        /// uses it - every client rebuilds the field from the broadcast seed - but a picture of the
+        /// board that has to show real sight lines (the guide's fog page) can then ask this class,
+        /// rather than working out line of sight for itself and disagreeing with the game.
+        /// </summary>
+        public BattleMap(int width, int height, TerrainType[] layout)
+        {
+            Width = width;
+            Height = height;
+            cells = new TerrainType[width * height];
+            bfsDistance = new int[width * height];
+            for (int i = 0; i < cells.Length && layout != null && i < layout.Length; i++) cells[i] = layout[i];
+        }
+
         public int CellCount { get { return cells.Length; } }
 
         public int Index(int x, int y) { return y * Width + x; }

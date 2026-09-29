@@ -422,14 +422,23 @@ public static class UiBuilder
     /// <summary>
     /// The rules overlay, and the button in the lobby that raises it.
     ///
-    /// Built here rather than dragged because it is two columns of text inside a framed panel on
-    /// top of a full-screen scrim, and every one of those numbers wants to be readable next to the
-    /// numbers around it. The copy itself is not here - LobbyUI writes it at runtime so the cover
-    /// figures can come from TerrainLibrary rather than from a designer's memory.
+    /// A guide of pages rather than one wall of text: a contents list down the left, and each page
+    /// either a picture with text beside it or a row of cards with text under them. Both layouts are
+    /// built here and LobbyUI switches between them, so no page moves anything at runtime.
+    ///
+    /// The copy is not here - LobbyUI writes it at runtime so every figure comes from what the
+    /// simulation reads. The one bridge this routine builds is <c>guideRules</c>: the turn length,
+    /// the heal for holding and the mist's pacing live on the Match object in Game.unity, which the
+    /// lobby cannot reach, so they are copied across from there on every rebuild.
     /// </summary>
     [MenuItem("TilesSkirmish/Rebuild How To Play")]
     public static void RebuildHowToPlay()
     {
+        // Rendered before the lobby is opened: the renderer borrows the Board from Game.unity, and
+        // opening that alongside the lobby is simplest when the lobby is not yet open to be saved.
+        if (AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>(GuidePictures.Folder + "/guide_battle.png") == null)
+            GuidePictures.RenderAll();
+
         Scene scene = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
         Transform canvas = FindCanvas(scene);
         var lobby = FindBehaviour<TilesSkirmish.LobbyUI>(scene);
@@ -456,36 +465,35 @@ public static class UiBuilder
         scrimImage.raycastTarget = true;   // swallows clicks meant for the picker behind it
         scrim.SetSiblingIndex(0);
 
-        RectTransform frame = Place(panel.transform, "Frame", 0f, 0f, 1140f, 616f);
+        RectTransform frame = Place(panel.transform, "Frame", 0f, 0f, GuideWidth, GuideHeight);
         Panel(frame, canvas);
 
+        // Opaque, unlike the other panels. At their 96% the character sheet behind read through the
+        // guide's text columns as a faint second page - fine behind a board, not behind prose.
+        frame.GetComponent<Image>().color = new Color(0.13f, 0.14f, 0.18f, 1f);
         Transform frameT = frame.transform;
-        var topLeft = new Vector2(0f, 1f);
-        var topStretch = new Vector2(1f, 1f);
 
-        RectTransform header = Place(frameT, "Header", 0f, -3f, -6f, 34f, topLeft, topStretch);
+        RectTransform header = Place(frameT, "Header", 0f, -3f, -6f, 34f, TopLeft, TopStretch);
         HeaderStrip(header, frameT);
         RectTransform headerTitle = Place(header.transform, "Title", 16f, 0f, 400f, 22f,
             new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
         Label(headerTitle, display, 14, "HOW TO PLAY", TextAlignmentOptions.Left,
             new Color(0.74f, 0.71f, 0.66f));
 
-        // Two columns of 520 on a 1140 frame: 26 outside margins, 48 down the middle. The gutter is
-        // wider than the margins on purpose - it is the only thing telling the eye these are two
-        // columns rather than one very wide ragged one.
-        RectTransform left = Place(frameT, "LeftColumn", 26f, -50f, 520f, 548f, topLeft, topLeft);
-        Label(left, body, 16, "", TextAlignmentOptions.TopLeft, new Color(0.82f, 0.80f, 0.76f));
+        // The two text columns the single-page overlay had. The card layout below has columns of
+        // its own, and these would otherwise go on drawing their last text behind every page.
+        Remove(frameT, "LeftColumn");
+        Remove(frameT, "RightColumn");
 
-        RectTransform right = Place(frameT, "RightColumn", 594f, -50f, 520f, 548f, topLeft, topLeft);
-        Label(right, body, 16, "", TextAlignmentOptions.TopLeft, new Color(0.82f, 0.80f, 0.76f));
-
-        if (frameT.Find("CloseButton") == null) CloneButton(quit.gameObject, frameT, "CloseButton");
-        Place(frameT, "CloseButton", 0f, 22f, 220f, 44f, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-        SeedButtonCaption(frameT, "CloseButton", "Back");
-        Tint(canvas, "HelpButton", HelpTint);
+        GuideContents(frameT, quit, body);
+        GuidePictureLayout(frameT, canvas, body, display);
+        GuideCardLayout(frameT, canvas, body, display);
+        GuideFooter(frameT, quit, display);
 
         WireHelp(lobby, canvas);
+        CopyGuideRules(lobby);
         KeepOverlayOnTop(canvas);
+        Tint(canvas, "HelpButton", HelpTint);
 
         // Left on in the scene it would cover the lobby in the editor and confuse the next person
         // to open it. LobbyUI.Start switches it off at runtime regardless.
@@ -494,6 +502,263 @@ public static class UiBuilder
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Debug.Log("How to Play rebuilt.");
+    }
+
+    // The guide's frame, and the grid everything in it is placed on. Every x below is the distance
+    // in from the frame's left edge and every y the distance down from its top - Place matches
+    // pivot to anchor, so the numbers read that way.
+    //
+    // 1160 wide leaves 60 either side of the 1280 canvas; the contents take 224 of it, a rule at
+    // 256, and the page 872 from 272 to 1144.
+
+    const float GuideWidth = 1160f;
+    const float GuideHeight = 640f;
+    const float ContentsX = 16f;
+    const float ContentsWidth = 224f;
+    const float PageX = 272f;
+    const float PageWidth = 872f;
+    const float PageTop = -108f;
+    const float PageHeight = 470f;
+    const float FooterY = -586f;
+
+    /// <summary>432x243 is 16:9, the shape GuidePictures renders at twice this size.</summary>
+    const float PictureWidth = 432f;
+    const float PictureHeight = 243f;
+
+    const float CardRowHeight = 222f;
+
+    static readonly Vector2 TopLeft = new Vector2(0f, 1f);
+    static readonly Vector2 TopStretch = new Vector2(1f, 1f);
+
+    /// <summary>
+    /// One button per page down the left, so every page is one click away and the list says where
+    /// you are. A button rather than a label because a finger has no arrow keys.
+    /// </summary>
+    static void GuideContents(Transform frame, Transform template, TMP_FontAsset body)
+    {
+        RectTransform contents = Place(frame, "Contents", ContentsX, -50f, ContentsWidth, 500f, TopLeft, TopLeft);
+
+        var fill = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+        for (int i = 0; i < TilesSkirmish.LobbyUI.GuidePageCount; i++)
+        {
+            RectTransform chapter = Place(contents, "Chapter" + i, 0f, -i * 50f, ContentsWidth, 44f, TopLeft, TopLeft);
+
+            var image = Ensure<Image>(chapter.gameObject);
+            image.sprite = fill;
+            image.type = Image.Type.Sliced;
+            image.raycastTarget = true;
+
+            // Tinted by the button over whatever colour LobbyUI gives the row, so hover still reads
+            // on the current page's gold as well as on the slate of the rest.
+            var button = Ensure<Button>(chapter.gameObject);
+            button.targetGraphic = image;
+            button.transition = Selectable.Transition.ColorTint;
+            ColorBlock colours = button.colors;
+            colours.normalColor = new Color(0.86f, 0.86f, 0.86f, 1f);
+            colours.highlightedColor = Color.white;
+            colours.pressedColor = new Color(0.70f, 0.70f, 0.70f, 1f);
+            colours.selectedColor = colours.normalColor;
+            button.colors = colours;
+
+            // The guide steps its own pages on the arrow keys. uGUI navigation left on would move
+            // the selection between these rows on the same keypress, and Enter on the selected row
+            // would then turn to whatever page the arrows had wandered onto.
+            var none = new Navigation { mode = Navigation.Mode.None };
+            button.navigation = none;
+
+            RectTransform label = Place(chapter, "Label", 14f, 0f, ContentsWidth - 24f, 44f,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
+            Label(label, body, 17, "", TextAlignmentOptions.Left, new Color(0.82f, 0.80f, 0.76f));
+            label.GetComponent<TMP_Text>().textWrappingMode = TextWrappingModes.NoWrap;
+        }
+
+        // Nothing beyond the page count, in case the guide has shrunk since the last build.
+        for (int i = TilesSkirmish.LobbyUI.GuidePageCount; contents.Find("Chapter" + i) != null; i++)
+            Remove(contents, "Chapter" + i);
+
+        RectTransform rule = Place(frame, "ContentsRule", 256f, -50f, 1f, 578f, TopLeft, TopLeft);
+        var ruleImage = Ensure<Image>(rule.gameObject);
+        ruleImage.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        ruleImage.color = new Color(0.34f, 0.36f, 0.44f, 0.7f);
+        ruleImage.raycastTarget = false;
+    }
+
+    /// <summary>
+    /// A page with a picture: the picture top-left with a line about it under that, a tip boxed
+    /// beneath, and the page's text in a column to the right. The page title sits above both
+    /// layouts and belongs to neither, so it is built with this one and shared.
+    /// </summary>
+    static void GuidePictureLayout(Transform frame, Transform canvas, TMP_FontAsset body, TMP_FontAsset display)
+    {
+        RectTransform title = Place(frame, "PageTitle", PageX, -46f, PageWidth, 44f, TopLeft, TopLeft);
+        Label(title, display, 28, "", TextAlignmentOptions.Left, new Color(0.94f, 0.91f, 0.85f));
+
+        RectTransform titleRule = Place(frame, "PageRule", PageX, -94f, PageWidth, 1f, TopLeft, TopLeft);
+        var ruleImage = Ensure<Image>(titleRule.gameObject);
+        ruleImage.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        ruleImage.color = new Color(0.34f, 0.36f, 0.44f, 0.7f);
+        ruleImage.raycastTarget = false;
+
+        RectTransform layout = Place(frame, "PictureLayout", PageX, PageTop, PageWidth, PageHeight, TopLeft, TopLeft);
+        Transform l = layout.transform;
+
+        // A 2px rim, in the panel edge's colour, so the picture reads as set into the page rather
+        // than pasted onto it.
+        RectTransform rim = Place(l, "PictureRim", 0f, 0f, PictureWidth + 4f, PictureHeight + 4f, TopLeft, TopLeft);
+        var rimImage = Ensure<Image>(rim.gameObject);
+        rimImage.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        rimImage.color = new Color(0.40f, 0.43f, 0.52f, 1f);
+        rimImage.raycastTarget = false;
+
+        RectTransform picture = Place(l, "Picture", 2f, -2f, PictureWidth, PictureHeight, TopLeft, TopLeft);
+        var pictureImage = Ensure<Image>(picture.gameObject);
+        pictureImage.color = Color.white;
+        pictureImage.preserveAspect = true;
+        pictureImage.raycastTarget = false;
+
+        RectTransform caption = Place(l, "Caption", 0f, -(PictureHeight + 12f), PictureWidth + 4f, 40f, TopLeft, TopLeft);
+        Label(caption, body, 15, "", TextAlignmentOptions.TopLeft, new Color(0.62f, 0.61f, 0.58f));
+
+        RectTransform tip = Place(l, "Tip", 0f, -(PictureHeight + 62f), PictureWidth + 4f, 104f, TopLeft, TopLeft);
+        var tipImage = Ensure<Image>(tip.gameObject);
+        tipImage.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+        tipImage.type = Image.Type.Sliced;
+        tipImage.color = new Color(0.19f, 0.18f, 0.16f, 1f);
+        tipImage.raycastTarget = false;
+
+        RectTransform accent = Place(tip, "Accent", 0f, 0f, 4f, 0f, new Vector2(0f, 0f), new Vector2(0f, 1f));
+        var accentImage = Ensure<Image>(accent.gameObject);
+        accentImage.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        accentImage.color = new Color(0.85f, 0.68f, 0.32f, 1f);
+        accentImage.raycastTarget = false;
+
+        RectTransform tipHeading = Place(tip, "Heading", 20f, -12f, 300f, 20f, TopLeft, TopLeft);
+        Label(tipHeading, display, 13, "IN SHORT", TextAlignmentOptions.TopLeft, new Color(0.85f, 0.68f, 0.32f));
+
+        RectTransform tipText = Place(tip, "TipText", 20f, -36f, PictureWidth - 34f, 62f, TopLeft, TopLeft);
+        Label(tipText, body, 16, "", TextAlignmentOptions.TopLeft, new Color(0.86f, 0.85f, 0.82f));
+
+        // 24 of gutter after the picture's rim, then the rest of the page.
+        float besideX = PictureWidth + 28f;
+        RectTransform beside = Place(l, "Beside", besideX, 0f, PageWidth - besideX, PageHeight, TopLeft, TopLeft);
+        Label(beside, body, 16, "", TextAlignmentOptions.TopLeft, new Color(0.82f, 0.80f, 0.76f));
+    }
+
+    /// <summary>
+    /// A page of cards: up to five across the top, each a picture, a name and a few lines, with two
+    /// columns of text under the row. The row is a layout group, so the four class cards and the
+    /// five terrain cards each share the width without the page placing them.
+    /// </summary>
+    static void GuideCardLayout(Transform frame, Transform canvas, TMP_FontAsset body, TMP_FontAsset display)
+    {
+        RectTransform layout = Place(frame, "CardLayout", PageX, PageTop, PageWidth, PageHeight, TopLeft, TopLeft);
+        Transform l = layout.transform;
+
+        RectTransform row = Place(l, "Row", 0f, 0f, PageWidth, CardRowHeight, TopLeft, TopLeft);
+        var group = Ensure<HorizontalLayoutGroup>(row.gameObject);
+        group.spacing = 12f;
+        group.childAlignment = TextAnchor.UpperCenter;
+        group.childControlWidth = true;
+        group.childControlHeight = true;
+        group.childForceExpandWidth = true;
+        group.childForceExpandHeight = true;
+
+        var fill = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+        for (int i = 0; i < TilesSkirmish.LobbyUI.GuideCardSlots; i++)
+        {
+            RectTransform card = Place(row, "Card" + i, 0f, 0f, 160f, CardRowHeight, TopLeft, TopLeft);
+            var image = Ensure<Image>(card.gameObject);
+            image.sprite = fill;
+            image.type = Image.Type.Sliced;
+            image.color = new Color(0.18f, 0.19f, 0.24f, 1f);
+            image.raycastTarget = false;
+
+            RectTransform icon = Place(card, "Icon", 0f, -14f, 68f, 68f, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            var iconImage = Ensure<Image>(icon.gameObject);
+            iconImage.preserveAspect = true;
+            iconImage.raycastTarget = false;
+
+            RectTransform cardTitle = Place(card, "Title", 0f, -90f, -16f, 26f, TopLeft, TopStretch);
+            Label(cardTitle, display, 17, "", TextAlignmentOptions.Top, new Color(0.94f, 0.91f, 0.85f));
+
+            RectTransform cardCaption = Place(card, "Caption", 0f, -120f, -16f, 96f, TopLeft, TopStretch);
+            Label(cardCaption, body, 15, "", TextAlignmentOptions.Top, new Color(0.82f, 0.80f, 0.76f));
+        }
+
+        // Two columns rather than one: at this width a single line of body text runs to well past
+        // a hundred characters, which is further than an eye tracks back comfortably.
+        const float gutter = 24f;
+        float columnWidth = (PageWidth - gutter) * 0.5f;
+        float columnTop = -(CardRowHeight + 20f);
+        float columnHeight = PageHeight + columnTop;
+
+        RectTransform left = Place(l, "LeftColumn", 0f, columnTop, columnWidth, columnHeight, TopLeft, TopLeft);
+        Label(left, body, 16, "", TextAlignmentOptions.TopLeft, new Color(0.82f, 0.80f, 0.76f));
+
+        RectTransform right = Place(l, "RightColumn", columnWidth + gutter, columnTop, columnWidth, columnHeight, TopLeft, TopLeft);
+        Label(right, body, 16, "", TextAlignmentOptions.TopLeft, new Color(0.82f, 0.80f, 0.76f));
+    }
+
+    /// <summary>Back under the contents it closes, and the page buttons either side of a counter under the page.</summary>
+    static void GuideFooter(Transform frame, Transform template, TMP_FontAsset display)
+    {
+        GuideButton(frame, template, "CloseButton", "Back", ContentsX, ContentsWidth, LeaveTint);
+        GuideButton(frame, template, "PrevButton", "Previous", PageX, 180f, HelpTint);
+        GuideButton(frame, template, "NextButton", "Next", PageX + PageWidth - 180f, 180f, HelpTint);
+
+        RectTransform counter = Place(frame, "PageCounter", PageX + 180f, FooterY, PageWidth - 360f, 44f, TopLeft, TopLeft);
+        Label(counter, display, 16, "", TextAlignmentOptions.Center, new Color(0.62f, 0.61f, 0.58f));
+    }
+
+    static void GuideButton(Transform frame, Transform template, string name, string caption, float x, float width, Color tint)
+    {
+        if (frame.Find(name) == null) CloneButton(template.gameObject, frame, name);
+        Place(frame, name, x, FooterY, width, 44f, TopLeft, TopLeft);
+
+        // The clone brings the Quit button's caption rect, sized for that button. Stretched to this
+        // one, auto-size has the real width to fit into - the room row learned the same thing.
+        Transform label = frame.Find(name + "/Label");
+        if (label != null) Place(label.parent, "Label", 0f, 0f, -24f, -8f, Vector2.zero, Vector2.one);
+        SeedButtonCaption(frame, name, caption);
+        Tint(frame, name, tint);
+
+        var button = frame.Find(name).GetComponent<Button>();
+        if (button == null) return;
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+
+        // Previous on the first page and Next on the last are switched off, and the template's
+        // disabled tint was too close to its resting one to say so.
+        ColorBlock colours = button.colors;
+        colours.disabledColor = new Color(0.45f, 0.45f, 0.45f, 0.45f);
+        button.colors = colours;
+    }
+
+    /// <summary>
+    /// Copies the Match object's knobs the guide quotes into the lobby. The lobby cannot read the
+    /// Game scene at runtime, so this copy is the only way those figures reach it - which means it
+    /// is only as fresh as the last rebuild. Stale by design is still better than typed by hand.
+    /// </summary>
+    static void CopyGuideRules(TilesSkirmish.LobbyUI lobby)
+    {
+        Scene game = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Additive);
+        var match = FindBehaviour<TilesSkirmish.MatchController>(game);
+        if (match == null)
+        {
+            EditorSceneManager.CloseScene(game, true);
+            Debug.LogError("No MatchController in " + GameScene + " - the guide keeps its old figures.");
+            return;
+        }
+
+        var so = new SerializedObject(lobby);
+        SerializedProperty rules = so.FindProperty("guideRules");
+        rules.FindPropertyRelative("turnSeconds").floatValue = match.planningSeconds;
+        rules.FindPropertyRelative("holdHeal").intValue = match.waitHeal;
+        rules.FindPropertyRelative("mistEveryTurns").intValue = match.zoneShrinkEveryTurns;
+        rules.FindPropertyRelative("mistDamage").intValue = match.zoneBaseDamage;
+        rules.FindPropertyRelative("finalMistRadius").intValue = match.finalZoneRadius;
+        so.ApplyModifiedPropertiesWithoutUndo();
+
+        EditorSceneManager.CloseScene(game, true);
     }
 
     /// <summary>
@@ -529,14 +794,79 @@ public static class UiBuilder
     static void WireHelp(TilesSkirmish.LobbyUI lobby, Transform canvas)
     {
         var so = new SerializedObject(lobby);
+        const string frame = "HelpPanel/Frame/";
 
         so.FindProperty("helpButton").objectReferenceValue = Find<Button>(canvas, "HelpButton");
         so.FindProperty("helpPanel").objectReferenceValue = FindObject(canvas, "HelpPanel");
-        so.FindProperty("helpCloseButton").objectReferenceValue = Find<Button>(canvas, "HelpPanel/Frame/CloseButton");
-        so.FindProperty("helpLeftText").objectReferenceValue = Label(canvas, "HelpPanel/Frame/LeftColumn");
-        so.FindProperty("helpRightText").objectReferenceValue = Label(canvas, "HelpPanel/Frame/RightColumn");
+        so.FindProperty("helpCloseButton").objectReferenceValue = Find<Button>(canvas, frame + "CloseButton");
+        so.FindProperty("helpPrevButton").objectReferenceValue = Find<Button>(canvas, frame + "PrevButton");
+        so.FindProperty("helpNextButton").objectReferenceValue = Find<Button>(canvas, frame + "NextButton");
+        so.FindProperty("helpTitleText").objectReferenceValue = Label(canvas, frame + "PageTitle");
+        so.FindProperty("helpPageText").objectReferenceValue = Label(canvas, frame + "PageCounter");
+
+        so.FindProperty("helpPictureLayout").objectReferenceValue = FindObject(canvas, frame + "PictureLayout");
+        so.FindProperty("helpPicture").objectReferenceValue = Find<Image>(canvas, frame + "PictureLayout/Picture");
+        so.FindProperty("helpCaptionText").objectReferenceValue = Label(canvas, frame + "PictureLayout/Caption");
+        so.FindProperty("helpTip").objectReferenceValue = FindObject(canvas, frame + "PictureLayout/Tip");
+        so.FindProperty("helpTipText").objectReferenceValue = Label(canvas, frame + "PictureLayout/Tip/TipText");
+        so.FindProperty("helpBesideText").objectReferenceValue = Label(canvas, frame + "PictureLayout/Beside");
+
+        so.FindProperty("helpCardLayout").objectReferenceValue = FindObject(canvas, frame + "CardLayout");
+        so.FindProperty("helpLeftText").objectReferenceValue = Label(canvas, frame + "CardLayout/LeftColumn");
+        so.FindProperty("helpRightText").objectReferenceValue = Label(canvas, frame + "CardLayout/RightColumn");
+
+        SerializedProperty cards = so.FindProperty("helpCards");
+        cards.arraySize = TilesSkirmish.LobbyUI.GuideCardSlots;
+        for (int i = 0; i < cards.arraySize; i++)
+        {
+            string card = frame + "CardLayout/Row/Card" + i;
+            SerializedProperty element = cards.GetArrayElementAtIndex(i);
+            element.FindPropertyRelative("root").objectReferenceValue = FindObject(canvas, card);
+            element.FindPropertyRelative("icon").objectReferenceValue = Find<Image>(canvas, card + "/Icon");
+            element.FindPropertyRelative("titleText").objectReferenceValue = Label(canvas, card + "/Title");
+            element.FindPropertyRelative("captionText").objectReferenceValue = Label(canvas, card + "/Caption");
+        }
+
+        SerializedProperty chapters = so.FindProperty("helpChapterButtons");
+        SerializedProperty chapterLabels = so.FindProperty("helpChapterLabels");
+        chapters.arraySize = TilesSkirmish.LobbyUI.GuidePageCount;
+        chapterLabels.arraySize = TilesSkirmish.LobbyUI.GuidePageCount;
+        for (int i = 0; i < chapters.arraySize; i++)
+        {
+            string chapter = frame + "Contents/Chapter" + i;
+            chapters.GetArrayElementAtIndex(i).objectReferenceValue = Find<Button>(canvas, chapter);
+            chapterLabels.GetArrayElementAtIndex(i).objectReferenceValue = Label(canvas, chapter + "/Label");
+        }
+
+        // The pictures GuidePictures renders, the hall's own backdrop, and the glyphs and tiles the
+        // HUD and the board already draw with - nothing painted for the guide alone.
+        SerializedProperty art = so.FindProperty("guideArt");
+        art.FindPropertyRelative("battle").objectReferenceValue = GuideSprite(GuidePictures.Folder + "/guide_battle.png");
+        art.FindPropertyRelative("turn").objectReferenceValue = GuideSprite(GuidePictures.Folder + "/guide_turn.png");
+        art.FindPropertyRelative("cover").objectReferenceValue = GuideSprite(GuidePictures.Folder + "/guide_cover.png");
+        art.FindPropertyRelative("fog").objectReferenceValue = GuideSprite(GuidePictures.Folder + "/guide_fog.png");
+        art.FindPropertyRelative("mist").objectReferenceValue = GuideSprite(GuidePictures.Folder + "/guide_mist.png");
+        art.FindPropertyRelative("hall").objectReferenceValue = GuideSprite("Assets/Art/Backgrounds/hall.png");
+
+        string[] glyphs = { "move", "attack", "skill", "hold", "players", "range", "clock" };
+        foreach (string glyph in glyphs)
+            art.FindPropertyRelative(glyph).objectReferenceValue = GuideSprite("Assets/Art/icon_" + glyph + ".png");
+
+        // Indexed by TerrainType, the order BattleView's own terrainSprites use.
+        string[] tiles = { "plain", "forest", "rock", "water", "ruins" };
+        SerializedProperty terrain = art.FindPropertyRelative("terrain");
+        terrain.arraySize = tiles.Length;
+        for (int i = 0; i < tiles.Length; i++)
+            terrain.GetArrayElementAtIndex(i).objectReferenceValue = GuideSprite("Assets/Art/terrain_" + tiles[i] + ".png");
 
         so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static UnityEngine.Sprite GuideSprite(string path)
+    {
+        var sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>(path);
+        if (sprite == null) Debug.LogWarning("The guide has no " + path + " - run TilesSkirmish/Render Guide Pictures.");
+        return sprite;
     }
 
     static T Find<T>(Transform root, string path) where T : Component
@@ -688,6 +1018,9 @@ public static class UiBuilder
             Label(keyText, body, 13, "", TextAlignmentOptions.Center, KeyInk);
         }
 
+        PassiveTile(panel, body, topLeft);
+        BotsNotice(canvas, body);
+
         Resize(panel, 204f);
         ClearTimer(canvas);
         RaiseInspector(canvas);
@@ -695,6 +1028,70 @@ public static class UiBuilder
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Debug.Log("Rebuilt the unit panel and the inspector's stat row.");
+    }
+
+    /// <summary>
+    /// The class's passive, as a tile after its skills. Built at the slot past the last skill tile;
+    /// BattleHUD slides it up against the last skill the class actually has, so a one-skill class
+    /// shows two tiles side by side. A class with every skill slot filled and a passive as well
+    /// would run it past the panel's right edge - none does today, and the fix then is a wider
+    /// panel, not a smaller tile.
+    ///
+    /// Not a button, and not a raycast target: nothing is cast from it. Where a skill tile carries
+    /// its key in the corner, this carries a strip reading PASSIVE along its foot, so the one tile
+    /// you cannot use does not read as a skill that simply happens to be ready.
+    /// </summary>
+    static void PassiveTile(Transform panel, TMP_FontAsset body, Vector2 topLeft)
+    {
+        RectTransform tile = Place(panel, "PassiveTile",
+            180f + TilesSkirmish.ClassLibrary.MaxSkills * 54f, -122f, 48f, 48f, topLeft, topLeft);
+
+        var art = Ensure<Image>(tile.gameObject);
+        art.preserveAspect = true;
+        art.raycastTarget = false;
+
+        var foot = new Vector2(0f, 0f);
+        RectTransform strip = Place(tile, "PassiveBadge", 0f, 0f, 0f, 14f, foot, new Vector2(1f, 0f));
+        var chip = Ensure<Image>(strip.gameObject);
+        chip.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        chip.color = new Color(0.08f, 0.08f, 0.11f, 0.85f);
+        chip.raycastTarget = false;
+
+        RectTransform word = Place(strip, "Label", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+        Label(word, body, 10, "PASSIVE", TextAlignmentOptions.Center, PassiveInk);
+        word.GetComponent<TMP_Text>().characterSpacing = 4f;
+
+        tile.gameObject.SetActive(false);
+    }
+
+    /// <summary>Ink.Good, restated because the builder cannot see the runtime palette.</summary>
+    static readonly Color PassiveInk = new Color(0.56f, 0.84f, 0.58f);
+
+    /// <summary>
+    /// The notice that only bots are left standing, under the timer rail and centred over the
+    /// board. A dark pill rather than bare text: it sits over the board's top row, and text laid
+    /// straight onto terrain is text you have to hunt for. Starts switched off; BattleHUD shows it.
+    /// </summary>
+    static void BotsNotice(Transform canvas, TMP_FontAsset body)
+    {
+        Transform battle = canvas.Find("BattlePanel");
+        if (battle == null) { Debug.LogError("No BattlePanel to put the bots notice on."); return; }
+
+        var topCentre = new Vector2(0.5f, 1f);
+        RectTransform notice = Place(battle, "BotsNotice", 0f, -84f, 400f, 26f, topCentre, topCentre);
+
+        var pill = Ensure<Image>(notice.gameObject);
+        pill.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+        pill.type = Image.Type.Sliced;
+        pill.color = new Color(0.08f, 0.08f, 0.11f, 0.88f);
+        pill.raycastTarget = false;
+
+        RectTransform text = Place(notice, "Text", 0f, 0f, -16f, 0f, Vector2.zero, Vector2.one);
+        Label(text, body, 15, "", TextAlignmentOptions.Center, StatInk);
+
+        // Last among its siblings, so it draws over the board's panels rather than under them.
+        notice.SetAsLastSibling();
+        notice.gameObject.SetActive(false);
     }
 
     /// <summary>The parchment the panels write their numbers in.</summary>
@@ -1205,6 +1602,7 @@ public static class UiBuilder
         // it after the sheet was rebuilt silently nulled blurbText and resized statValues back to
         // four empty slots. Delegating means the two can no longer disagree.
         WireSheet(lobby, canvas);
+        if (canvas.Find("HelpPanel") != null) WireHelp(lobby, canvas);
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Debug.Log("Rewired LobbyUI.");
@@ -1256,6 +1654,17 @@ public static class UiBuilder
             element.FindPropertyRelative("cooldown").objectReferenceValue =
                 badge.Find("Cooldown").GetComponent<TMP_Text>();
         }
+
+        Transform passive = canvas.Find("BattlePanel/SelfPanel/PassiveTile");
+        if (passive == null) Debug.LogError("No PassiveTile - run Rebuild Unit Panel.");
+        SerializedProperty passiveTile = so.FindProperty("passiveTile");
+        passiveTile.FindPropertyRelative("root").objectReferenceValue = passive != null ? passive.gameObject : null;
+        passiveTile.FindPropertyRelative("icon").objectReferenceValue = passive != null ? passive.GetComponent<Image>() : null;
+        passiveTile.FindPropertyRelative("keyLabel").objectReferenceValue =
+            passive != null ? Label(passive, "PassiveBadge/Label") : null;
+
+        so.FindProperty("botsNotice").objectReferenceValue = FindObject(canvas, "BattlePanel/BotsNotice");
+        SetText(so, canvas, "botsNoticeText", "BattlePanel/BotsNotice/Text");
 
         SetText(so, canvas, "inspectHeaderText", "BattlePanel/InspectPanel/Header/Title");
         SetText(so, canvas, "inspectTitleText", "BattlePanel/InspectPanel/Coords");

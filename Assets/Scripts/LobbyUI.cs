@@ -80,9 +80,91 @@ namespace TilesSkirmish
         /// <summary>The whole overlay, scrim included. Switched off until asked for.</summary>
         public GameObject helpPanel;
 
-        /// <summary>The two text columns. Filled at runtime - see <see cref="FillHelp"/>.</summary>
+        [Tooltip("The contents list down the guide's left edge, one button per page. Clicking one " +
+                 "turns straight to it.")]
+        public Button[] helpChapterButtons;
+        public TMP_Text[] helpChapterLabels;
+
+        public TMP_Text helpTitleText;
+
+        [Tooltip("Where you are in the guide - \"3 / 10\" - between the two page buttons.")]
+        public TMP_Text helpPageText;
+        public Button helpPrevButton;
+        public Button helpNextButton;
+
+        [Tooltip("A picture page: the picture, a line about it, a tip under that, and the text beside it.")]
+        public GameObject helpPictureLayout;
+        public Image helpPicture;
+        public TMP_Text helpCaptionText;
+        public GameObject helpTip;
+        public TMP_Text helpTipText;
+        public TMP_Text helpBesideText;
+
+        [Tooltip("A card page: a row of cards across the top and two columns of text under them.")]
+        public GameObject helpCardLayout;
+        public GuideCard[] helpCards;
+
+        /// <summary>The two columns under the cards. Filled at runtime - see <see cref="FillHelp"/>.</summary>
         public TMP_Text helpLeftText;
         public TMP_Text helpRightText;
+
+        /// <summary>One card in a row of them: a picture, a name, and a few lines under it.</summary>
+        [System.Serializable]
+        public class GuideCard
+        {
+            public GameObject root;
+            public Image icon;
+            public TMP_Text titleText;
+            public TMP_Text captionText;
+        }
+
+        /// <summary>
+        /// The pictures and glyphs the guide shows. Every one is an asset the game already draws with
+        /// or one rendered from those - see TilesSkirmish/Render Guide Pictures - so what the guide
+        /// shows is what the board looks like.
+        /// </summary>
+        [System.Serializable]
+        public class GuideArt
+        {
+            public Sprite battle;
+            public Sprite hall;
+            public Sprite turn;
+            public Sprite cover;
+            public Sprite fog;
+            public Sprite mist;
+
+            public Sprite move;
+            public Sprite attack;
+            public Sprite skill;
+            public Sprite hold;
+            public Sprite players;
+            public Sprite range;
+            public Sprite clock;
+
+            [Tooltip("Indexed by TerrainType, as the board's own terrain sprites are.")]
+            public Sprite[] terrain;
+        }
+
+        public GuideArt guideArt = new GuideArt();
+
+        /// <summary>
+        /// The numbers the guide quotes that live on the Match object in the Game scene, which the
+        /// lobby cannot reach at runtime. Rebuild How To Play copies them across, so they are the
+        /// scene's own figures rather than ones typed from memory - but only as of that rebuild.
+        /// </summary>
+        [System.Serializable]
+        public class GuideRules
+        {
+            public float turnSeconds = 5f;
+            public int holdHeal = 2;
+            public int mistEveryTurns = 3;
+            public int mistDamage = 5;
+            public int finalMistRadius = 0;
+        }
+
+        [Tooltip("Copied from the Match object by TilesSkirmish/Rebuild How To Play. Re-run it after " +
+                 "changing the turn length, the heal for holding or the mist's pacing there.")]
+        public GuideRules guideRules = new GuideRules();
 
         /// <summary>Character description. Belongs to the class, not to its skill, so it sits outside the skill card.</summary>
         public TMP_Text blurbText;
@@ -187,6 +269,15 @@ namespace TilesSkirmish
 
             if (helpButton != null) helpButton.onClick.AddListener(delegate { ShowHelp(true); });
             if (helpCloseButton != null) helpCloseButton.onClick.AddListener(delegate { ShowHelp(false); });
+            if (helpPrevButton != null) helpPrevButton.onClick.AddListener(delegate { TurnPage(-1); });
+            if (helpNextButton != null) helpNextButton.onClick.AddListener(delegate { TurnPage(1); });
+            if (helpChapterButtons != null)
+                for (int i = 0; i < helpChapterButtons.Length; i++)
+                {
+                    int page = i;
+                    if (helpChapterButtons[i] != null)
+                        helpChapterButtons[i].onClick.AddListener(delegate { ShowPage(page, true); });
+                }
             FillHelp();
             ShowHelp(false);
 
@@ -216,6 +307,28 @@ namespace TilesSkirmish
             if (helpCloseButton == null) missing.Add("helpCloseButton");
             if (helpLeftText == null) missing.Add("helpLeftText");
             if (helpRightText == null) missing.Add("helpRightText");
+            if (helpTitleText == null) missing.Add("helpTitleText");
+            if (helpPageText == null) missing.Add("helpPageText");
+            if (helpPrevButton == null) missing.Add("helpPrevButton");
+            if (helpNextButton == null) missing.Add("helpNextButton");
+            if (helpPictureLayout == null) missing.Add("helpPictureLayout");
+            if (helpPicture == null) missing.Add("helpPicture");
+            if (helpCaptionText == null) missing.Add("helpCaptionText");
+            if (helpTip == null) missing.Add("helpTip");
+            if (helpTipText == null) missing.Add("helpTipText");
+            if (helpBesideText == null) missing.Add("helpBesideText");
+            if (helpCardLayout == null) missing.Add("helpCardLayout");
+            if (helpCards == null || helpCards.Length == 0) missing.Add("helpCards");
+            else
+                for (int i = 0; i < helpCards.Length; i++)
+                    if (helpCards[i] == null || helpCards[i].root == null)
+                        missing.Add("helpCards[" + i + "]");
+
+            // One button per page, so a page added to the guide without a rebuild would be one
+            // the contents list cannot reach.
+            int chapters = helpChapterButtons == null ? 0 : helpChapterButtons.Length;
+            if (chapters < GuidePageCount) missing.Add("helpChapterButtons (" + chapters + " of " + GuidePageCount + ")");
+            if (guideArt == null || guideArt.battle == null) missing.Add("guideArt");
             if (codeInput == null) missing.Add("codeInput");
             if (roomButton == null) missing.Add("roomButton");
             if (roomButtonLabel == null) missing.Add("roomButtonLabel");
@@ -240,21 +353,177 @@ namespace TilesSkirmish
                 field.DeactivateInputField();
                 if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
             }
+
+            // Opens where it was left, so a player who closed it to try something and came back is
+            // still on the page they were reading.
+            ShowPage(helpPage, false);
         }
 
+        // ================================================================ the guide
+        //
+        // Ten pages, each either a picture with text beside it or a row of cards with text under
+        // them. The copy is written here rather than in the builder, and every number in it is read
+        // from what the simulation reads - the class assets, TerrainLibrary, RoomCode, and the
+        // Match object's knobs by way of guideRules - for the reason the character sheet derives
+        // its rows: a rules page that disagrees with the rules is worse than no rules page at all.
+        // The prose around the numbers is authored, because nothing reads prose during a turn.
+
+        /// <summary>Pages in the guide. The builder makes one contents button per page, so they have to agree.</summary>
+        public const int GuidePageCount = 10;
+
+        /// <summary>Cards a page can hold. The builder makes this many slots.</summary>
+        public const int GuideCardSlots = 5;
+
+        class GuidePage
+        {
+            public string Title;
+
+            public Sprite Picture;
+            public string Caption;
+            public string Tip;
+            public string Beside;
+
+            /// <summary>Non-null makes this a card page, which ignores the four fields above.</summary>
+            public GuideCardData[] Cards;
+            public string Left;
+            public string Right;
+        }
+
+        struct GuideCardData
+        {
+            public Sprite Icon;
+
+            /// <summary>A white glyph, tinted to the sheet's gold. Portraits and tiles carry their own colour.</summary>
+            public bool Glyph;
+            public string Title;
+            public string Caption;
+        }
+
+        GuidePage[] guide;
+        int helpPage;
+
+        static readonly Color GlyphTint = new Color(0.85f, 0.72f, 0.42f, 1f);
+        static readonly Color ChapterIdle = new Color(0.16f, 0.17f, 0.22f, 1f);
+        static readonly Color ChapterCurrent = new Color(0.30f, 0.26f, 0.18f, 1f);
+
         /// <summary>
-        /// Fills the rules overlay.
-        ///
-        /// The cover figures are read out of <see cref="TerrainLibrary"/> rather than typed in,
-        /// for the same reason the character sheet derives its ability rows from the class asset:
-        /// a rules page that disagrees with the rules is worse than no rules page at all. Only the
-        /// numbers a balance pass would actually move are generated - the prose around them is
-        /// authored, because nothing reads prose during a turn.
+        /// Builds the pages. Once, at Start: the class assets and the rules they quote do not change
+        /// while the lobby is up, and the picture pages hold sprites rather than anything that moves.
         /// </summary>
         void FillHelp()
         {
-            if (helpLeftText != null) helpLeftText.text = HelpLeft();
-            if (helpRightText != null) helpRightText.text = HelpRight();
+            guide = new[]
+            {
+                GoalPage(), HallPage(), TurnPage(), OrdersPage(), FightersPage(),
+                TerrainPage(), CoverPage(), SightPage(), MistPage(), ControlsPage(),
+            };
+
+            if (guide.Length != GuidePageCount)
+                Debug.LogError("The guide has " + guide.Length + " pages but GuidePageCount says "
+                               + GuidePageCount + ". Change the constant and re-run Rebuild How To Play.");
+
+            for (int i = 0; helpChapterLabels != null && i < helpChapterLabels.Length; i++)
+            {
+                bool used = i < guide.Length;
+                if (helpChapterButtons != null && i < helpChapterButtons.Length && helpChapterButtons[i] != null)
+                    helpChapterButtons[i].gameObject.SetActive(used);
+                if (used && helpChapterLabels[i] != null)
+                    helpChapterLabels[i].text = Ink.Tint(Ink.Mute, (i + 1) + "   ") + guide[i].Title;
+            }
+        }
+
+        void TurnPage(int step)
+        {
+            ShowPage(helpPage + step, true);
+        }
+
+        /// <summary>
+        /// Lays one page into the overlay. Stops at either end rather than wrapping: a guide that
+        /// jumps from the last page back to the first reads as having started over.
+        /// </summary>
+        void ShowPage(int index, bool sound)
+        {
+            if (guide == null || guide.Length == 0) return;
+
+            index = Mathf.Clamp(index, 0, guide.Length - 1);
+            if (sound && index != helpPage) AudioBank.PlayUiMove();
+            helpPage = index;
+
+            GuidePage page = guide[index];
+            bool cards = page.Cards != null;
+
+            if (helpTitleText != null) helpTitleText.text = page.Title;
+            if (helpPageText != null) helpPageText.text = (index + 1) + "  /  " + guide.Length;
+            if (helpPrevButton != null) helpPrevButton.interactable = index > 0;
+            if (helpNextButton != null) helpNextButton.interactable = index < guide.Length - 1;
+
+            if (helpPictureLayout != null) helpPictureLayout.SetActive(!cards);
+            if (helpCardLayout != null) helpCardLayout.SetActive(cards);
+
+            if (cards)
+            {
+                for (int i = 0; helpCards != null && i < helpCards.Length; i++)
+                {
+                    GuideCard slot = helpCards[i];
+                    if (slot == null || slot.root == null) continue;
+
+                    // The row lays the cards out itself, so switching the spares off is what lets
+                    // four cards share the width five would.
+                    bool used = i < page.Cards.Length;
+                    slot.root.SetActive(used);
+                    if (!used) continue;
+
+                    GuideCardData data = page.Cards[i];
+                    if (slot.icon != null)
+                    {
+                        slot.icon.sprite = data.Icon;
+                        slot.icon.enabled = data.Icon != null;
+                        slot.icon.color = data.Glyph ? GlyphTint : Color.white;
+                    }
+                    if (slot.titleText != null) slot.titleText.text = data.Title;
+                    if (slot.captionText != null) slot.captionText.text = data.Caption;
+                }
+
+                if (helpLeftText != null) helpLeftText.text = page.Left;
+                if (helpRightText != null) helpRightText.text = page.Right;
+            }
+            else
+            {
+                if (helpPicture != null)
+                {
+                    helpPicture.sprite = page.Picture;
+                    helpPicture.enabled = page.Picture != null;
+                }
+                if (helpCaptionText != null) helpCaptionText.text = "<i>" + page.Caption + "</i>";
+                if (helpTip != null) helpTip.SetActive(!string.IsNullOrEmpty(page.Tip));
+                if (helpTipText != null) helpTipText.text = page.Tip;
+                if (helpBesideText != null) helpBesideText.text = page.Beside;
+            }
+
+            for (int i = 0; helpChapterButtons != null && i < helpChapterButtons.Length; i++)
+            {
+                if (helpChapterButtons[i] == null) continue;
+                bool current = i == index;
+
+                if (helpChapterButtons[i].image != null)
+                    helpChapterButtons[i].image.color = current ? ChapterCurrent : ChapterIdle;
+                if (helpChapterLabels != null && i < helpChapterLabels.Length && helpChapterLabels[i] != null)
+                    helpChapterLabels[i].color = current ? selectedColor : new Color(0.82f, 0.80f, 0.76f);
+            }
+        }
+
+        /// <summary>Keys while the guide is up. It owns the keyboard - see <see cref="Update"/>.</summary>
+        void HandleGuideKeys()
+        {
+            if (Input.GetKeyDown(KeyCode.Escape)) ShowHelp(false);
+            else if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.UpArrow)
+                     || Input.GetKeyDown(KeyCode.PageUp))
+                TurnPage(-1);
+            else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.DownArrow)
+                     || Input.GetKeyDown(KeyCode.PageDown))
+                TurnPage(1);
+            else if (Input.GetKeyDown(KeyCode.Home)) ShowPage(0, true);
+            else if (Input.GetKeyDown(KeyCode.End)) ShowPage(GuidePageCount - 1, true);
         }
 
         static string Heading(string text)
@@ -265,6 +534,67 @@ namespace TilesSkirmish
         static string Key(string key)
         {
             return Ink.Loud(Ink.Keys, "[" + key + "]");
+        }
+
+        static GuideCardData Card(Sprite icon, bool glyph, string title, string caption)
+        {
+            return new GuideCardData { Icon = icon, Glyph = glyph, Title = title, Caption = caption };
+        }
+
+        /// <summary>Small counts in words, which read better in a sentence than digits do.</summary>
+        static string Count(int n)
+        {
+            string[] words = { "no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten" };
+            return n >= 0 && n < words.Length ? words[n] : n.ToString();
+        }
+
+        static string Seconds(float seconds)
+        {
+            int whole = Mathf.RoundToInt(seconds);
+            return Mathf.Approximately(seconds, whole) ? Count(whole) : seconds.ToString("0.#");
+        }
+
+        /// <summary>
+        /// The classes the guide may mention. Counts to PublicCount, never to Count: the hidden
+        /// class is found by typing his name, and a rules page listing him would be the secret
+        /// printed on the menu.
+        /// </summary>
+        static IEnumerable<ClassDef> PublicClasses()
+        {
+            ClassDef[] all = ClassLibrary.All;
+            for (int i = 0; i < ClassLibrary.PublicCount && i < all.Length; i++)
+                yield return all[i];
+        }
+
+        /// <summary>Every public skill a test picks out, in the skill colour, joined as a list.</summary>
+        static string SkillsWhere(System.Func<SkillDef, bool> test)
+        {
+            var names = new List<string>();
+            foreach (ClassDef def in PublicClasses())
+                for (int slot = 0; slot < def.SkillCount; slot++)
+                {
+                    SkillDef skill = def.SkillAt(slot);
+                    if (skill != null && test(skill)) names.Add(Ink.Loud(Ink.Cool, skill.Name));
+                }
+
+            if (names.Count <= 1) return names.Count == 1 ? names[0] : string.Empty;
+            return string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " and " + names[names.Count - 1];
+        }
+
+        /// <summary>The first public skill of a kind, with the class holding it, or null.</summary>
+        static SkillDef FindSkill(SkillKind kind, out ClassDef owner)
+        {
+            foreach (ClassDef def in PublicClasses())
+                for (int slot = 0; slot < def.SkillCount; slot++)
+                {
+                    SkillDef skill = def.SkillAt(slot);
+                    if (skill == null || skill.Kind != kind) continue;
+                    owner = def;
+                    return skill;
+                }
+
+            owner = null;
+            return null;
         }
 
         /// <summary>The cover table, built from the terrain rules the simulation actually reads.</summary>
@@ -282,74 +612,397 @@ namespace TilesSkirmish
             return string.Join(Ink.Tint(Ink.Mute, "   -   "), parts.ToArray());
         }
 
-        static string HelpLeft()
+        // ---------------------------------------------------------------- pages
+
+        GuidePage GoalPage()
         {
             var sb = new StringBuilder();
-
-            sb.Append(Heading("THE GOAL"));
-            sb.AppendLine("Everyone musters on one grid. The mists close in, and the last fighter "
-                          + "standing takes the field.");
+            sb.Append(Heading("A BATTLE ROYALE ON TILES"));
+            sb.AppendLine("Up to " + Count(RoomCode.MaxPlayers) + " fighters muster on one field, each one of "
+                          + Count(ClassLibrary.PublicCount) + " classes with its own weapon and skills. There "
+                          + "are no teams: everyone else on the board is an enemy.");
             sb.AppendLine();
-
-            sb.Append(Heading("A TURN IS FIVE SECONDS"));
-            sb.AppendLine("Choose one order, then choose the tile to aim it at. When the clock runs "
-                          + "out, every player's order resolves at the " + Ink.Bold("same instant")
-                          + " - nobody goes first.");
+            sb.Append(Heading("LAST ONE STANDING"));
+            sb.AppendLine("The match ends when a single fighter is left alive. Outfight the others, outlast "
+                          + "them, or simply be the one still standing when the mist has taken the rest.");
             sb.AppendLine();
-            sb.AppendLine("Orders are given blind, so plan around what the rules promise rather than "
-                          + "what you hope. Two fighters stepping into one tile settle it by "
-                          + Ink.Bold("Strength") + ": the stronger takes it, the other stays put, and "
-                          + "equal Strength means neither moves.");
+            sb.Append(Heading("THE MIST CLOSES IN"));
+            sb.AppendLine("Safe ground shrinks as the match goes on, and standing outside it costs health every "
+                          + "turn - so everyone is driven toward the middle, and toward each other.");
             sb.AppendLine();
+            sb.Append(Heading("NOBODY WAITS THEIR TURN"));
+            sb.Append("Every player gives an order in the same " + Seconds(guideRules.turnSeconds)
+                      + "-second window, and all of them resolve at " + Ink.Bold("the same instant") + ".");
 
-            sb.Append(Heading("YOUR ORDERS"));
-            sb.AppendLine(Key("Q") + " " + Ink.Bold("Move") + Ink.Tint(Ink.Mute, " - one tile, any of the eight directions."));
-            sb.AppendLine(Key("W") + " " + Ink.Bold("Attack") + Ink.Tint(Ink.Mute, " - strike a tile within your reach. Counting range, every second diagonal step counts as two."));
-            sb.AppendLine(Key("E") + " " + Key("R") + " " + Ink.Bold("Skills")
-                          + Ink.Tint(Ink.Mute, " - what your class can do that nobody else can, each on its own cooldown."));
-            sb.AppendLine(Key("Space") + " " + Ink.Bold("Hold") + Ink.Tint(Ink.Mute, " - stand fast and recover health."));
-            sb.AppendLine();
-            sb.Append("Pick the order, then the tile. Arrow keys move a cursor and " + Key("Enter")
-                      + " commits it, so a mouse is never required.");
-
-            return sb.ToString();
+            return new GuidePage
+            {
+                Title = "The Goal",
+                Picture = guideArt.battle,
+                Caption = "A turn in full swing: every fighter's order lands at once.",
+                Tip = "New here? " + Ink.Bold("A Turn") + " and " + Ink.Bold("Your Orders")
+                      + " are all you need for a first match.",
+                Beside = sb.ToString(),
+            };
         }
 
-        static string HelpRight()
+        GuidePage HallPage()
         {
             var sb = new StringBuilder();
-
-            sb.Append(Heading("TERRAIN STOPS ARROWS"));
-            sb.AppendLine("Cover is what stops a shot - not what you can see. Every tile the shot "
-                          + "crosses adds its cover, and so does the tile you are aiming at. Reach "
-                          + Ink.Loud(Ink.Bad, "100%") + " and the shot cannot be taken at all.");
+            sb.Append(Heading("PICK A FIGHTER"));
+            sb.AppendLine("Choose a class on the main page. The sheet beside it lists its health, strength and "
+                          + "sight, and every ability with its real numbers.");
             sb.AppendLine();
+            sb.Append(Heading("ENTER THE HALL"));
+            sb.AppendLine(Ink.Bold("Enter the Hall") + " seats you in the first public hall with room - up to "
+                          + Count(RoomCode.MaxPlayers) + " fighters each. To play with friends, press "
+                          + Ink.Bold("Create Private Room") + " and share the " + Count(RoomCode.Length)
+                          + "-character code. They type it into the room code box and press "
+                          + Ink.Bold("Join Room") + ".");
+            sb.AppendLine();
+            sb.Append(Heading("CALL THE MUSTER"));
+            sb.Append("Anyone in the hall may start the match once two fighters are present. "
+                      + Ink.Bold("Add a Bot") + " fills a seat with a computer fighter, so one player and one bot "
+                      + "are enough. Arrive while a match is on and you watch until the next muster.");
+
+            return new GuidePage
+            {
+                Title = "The Great Hall",
+                Picture = guideArt.hall,
+                Caption = "The Great Hall, where fighters gather before the muster.",
+                Tip = "Try a few rounds against bots first. They fight by the same rules, and nobody minds "
+                      + "you learning.",
+                Beside = sb.ToString(),
+            };
+        }
+
+        GuidePage TurnPage()
+        {
+            // The skills that are a way of moving, read off their kind, so the sentence names what a
+            // player will actually find on the sheet and drops one that stops being a move.
+            string travel = SkillsWhere(s => s.Kind == SkillKind.Dash || s.Kind == SkillKind.Teleport
+                                             || s.Kind == SkillKind.Vanish);
+
+            var sb = new StringBuilder();
+            sb.Append(Heading("ONE ORDER, THEN A TILE"));
+            sb.AppendLine("Each turn you have " + Seconds(guideRules.turnSeconds) + " seconds to pick an order and "
+                          + "the tile to aim it at. Give no order and your fighter holds.");
+            sb.AppendLine();
+            sb.Append(Heading("EVERYONE AT ONCE"));
+            sb.AppendLine("When the clock runs out, every order resolves together, always in the same "
+                          + "sequence: guards go up, fighters move, attacks and skills land, the mist bites.");
+            sb.AppendLine();
+            sb.Append(Heading("MOVES ALWAYS COME FIRST"));
+            sb.AppendLine("Every fighter finishes moving before " + Ink.Bold("any attack or skill lands")
+                          + (travel.Length > 0 ? " - " + travel + " included" : string.Empty)
+                          + ". A blow strikes whoever stands on its tile once the moving is done: step off "
+                          + "and it hits empty ground, step on and it hits you. Damage is dealt all at once, "
+                          + "so a fighter who falls still lands their own blow.");
+            sb.AppendLine();
+            sb.Append(Heading("TWO FIGHTERS, ONE TILE"));
+            sb.Append("If both step into the same tile, the higher " + Ink.Bold("Strength") + " takes it and the "
+                      + "other stays put. Equal Strength and neither moves. Strength never pushes anyone off "
+                      + "a tile they stay on.");
+
+            return new GuidePage
+            {
+                Title = "A Turn",
+                Picture = guideArt.turn,
+                Caption = "Your fighter wears the gold ring. Pick Move and the tiles it can reach light up.",
+                Tip = "Moves resolve before attacks and skills. Step off a tile and whatever was aimed at it "
+                      + "lands on empty ground.",
+                Beside = sb.ToString(),
+            };
+        }
+
+        GuidePage OrdersPage()
+        {
+            // "One tile" only while it is true of every class; the sentence would lie the moment one
+            // class walked further, so then it points at the sheet instead.
+            int step = -1;
+            foreach (ClassDef def in PublicClasses())
+                step = step < 0 || step == def.MoveRange ? def.MoveRange : 0;
+            string walk = step > 0
+                ? "Step " + Count(step) + (step == 1 ? " tile" : " tiles") + ", in any of the eight directions."
+                : "Walk, in any of the eight directions. How far is on your class's sheet.";
+
+            var left = new StringBuilder();
+            left.Append(Heading("AIMING"));
+            left.AppendLine("Pick an order, then its tile: click the tile, or steer the cursor with the arrow "
+                            + "keys and press " + Key("Enter") + ". The tiles you may choose light up, and a "
+                            + "dotted line runs to the one you are pointing at.");
+            left.AppendLine();
+            left.Append(Heading("CHANGING YOUR MIND"));
+            left.Append(Key("Esc") + " drops an aim you have not committed. A committed order stays in until "
+                        + "you pick a different one.");
+
+            var right = new StringBuilder();
+            right.Append(Heading("RANGE"));
+            right.AppendLine("Reach is counted in steps, and every second diagonal step counts as two - so a long "
+                             + "reach is a rough circle rather than a square.");
+            right.AppendLine();
+            right.Append(Heading("SKILLS"));
+            right.Append("Point at a skill in your panel to see its reach, damage and area before you use it. A "
+                         + "number over its picture counts the turns until it is ready again.");
+
+            return new GuidePage
+            {
+                Title = "Your Orders",
+                Cards = new[]
+                {
+                    Card(guideArt.move, true, "Move", Key("Q") + "\n" + walk
+                         + Ink.Tint(Ink.Mute, " Always before any attack.")),
+                    Card(guideArt.attack, true, "Attack", Key("W") + "\nStrike a tile within reach of your weapon."),
+                    Card(guideArt.skill, true, "Skills", Key("E") + " " + Key("R")
+                         + "\nYour class's own abilities. Each needs turns to recover after use."),
+                    Card(guideArt.hold, true, "Hold", Key("Space") + "\nStand fast and recover "
+                         + Ink.Loud(Ink.Good, guideRules.holdHeal.ToString()) + " health, if nothing hits you."),
+                },
+                Left = left.ToString(),
+                Right = right.ToString(),
+            };
+        }
+
+        GuidePage FightersPage()
+        {
+            var cards = new List<GuideCardData>();
+            foreach (ClassDef def in PublicClasses())
+            {
+                var caption = new StringBuilder();
+                caption.AppendLine(Ink.Loud(Ink.Good, def.MaxHp.ToString()) + Ink.Tint(Ink.Mute, " health   ")
+                                   + Ink.Loud(Ink.Warn, def.Strength.ToString()) + Ink.Tint(Ink.Mute, " str   ")
+                                   + Ink.Loud(Ink.Cool, def.Vision.ToString()) + Ink.Tint(Ink.Mute, " sight"));
+                caption.AppendLine(Ink.Tint(Ink.Mute, "Attack ") + Ink.Loud(Ink.Bad, def.AttackDamage.ToString())
+                                   + Ink.Tint(Ink.Mute, " at range ") + Ink.Loud(Ink.Cool, def.AttackRange.ToString()));
+
+                var skills = new List<string>();
+                for (int slot = 0; slot < def.SkillCount; slot++)
+                    skills.Add(Ink.Loud(Ink.Cool, def.SkillAt(slot).Name));
+                caption.Append(string.Join(Ink.Tint(Ink.Mute, "  -  "), skills.ToArray()));
+
+                if (def.Passive != PassiveKind.None)
+                    caption.Append("\n" + Ink.Loud(Ink.Good, def.PassiveName) + Ink.Tint(Ink.Mute, " passive"));
+
+                cards.Add(Card(def.Icon, false, def.Name, caption.ToString()));
+            }
+
+            var left = new StringBuilder();
+            left.Append(Heading("HEALTH, STRENGTH, SIGHT"));
+            left.Append(Ink.Bold("Health") + " is the damage you can take before you fall. " + Ink.Bold("Strength")
+                        + " decides who wins a tile two fighters step into - and nothing else. " + Ink.Bold("Sight")
+                        + " is how many tiles you can see, though woods and crags still block the view.");
+
+            var right = new StringBuilder();
+            right.Append(Heading("READ THE SHEET"));
+            right.Append("Pick a class on the main page and its sheet shows every ability in full: damage, reach, "
+                         + "area, and how many turns it needs to recover. Reach, toughness and sight are traded "
+                         + "against each other. There is no best class, only a plan.");
+
+            return new GuidePage
+            {
+                Title = "The Fighters",
+                Cards = cards.ToArray(),
+                Left = left.ToString(),
+                Right = right.ToString(),
+            };
+        }
+
+        GuidePage TerrainPage()
+        {
+            TerrainType[] kinds = { TerrainType.Plain, TerrainType.Forest, TerrainType.Ruins, TerrainType.Water, TerrainType.Rock };
+            var cards = new GuideCardData[kinds.Length];
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                Sprite tile = guideArt.terrain != null && (int)kinds[i] < guideArt.terrain.Length
+                    ? guideArt.terrain[(int)kinds[i]] : null;
+                cards[i] = Card(tile, false, TerrainLibrary.Name(kinds[i]), TerrainLibrary.Traits(kinds[i]));
+            }
+
+            var left = new StringBuilder();
+            left.Append(Heading("EVERY FIELD IS DIFFERENT"));
+            left.AppendLine("Each match lays out a fresh field from these kinds of ground. Nobody can cross a crag "
+                            + "or water, so the paths between them matter.");
+            left.AppendLine();
+            left.Append(Heading("HIDING IN THE WOODS"));
+            left.Append("Woods block the view through them, and an enemy standing in the woods is drawn faded "
+                        + "even when you can see the tile.");
+
+            var right = new StringBuilder();
+            right.Append(Heading("READ THE TILE FIRST"));
+            right.Append("Point at any tile - or move the cursor onto it - and the tile inspector beside your "
+                         + "fighter names the ground, lists these rules, and says who is standing there and "
+                         + "how many tiles away it is.");
+
+            return new GuidePage
+            {
+                Title = "Terrain",
+                Cards = cards,
+                Left = left.ToString(),
+                Right = right.ToString(),
+            };
+        }
+
+        GuidePage CoverPage()
+        {
+            var sb = new StringBuilder();
+            sb.Append(Heading("COVER STOPS SHOTS"));
+            sb.AppendLine("Every tile a shot passes over adds its cover, and so does the tile it lands on:");
             sb.AppendLine(CoverLine());
+            sb.AppendLine("The total comes off the damage. At " + Ink.Loud(Ink.Bad, "100%") + " the shot never arrives.");
             sb.AppendLine();
-            sb.AppendLine("The square you fire " + Ink.Bold("from") + " never counts. Cover is something "
-                          + "you put between yourself and an archer, not something you stand in and "
-                          + "wear - and at arm's length there is nothing in between, so a sword hardly "
-                          + "notices it.");
-            sb.AppendLine();
+            sb.Append(Heading("YOUR OWN TILE NEVER COUNTS"));
+            sb.AppendLine("Cover is what stands between you and the shooter, not what you stand in. At arm's "
+                          + "length nothing is between, so only the target's own tile counts.");
 
+            // Read off the skills rather than named here, so a skill that stops piercing cover drops
+            // out of the sentence instead of being wrongly promised.
+            string ignoring = SkillsWhere(s => s.Damage > 0 && s.Cover == CoverRule.Ignored);
+            string above = SkillsWhere(s => s.Damage > 0 && s.Cover == CoverRule.FromAbove);
+            if (ignoring.Length > 0 || above.Length > 0)
+            {
+                sb.AppendLine();
+                sb.Append(Heading("SOME BLOWS IGNORE IT"));
+                if (ignoring.Length > 0) sb.Append(ignoring + " pays cover no attention at all. ");
+                if (above.Length > 0)
+                    sb.Append(above + " fall from above, so only cover on the tile they land on counts.");
+                sb.AppendLine();
+            }
+
+            sb.AppendLine();
+            sb.Append(Heading("SEE IT BEFORE YOU SHOOT"));
+            sb.Append("While you aim, the target tile shows what cover will take off - or "
+                      + Ink.Loud(Ink.Bad, "blocked") + " if the shot cannot get there.");
+
+            return new GuidePage
+            {
+                Title = "Cover",
+                Picture = guideArt.cover,
+                Caption = "Aiming through woods at an enemy in the ruins: both tiles take their share.",
+                Tip = "Behind woods or ruins you are a poor target. Beside an enemy, only the tile you stand on "
+                      + "still helps.",
+                Beside = sb.ToString(),
+            };
+        }
+
+        GuidePage SightPage()
+        {
+            var sb = new StringBuilder();
             sb.Append(Heading("YOU SEE WHAT YOUR FIGHTER SEES"));
-            sb.AppendLine("Woods and crags block line of sight, and an enemy is drawn only while "
-                          + "genuinely visible. You can still shoot at ground you cannot see - you "
-                          + "simply will not know what is standing on it.");
+            sb.AppendLine("Your view reaches as many tiles as your Sight, and woods and crags block it. Ground "
+                          + "you have seen stays on the map, dimmed, but fighters are shown only while you can "
+                          + "actually see them.");
             sb.AppendLine();
+            sb.Append(Heading("SHOOTING BLIND"));
+            sb.AppendLine("You may still aim at ground you cannot see. What is standing there, you find out "
+                          + "when the blow lands.");
 
-            sb.Append(Heading("THE MISTS"));
-            sb.AppendLine("Safe ground shrinks every few turns, and standing outside it costs health "
-                          + "every single turn. The board marks the wall you must not step past, and "
-                          + "warns you the turn before it moves.");
+            ClassDef scoutOwner, hideOwner;
+            SkillDef scout = FindSkill(SkillKind.Scout, out scoutOwner);
+            SkillDef hide = FindSkill(SkillKind.Vanish, out hideOwner);
+            if (scout != null || hide != null)
+            {
+                sb.AppendLine();
+                sb.Append(Heading("EYES ELSEWHERE"));
+                if (scout != null)
+                    sb.Append("The " + scoutOwner.Name + "'s " + Ink.Loud(Ink.Cool, scout.Name)
+                              + " watches everything within " + Count(scout.Radius) + " tiles of where it lands. ");
+                if (hide != null)
+                    sb.Append("The " + hideOwner.Name + "'s " + Ink.Loud(Ink.Cool, hide.Name)
+                              + " works the other way: a hidden fighter is not drawn at all, even out in the "
+                              + "open beside you, until they strike or are struck.");
+                sb.AppendLine();
+            }
+
             sb.AppendLine();
+            sb.Append(Heading("THE LOG KEEPS SECRETS TOO"));
+            sb.Append("The battle log reports only what you could have seen.");
 
-            sb.Append(Heading("READ THE TILE FIRST"));
-            sb.Append("Point at any tile - or move the cursor with the arrow keys - and the panel "
-                      + "below your fighter says what terrain is there, how far off it is, and exactly "
-                      + "what cover would take off your shot.");
+            return new GuidePage
+            {
+                Title = "Sight and Fog",
+                Picture = guideArt.fog,
+                Caption = "The woods throw a blind spot behind them - but a scouting bird can see into it.",
+                Tip = "If you cannot see a tile, assume someone is standing on it.",
+                Beside = sb.ToString(),
+            };
+        }
 
-            return sb.ToString();
+        GuidePage MistPage()
+        {
+            int every = Mathf.Max(1, guideRules.mistEveryTurns);
+            bool oneTile = guideRules.finalMistRadius <= 0;
+
+            var sb = new StringBuilder();
+            sb.Append(Heading("SAFE GROUND SHRINKS"));
+            sb.AppendLine("Every " + (every == 1 ? "turn" : Count(every) + " turns") + " the safe circle closes "
+                          + "in by a tile, until " + (oneTile
+                              ? "only " + Ink.Bold("the single tile") + " at its centre is left."
+                              : "it reaches a radius of " + Count(guideRules.finalMistRadius) + "."));
+            sb.AppendLine();
+            sb.Append(Heading("THE MIST HURTS"));
+            sb.AppendLine("Ending a turn in the mist costs " + Ink.Loud(Ink.Bad, guideRules.mistDamage.ToString())
+                          + " health, and a little more the longer the match runs. It adds up fast.");
+            sb.AppendLine();
+            sb.Append(Heading("READ THE WARNING"));
+            sb.AppendLine("Ground already lost is burnt dark red. The turn before the circle shrinks, the ground "
+                          + "about to go is outlined in blinking red. The top bar shows the safe radius, and "
+                          + "says " + Ink.Bold("final") + " once it stops.");
+            sb.AppendLine();
+            sb.Append(Heading(oneTile ? "THE LAST TILE" : "THE LAST CIRCLE"));
+            sb.Append(oneTile
+                ? "One tile holds one fighter. At the very end, whoever holds the centre is safe and "
+                  + "everyone else withers - so the last fight is for that one square."
+                : "The last circle is small, and everyone left is standing in it. The endgame is a fight "
+                  + "for that ground.");
+
+            return new GuidePage
+            {
+                Title = "The Mist",
+                Picture = guideArt.mist,
+                Caption = "The mist has burnt the edges red. The outlined band goes next turn.",
+                Tip = "Head for the middle early. Arrive late and you fight your way in past whoever got "
+                      + "there first.",
+                Beside = sb.ToString(),
+            };
+        }
+
+        GuidePage ControlsPage()
+        {
+            string lobby = Key("1") + Ink.Tint(Ink.Mute, " to ") + Key(ClassLibrary.PublicCount.ToString())
+                           + Ink.Tint(Ink.Mute, " pick a class\n") + Key("Enter") + Ink.Tint(Ink.Mute, " enter the hall");
+            // Only where quitting is possible - a browser tab cannot close itself. See AppExit.
+            if (AppExit.Supported) lobby += "\n" + Key("Esc") + Ink.Tint(Ink.Mute, " quit");
+
+            var left = new StringBuilder();
+            left.Append(Heading("MOUSE AND TOUCH"));
+            left.Append("Every key has a button. Click an order, then its tile, and point at a tile to inspect it "
+                        + "before you commit. A " + Ink.Bold("Leave") + " button stays in the top-right corner "
+                        + "throughout a battle.");
+
+            var right = new StringBuilder();
+            right.Append(Heading("THIS GUIDE"));
+            right.Append("The arrow keys turn its pages and " + Key("Esc") + " closes it. It is always one click "
+                         + "away, under " + Ink.Bold("How to Play") + " on the main page.");
+
+            return new GuidePage
+            {
+                Title = "Controls",
+                Cards = new[]
+                {
+                    Card(guideArt.skill, true, "Main Page", lobby),
+                    Card(guideArt.players, true, "Great Hall", Key("Enter") + Ink.Tint(Ink.Mute, " call the muster\n")
+                         + Key("+") + " " + Key("-") + Ink.Tint(Ink.Mute, " add or remove a bot\n")
+                         + Key("Esc") + Ink.Tint(Ink.Mute, " leave")),
+                    Card(guideArt.attack, true, "Orders", Key("Q") + Ink.Tint(Ink.Mute, " move   ")
+                         + Key("W") + Ink.Tint(Ink.Mute, " attack\n") + Key("E") + " " + Key("R")
+                         + Ink.Tint(Ink.Mute, " skills\n") + Key("Space") + Ink.Tint(Ink.Mute, " hold")),
+                    Card(guideArt.range, true, "Aiming", Key("Arrows") + Ink.Tint(Ink.Mute, " move the cursor\n")
+                         + Key("Enter") + Ink.Tint(Ink.Mute, " commit\n") + Key("Esc") + Ink.Tint(Ink.Mute, " back out")),
+                    Card(guideArt.clock, true, "After a Match", Key("Enter") + Ink.Tint(Ink.Mute, " fight again\n")
+                         + Key("Esc") + Ink.Tint(Ink.Mute, " leave the room")),
+                },
+                Left = left.ToString(),
+                Right = right.ToString(),
+            };
         }
 
         /// <summary>Remembered as it is typed, so a name survives a crash or an alt-F4.</summary>
@@ -367,7 +1020,7 @@ namespace TilesSkirmish
             // the sort of thing you only do to a player once.
             if (helpPanel != null && helpPanel.activeSelf)
             {
-                if (Input.GetKeyDown(KeyCode.Escape)) ShowHelp(false);
+                HandleGuideKeys();
                 return;
             }
 
@@ -435,7 +1088,7 @@ namespace TilesSkirmish
             if (statTip == null || statTipText == null) return;
 
             int over = -1;
-            for (int i = 0; i < statHitboxes.Length && i < StatTips.Length; i++)
+            for (int i = 0; i < statHitboxes.Length && i < StatNames.Length; i++)
             {
                 if (statHitboxes[i] == null) continue;
                 if (!RectTransformUtility.RectangleContainsScreenPoint(
@@ -448,7 +1101,7 @@ namespace TilesSkirmish
             statTip.SetActive(over >= 0);
             if (over < 0) return;
 
-            statTipText.text = Ink.Bold(StatNames[over]) + Ink.Tint(Ink.Mute, "\n" + StatTips[over]);
+            statTipText.text = Ink.Bold(StatNames[over]) + Ink.Tint(Ink.Mute, "\n" + StatTip(over));
 
             // Follows the stat it is describing rather than the pointer: a box that moves with the
             // mouse is harder to read than one that stays put while you look at it.
@@ -471,12 +1124,23 @@ namespace TilesSkirmish
 
         static readonly string[] StatNames = { "Health", "Strength", "Sight" };
 
-        static readonly string[] StatTips =
+        /// <summary>
+        /// What each stat means. Health quotes the heal for holding, which lives on the Match object
+        /// and reaches the lobby the way the guide's numbers do - see <see cref="guideRules"/>.
+        /// </summary>
+        string StatTip(int stat)
         {
-            "Damage you can take before you fall. Holding your ground recovers 2 a turn.",
-            "Who wins a tile two fighters step into. Higher takes it; equal and neither moves.",
-            "How far you see. Woods and crags block line of sight, so reach without vision is wasted.",
-        };
+            switch (stat)
+            {
+                case 0:
+                    return "Damage you can take before you fall. Holding your ground recovers "
+                           + guideRules.holdHeal + " a turn.";
+                case 1:
+                    return "Who wins a tile two fighters step into. Higher takes it; equal and neither moves.";
+                default:
+                    return "How far you see. Woods and crags block line of sight, so reach without vision is wasted.";
+            }
+        }
 
         /// <summary>Type it on the main page and he is yours for as long as the screen is up.</summary>
         const string SecretWord = "warlock";
@@ -595,7 +1259,7 @@ namespace TilesSkirmish
 
             if (def.Passive != PassiveKind.None)
                 row = Write(row, def.PassiveIcon != null ? def.PassiveIcon : passiveIcon,
-                    PassiveName(def.Passive), AbilityRole.Passive, 0, PassiveText(def));
+                    def.PassiveName, AbilityRole.Passive, 0, def.PassiveText());
 
             if (def.ExtraAbilities != null)
             {
@@ -633,31 +1297,6 @@ namespace TilesSkirmish
         {
             return Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
                    + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
-        }
-
-        static string PassiveName(PassiveKind passive)
-        {
-            switch (passive)
-            {
-                case PassiveKind.Cleave: return "Sword Cleave";
-                default: return passive.ToString();
-            }
-        }
-
-        /// <summary>
-        /// Written from the enum and the class's own numbers, not authored on the asset. A passive
-        /// is a real rule, so its description has to come from the thing that implements it.
-        /// </summary>
-        static string PassiveText(ClassDef def)
-        {
-            switch (def.Passive)
-            {
-                case PassiveKind.Cleave:
-                    return "Every attack sweeps the three tiles facing the target, striking each for "
-                           + Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + ".";
-                default:
-                    return string.Empty;
-            }
         }
 
         /// <summary>Fills one row and returns the next free index, or the same index if the sheet is full.</summary>

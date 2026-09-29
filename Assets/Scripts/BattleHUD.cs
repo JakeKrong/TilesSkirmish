@@ -70,6 +70,16 @@ namespace TilesSkirmish
 
         public SkillTile[] skillTiles;
 
+        [Tooltip("The class's passive, after its skills: art to rest the pointer on for the rule, and " +
+                 "nothing to click or key to press - it is always on. Hidden for a class without one. " +
+                 "Uses the skill tile's shape; its button, badge and cooldown are left empty.")]
+        public SkillTile passiveTile;
+
+        [Tooltip("The small notice under the timer once only bots are left standing and the turns " +
+                 "run on the short clock.")]
+        public GameObject botsNotice;
+        public TMP_Text botsNoticeText;
+
         [Header("Tile inspector")]
         [Tooltip("The panel itself. Grown downwards to fit whatever the trait list needs.")]
         public RectTransform inspectPanel;
@@ -164,6 +174,10 @@ namespace TilesSkirmish
                     tile.button.onClick.AddListener(delegate { PickOrder(order); });
                 }
 
+            if (botsNoticeText != null)
+                botsNoticeText.text = Ink.Loud(Ink.Warn, "Only bots remain")
+                                      + Ink.Tint(Ink.Mute, "  -  fast-forwarding to the end");
+
             Refresh();
         }
 
@@ -199,6 +213,9 @@ namespace TilesSkirmish
             if (matchSummaryText == null) missing.Add("matchSummaryText");
             if (matchStatsText == null) missing.Add("matchStatsText");
             if (terrainIcons == null || terrainIcons.Length == 0) missing.Add("terrainIcons");
+            if (passiveTile == null || passiveTile.root == null || passiveTile.icon == null) missing.Add("passiveTile");
+            if (botsNotice == null) missing.Add("botsNotice");
+            if (botsNoticeText == null) missing.Add("botsNoticeText");
             if (missing.Count == 0) return;
 
             Debug.LogError("BattleHUD is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -246,6 +263,7 @@ namespace TilesSkirmish
         void Update()
         {
             HandleMenuKeys();
+            UpdateBotsNotice();
 
             if (match.Phase == MatchPhase.Resolving)
             {
@@ -272,6 +290,24 @@ namespace TilesSkirmish
                                                   match.TimeLeft.ToString("0.0") + "s");
 
             UpdateInspector();
+        }
+
+        /// <summary>
+        /// Says why the clock has gone quick. Once every fighter still standing is a bot, nobody alive
+        /// is choosing anything and the planning window drops to <c>botsOnlyPlanningSeconds</c> -
+        /// which, unannounced, looks like the game racing out of control in front of the players
+        /// who have fallen and are watching it finish.
+        ///
+        /// Two fighters or more: with one left the match is already over and the result screen is
+        /// the notice.
+        /// </summary>
+        void UpdateBotsNotice()
+        {
+            if (botsNotice == null) return;
+
+            bool inBattle = match.Phase == MatchPhase.Planning || match.Phase == MatchPhase.Resolving;
+            bool show = inBattle && match.OnlyBotsStanding() && match.AliveCount() >= 2;
+            if (botsNotice.activeSelf != show) botsNotice.SetActive(show);
         }
 
         /// <summary>A keycap, so the bracketed keys stop reading as part of the sentence.</summary>
@@ -487,14 +523,18 @@ namespace TilesSkirmish
         void UpdateInspector()
         {
             int skill = HoveredSkill();
+            bool passive = skill < 0 && HoveringPassive();
+
+            // The passive has no reach to wash onto the board, so the board is told about skills only.
             match.HoveredSkillSlot = skill;
 
-            // Encoded into one key so either kind of change triggers exactly one rebuild.
-            int inspecting = skill >= 0 ? -100 - skill : match.InspectCell;
+            // Encoded into one key so any kind of change triggers exactly one rebuild.
+            int inspecting = skill >= 0 ? -100 - skill : passive ? -200 : match.InspectCell;
             if (inspecting == lastInspected) return;
             lastInspected = inspecting;
 
             if (skill >= 0) RebuildSkillInspector(skill);
+            else if (passive) RebuildPassiveInspector();
             else RebuildInspector(match.InspectCell);
 
             LayOutInspector();
@@ -536,6 +576,31 @@ namespace TilesSkirmish
             inspectUnitIcon.enabled = false;
             ShowStatRow(false);
             inspectUnitText.text = builder.ToString();
+        }
+
+        /// <summary>
+        /// The inspector's third job: the passive, in the same shape a skill takes - art, name, the
+        /// rule - so the one thing on the panel you cannot cast reads like the things you can, less
+        /// a key and a cooldown. The rule is <see cref="ClassDef.PassiveText"/>, the words the
+        /// lobby's sheet uses, so the two screens cannot describe it differently.
+        /// </summary>
+        void RebuildPassiveInspector()
+        {
+            UnitState me = match.LocalUnit();
+            ClassDef def = ClassLibrary.Get(me.Class);
+
+            SetInspectHeader("PASSIVE");
+            inspectTitleText.text = Ink.Tint(Ink.Mute, "always on");
+
+            inspectTerrainIcon.sprite = def.PassiveIcon;
+            inspectTerrainIcon.enabled = def.PassiveIcon != null;
+            inspectTerrainText.text = Ink.Bold(def.PassiveName) + "   " + Ink.Loud(Ink.Good, "passive");
+
+            inspectTraitsText.text = Ink.Tint(Ink.Mute, "Nothing to cast - it is always in effect.");
+
+            inspectUnitIcon.enabled = false;
+            ShowStatRow(false);
+            inspectUnitText.text = Ink.Tint(Ink.Mute, def.PassiveText());
         }
 
         /// <summary>
@@ -643,7 +708,7 @@ namespace TilesSkirmish
             inspectTerrainText.text = Ink.Bold(TerrainLibrary.Name(terrain));
 
             builder.Length = 0;
-            AppendTraits(terrain);
+            builder.Append(TerrainLibrary.Traits(terrain));
 
             // Only the exception is worth a line. Safe ground is almost the whole board almost all
             // of the time, and a row that says "normal" on nearly every tile teaches a player to
@@ -666,47 +731,6 @@ namespace TilesSkirmish
             DescribeOccupant(cell);
         }
 
-        /// <summary>
-        /// The tile's rules, in the colours the rest of the HUD uses: green helps you, red is against
-        /// you, grey is the absence of either.
-        ///
-        /// Built from the same predicates the simulation reads - <see cref="TerrainLibrary"/>'s
-        /// <c>BlocksVision</c>, <c>CoverPercent</c> and <c>IsPassable</c> - rather than from a
-        /// hand-written sentence per terrain type, so a line here cannot drift from the rule it
-        /// describes. Which lines appear is unchanged: a sight line only where sight is remarkable,
-        /// and no cover line on ground you cannot stand on.
-        /// </summary>
-        void AppendTraits(TerrainType terrain)
-        {
-            bool passable = TerrainLibrary.IsPassable(terrain);
-
-            if (TerrainLibrary.BlocksVision(terrain))
-                builder.AppendLine(Ink.Loud(Ink.Bad, "Blocks line of sight"));
-            else if (!passable)
-                // Water is the one tile you can see across but not walk into, and that distinction is
-                // the whole reason to inspect it.
-                builder.AppendLine(Ink.Tint(Ink.Mute, "You can see over it"));
-
-            // Cover counts for a shot that crosses this tile as well as one that ends on it, which
-            // is why a crag gets a cover line despite being ground nobody can stand on: it is the
-            // most important thing about that tile rather than noise.
-            //
-            // Amber rather than the green/red the rest of the list uses, because cover is not for
-            // or against you until you know which side of it you are on: the same 30% helps when
-            // you are behind it and hurts when you are shooting through it. Ink.Warn is already
-            // "worth noticing before it costs you", which is exactly the reading wanted here.
-            int cover = TerrainLibrary.CoverPercent(terrain);
-            if (cover >= 100)
-                builder.AppendLine(Ink.Loud(Ink.Warn, "Blocks all passing projectiles"));
-            else if (cover > 0)
-                builder.AppendLine(Ink.Loud(Ink.Warn, "Provide " + cover + "% Cover"));
-            else if (passable)
-                builder.AppendLine(Ink.Tint(Ink.Mute, "No cover"));
-
-            builder.Append(passable
-                ? Ink.Loud(Ink.Good, "Passable")
-                : Ink.Loud(Ink.Bad, "Impassable"));
-        }
 
         void DescribeOccupant(int cell)
         {
@@ -862,6 +886,42 @@ namespace TilesSkirmish
                 if (tile.cooldown != null && !ready)
                     tile.cooldown.text = Ink.Loud(Ink.Warn, me.Cooldowns[slot].ToString());
             }
+
+            ShowPassiveTile(def);
+        }
+
+        /// <summary>
+        /// The passive after the last skill the class actually has, so a one-skill class shows two
+        /// tiles side by side rather than a skill, a gap where the second would be, and the passive.
+        ///
+        /// Placed from the skill tiles' own positions, so the row keeps whatever pitch Rebuild Unit
+        /// Panel gave it. Never interactable: there is nothing to cast, and a tile that lit up under
+        /// the pointer like its neighbours would promise that there was.
+        /// </summary>
+        void ShowPassiveTile(ClassDef def)
+        {
+            if (passiveTile == null || passiveTile.root == null) return;
+
+            bool has = def.Passive != PassiveKind.None;
+            passiveTile.root.SetActive(has);
+            if (!has) return;
+
+            if (passiveTile.icon != null)
+            {
+                passiveTile.icon.sprite = def.PassiveIcon;
+                passiveTile.icon.enabled = def.PassiveIcon != null;
+                passiveTile.icon.color = Color.white;
+            }
+
+            if (skillTiles == null || skillTiles.Length == 0 || skillTiles[0] == null || skillTiles[0].root == null) return;
+
+            var first = (RectTransform)skillTiles[0].root.transform;
+            float pitch = skillTiles.Length > 1 && skillTiles[1] != null && skillTiles[1].root != null
+                ? ((RectTransform)skillTiles[1].root.transform).anchoredPosition.x - first.anchoredPosition.x
+                : first.sizeDelta.x + 6f;
+
+            var tile = (RectTransform)passiveTile.root.transform;
+            tile.anchoredPosition = first.anchoredPosition + new Vector2(pitch * def.SkillCount, 0f);
         }
 
         void HideSkillTiles()
@@ -871,6 +931,22 @@ namespace TilesSkirmish
             for (int i = 0; i < skillTiles.Length; i++)
                 if (skillTiles[i] != null && skillTiles[i].root != null)
                     skillTiles[i].root.SetActive(false);
+
+            if (passiveTile != null && passiveTile.root != null) passiveTile.root.SetActive(false);
+        }
+
+        /// <summary>
+        /// Whether the pointer is on the passive tile. Hover-only, like the skill tiles' own
+        /// descriptions - which makes it a second surface for the touch rework to carry, since a
+        /// finger has no hover and there is no key for a thing you never cast.
+        /// </summary>
+        bool HoveringPassive()
+        {
+            if (passiveTile == null || passiveTile.root == null || !passiveTile.root.activeSelf) return false;
+            if (match.Phase != MatchPhase.Planning) return false;
+
+            var rect = passiveTile.root.transform as RectTransform;
+            return rect != null && RectTransformUtility.RectangleContainsScreenPoint(rect, Input.mousePosition, null);
         }
 
         /// <summary>

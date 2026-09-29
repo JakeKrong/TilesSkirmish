@@ -370,7 +370,11 @@ namespace TilesSkirmish
 
         int PlanningMs { get { return Mathf.RoundToInt(PlanningSeconds * 1000f); } }
 
-        bool OnlyBotsStanding()
+        /// <summary>
+        /// Whether everyone still standing is a bot. The planning window shortens on it, and the HUD
+        /// says so - an unexplained change of pace reads as the game having broken.
+        /// </summary>
+        public bool OnlyBotsStanding()
         {
             bool anyone = false;
             for (int i = 0; i < Units.Count; i++)
@@ -1836,7 +1840,7 @@ namespace TilesSkirmish
             if (announceTakeover)
             {
                 announceTakeover = false;
-                log.Everyone(Ink.Loud(Ink.Zone, "The banners change hands.")
+                log.Everyone(LogKind.Field, Ink.Loud(Ink.Zone, "The banners change hands.")
                                + Ink.Tint(Ink.Mute, " Orders sent to the old host went with it - this turn, "
                                                     + "only the new host's own and the bots' stand."));
             }
@@ -1927,7 +1931,7 @@ namespace TilesSkirmish
             // Evaluated after the increment, so this is a warning about the turn players are about
             // to plan - not the one just resolved.
             if (ZoneShrinksNextResolve)
-                log.Everyone(Ink.Tint(Ink.ZoneWarn, ZoneRadius - 1 <= 0
+                log.Everyone(LogKind.Field, Ink.Tint(Ink.ZoneWarn, ZoneRadius - 1 <= 0
                     ? "The mists stir. At the end of this turn, one tile is all that stays safe."
                     : ZoneRadius - 1 <= FinalZoneRadius
                     ? "The mists stir. Safe ground shrinks to the final ring at the end of this turn."
@@ -1955,7 +1959,7 @@ namespace TilesSkirmish
 
                 Units[i].Alive = false;
                 Units[i].Hp = 0;
-                log.Everyone(Named(i) + Ink.Tint(Ink.Mute, " has left the field."));
+                log.Everyone(LogKind.Field, Named(i) + Ink.Tint(Ink.Mute, " has left the field."));
             }
         }
 
@@ -1983,7 +1987,10 @@ namespace TilesSkirmish
                 Units[i].Guarding = true;
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
-                log.At(Named(i) + " braces behind " + Ink.Bold(skill.Name) + ".", Units[i].Cell, Units[i].ActorNumber);
+                log.At(LogKind.Action, Uses(i, skill), Units[i].Cell, Units[i].ActorNumber);
+                log.At(LogKind.Effect, Named(i) + " braces behind " + Ink.Bold(skill.Name) + Ink.Tint(Ink.Mute,
+                        ": blows land at " + GuardStrength() + " this turn."),
+                    Units[i].Cell, Units[i].ActorNumber);
             }
         }
 
@@ -2002,7 +2009,17 @@ namespace TilesSkirmish
             var destination = new int[count];
             var moving = new bool[count];
 
-            for (int i = 0; i < count; i++) destination[i] = Units[i].Cell;
+            // The skill each mover is travelling by, or null for a plain step. Kept so the log can
+            // say what each unit did once the contests below have decided whether it worked, rather
+            // than announcing a dash that a stronger fighter then refused.
+            var travel = new SkillDef[count];
+            var start = new int[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                destination[i] = Units[i].Cell;
+                start[i] = Units[i].Cell;
+            }
 
             for (int i = 0; i < count; i++)
             {
@@ -2031,10 +2048,6 @@ namespace TilesSkirmish
                     // A blink ignores terrain entirely: anywhere passable inside the range.
                     if (!Map.IsPassable(target) || Map.Distance(Units[i].Cell, target) > skill.Range) continue;
 
-                    // Not "melts into shadow", which it used to share with the Rogue: that line now
-                    // means hidden, and a blink is seen landing.
-                    log.At(Named(i) + " blinks away.",
-                        Units[i].Cell, Units[i].ActorNumber, target, Units[i].ActorNumber);
                 }
                 else if (skill.Kind == SkillKind.Dash)
                 {
@@ -2043,9 +2056,6 @@ namespace TilesSkirmish
                     // units wanting one tile are settled by Strength.
                     Map.StraightReachCells(Units[i].Cell, skill.Range, scratch);
                     if (!scratch.Contains(target)) continue;
-
-                    log.At(Named(i) + " darts ahead.",
-                        Units[i].Cell, Units[i].ActorNumber, target, Units[i].ActorNumber);
                 }
                 else if (skill.Kind == SkillKind.Vanish)
                 {
@@ -2065,7 +2075,8 @@ namespace TilesSkirmish
                     // The shroud over the tile left is public - anyone watching that tile saw
                     // someone disappear - so it is witnessed by the tile alone. Where they went is
                     // witnessed only by the Rogue, who is hidden from everyone else.
-                    log.At(Named(i) + Ink.Tint(Ink.Shadow, " melts into shadow."),
+                    log.At(LogKind.Action, Uses(i, skill), Units[i].Cell, -1, target, Units[i].ActorNumber);
+                    log.At(LogKind.Effect, Named(i) + Ink.Tint(Ink.Shadow, " melts into shadow."),
                         Units[i].Cell, -1, target, Units[i].ActorNumber);
                 }
                 else
@@ -2075,9 +2086,13 @@ namespace TilesSkirmish
 
                 destination[i] = target;
                 moving[i] = true;
+                travel[i] = skill;
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
             }
+
+            // Who set out, before the contests below take some of them back off the road.
+            var setOut = (bool[])moving.Clone();
 
             // Contested tiles go to the strongest mover. Equal strength and neither of them takes
             // it, which is the rule the whole board ran on before Strength existed.
@@ -2116,11 +2131,6 @@ namespace TilesSkirmish
                 // lost a contest and one that walked into an occupied tile are both just a unit
                 // standing where it started, and only one of them was shoved.
                 shoved[i] = destination[i];
-
-                log.At(Named(i) + Ink.Tint(Ink.Mute, outmuscled[i]
-                    ? " is shouldered off the tile."
-                    : " and another reach the same tile, and neither gives ground."),
-                    Units[i].Cell, Units[i].ActorNumber, destination[i], -1);
             }
 
             // Walking into someone who is staying fails, and that can cascade.
@@ -2152,6 +2162,54 @@ namespace TilesSkirmish
 
             for (int i = 0; i < count; i++)
                 if (moving[i]) Units[i].Cell = destination[i];
+
+            for (int i = 0; i < count; i++)
+                if (setOut[i]) LogTravel(i, travel[i], start[i], destination[i], moving[i], blocked[i], outmuscled[i], log);
+        }
+
+        /// <summary>
+        /// One line for what a mover did, written once the contests are settled so it says what
+        /// happened rather than what was tried: a step, a dash or a blink that landed, or a tile that
+        /// was fought for and lost.
+        ///
+        /// A unit turned back at somebody's tile is left unsaid, as it always was - the line would
+        /// be witnessed by the tile that stopped it, and a hidden Rogue standing there is exactly
+        /// who it would be announcing. A vanishing Rogue's cast was logged when it went up, and
+        /// where they then stepped is told to them alone.
+        /// </summary>
+        void LogTravel(int i, SkillDef skill, int from, int to, bool arrived, bool contested, bool outmuscled, TurnLog log)
+        {
+            int actor = Units[i].ActorNumber;
+            bool vanish = skill != null && skill.Kind == SkillKind.Vanish;
+
+            if (arrived)
+            {
+                if (from == to) return;
+                string way = Compass(from, to);
+
+                if (vanish)
+                    log.At(LogKind.Action, Named(i) + Ink.Tint(Ink.Shadow, " slips " + way + ", unseen."), to, actor);
+                else if (skill == null)
+                    log.At(LogKind.Action, Named(i) + " steps " + way + ".", from, actor, to, actor);
+                else
+                    log.At(LogKind.Action, Uses(i, skill, skill.Kind == SkillKind.Teleport ? "blinking " + way : "dashing " + way),
+                        from, actor, to, actor);
+                return;
+            }
+
+            if (!contested)
+            {
+                if (skill != null && !vanish) log.At(LogKind.Action, Uses(i, skill), from, actor);
+                return;
+            }
+
+            // Witnessed by the tile fought over as well as by the loser, as the contest always was.
+            bool skilled = skill != null && !vanish;
+            string who = skilled ? Named(i) + " uses " + Ink.Bold(skill.Name) : Named(i);
+            string lost = skilled
+                ? (outmuscled ? ", but is shouldered off the tile." : ", but another reaches the same tile and neither gives ground.")
+                : (outmuscled ? " is shouldered off the tile." : " and another reach the same tile, and neither gives ground.");
+            log.At(LogKind.Action, who + Ink.Tint(Ink.Mute, lost), from, actor, to, -1);
         }
 
         void ResolveOffence(Order[] acting, int[] usedSlot, int[] damage, List<int> hits, TurnLog log)
@@ -2174,10 +2232,12 @@ namespace TilesSkirmish
                     // deliberately do - and an order that resolves into complete silence reads as
                     // the order having been dropped, which is a bug we have already had once.
                     // Firing still costs the turn and still gives away that you fired.
+                    log.At(LogKind.Action, Named(i) + " attacks.", Units[i].Cell, Units[i].ActorNumber);
+
                     if (Map.CoverBetween(Units[i].Cell, target) >= 100)
                     {
                         Reveal(i, log);
-                        log.At(Named(i) + Ink.Tint(Ink.Mute, "'s attack is blocked."),
+                        log.At(LogKind.Effect, Named(i) + Ink.Tint(Ink.Mute, "'s attack is blocked."),
                             Units[i].Cell, Units[i].ActorNumber, target, -1);
                         continue;
                     }
@@ -2203,7 +2263,7 @@ namespace TilesSkirmish
                     Units[i].RevealTurns = RevealTurns;
 
                     Reveal(i, log);
-                    log.At(Named(i) + " calls down " + Ink.Bold(skill.Name) + ".",
+                    log.At(LogKind.Action, Uses(i, skill),
                         Units[i].Cell, Units[i].ActorNumber, acting[i].TargetCell, -1);
                     Strike(i, acting[i].TargetCell, skill.Damage, skill.Cover, hits, damage, log, "strikes");
                     continue;
@@ -2222,7 +2282,7 @@ namespace TilesSkirmish
                     Units[i].Cooldowns[slot] = skill.Cooldown;
                     usedSlot[i] = slot;
                     Reveal(i, log);
-                    log.At(Named(i) + " looses " + Ink.Bold(skill.Name) + ".",
+                    log.At(LogKind.Action, Uses(i, skill),
                         Units[i].Cell, Units[i].ActorNumber, aim, -1);
 
                     BeamCells(skill, Units[i].Cell, aim, beamLine);
@@ -2266,7 +2326,7 @@ namespace TilesSkirmish
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
                 Reveal(i, log);
-                log.At(Named(i) + " looses " + Ink.Bold(skill.Name) + ".",
+                log.At(LogKind.Action, Uses(i, skill),
                     Units[i].Cell, Units[i].ActorNumber, center, -1);
 
                 // Where the blast can *land*. Each cell it then covers works out its own cover from
@@ -2279,7 +2339,8 @@ namespace TilesSkirmish
                 if (skill.Cover != CoverRule.FromAbove
                     && Map.CoverBetween(Units[i].Cell, center) >= 100)
                 {
-                    log.At(Ink.Tint(Ink.Mute, "It is blocked."), Units[i].Cell, Units[i].ActorNumber, center, -1);
+                    log.At(LogKind.Effect, Named(i) + Ink.Tint(Ink.Mute, "'s ") + Ink.Bold(skill.Name) + Ink.Tint(Ink.Mute, " is blocked."),
+                        Units[i].Cell, Units[i].ActorNumber, center, -1);
                     continue;
                 }
 
@@ -2388,7 +2449,7 @@ namespace TilesSkirmish
                         // Said out loud. The shove is half the reason to aim this at someone, and a
                         // blow that visibly should have moved them and did not reads as a bug -
                         // the same argument as announcing a blocked shot.
-                        log.At(Named(i) + Ink.Tint(Ink.Mute, " is driven against the ground behind and holds."),
+                        log.At(LogKind.Effect, Named(i) + Ink.Tint(Ink.Mute, " is driven against the ground behind and holds."),
                             Units[i].Cell, Units[i].ActorNumber, Units[push.By].Cell, Units[push.By].ActorNumber);
                         break;
                     }
@@ -2400,7 +2461,7 @@ namespace TilesSkirmish
                     // alone that is one smooth stroll along a line it never took.
                     knocked[i] = Units[i].Cell;
                     Units[i].Cell = at;
-                    log.At(Named(push.By) + " drives " + Named(i) + Ink.Tint(Ink.Mute, " back."),
+                    log.At(LogKind.Effect, Named(push.By) + " drives " + Named(i) + Ink.Tint(Ink.Mute, " back."),
                         at, Units[i].ActorNumber, Units[push.By].Cell, Units[push.By].ActorNumber);
                     break;
                 }
@@ -2532,7 +2593,7 @@ namespace TilesSkirmish
             if (Units[index].InvisibleTurns <= 0) return;
 
             Units[index].InvisibleTurns = 0;
-            log.At(Named(index) + Ink.Tint(Ink.Shadow, " is out of the shadows."),
+            log.At(LogKind.Effect, Named(index) + Ink.Tint(Ink.Shadow, " is out of the shadows."),
                 Units[index].Cell, Units[index].ActorNumber);
         }
 
@@ -2563,14 +2624,14 @@ namespace TilesSkirmish
             // visibly washed over someone and did nothing otherwise reads as a bug.
             if (dealt <= 0)
             {
-                log.At(Named(victim) + Ink.Tint(Ink.Mute, " is shielded from ") + Named(attacker) + Ink.Tint(Ink.Mute, "."),
+                log.At(LogKind.Effect, Named(victim) + Ink.Tint(Ink.Mute, " is shielded from ") + Named(attacker) + Ink.Tint(Ink.Mute, "."),
                     cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
                 return 0;
             }
 
             damage[victim] += dealt;
             if (blowsBy != null) blowsBy[victim * Units.Count + attacker] += dealt;
-            log.At(Named(attacker) + " " + verb + " " + Named(victim) + " for " + Ink.Loud(Ink.Bad, dealt.ToString()) + ".",
+            log.At(LogKind.Effect, Named(attacker) + " " + verb + " " + Named(victim) + " for " + Ink.Loud(Ink.Bad, dealt.ToString()) + ".",
                 cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
             return dealt;
         }
@@ -2618,7 +2679,9 @@ namespace TilesSkirmish
                 Birds.RemoveAll(b => b.OwnerActor == Units[i].ActorNumber);
                 Birds.Add(new BirdState { OwnerActor = Units[i].ActorNumber, Cell = target });
 
-                log.At(Named(i) + " sends up " + Ink.Bold(skill.Name) + ".",
+                log.At(LogKind.Action, Uses(i, skill), Units[i].Cell, Units[i].ActorNumber, target, -1);
+                log.At(LogKind.Effect, Named(i) + "'s bird takes up its post" + Ink.Tint(Ink.Mute,
+                        ", watching everything within " + skill.Radius + (skill.Radius == 1 ? " tile." : " tiles.")),
                     Units[i].Cell, Units[i].ActorNumber, target, -1);
             }
         }
@@ -2639,7 +2702,7 @@ namespace TilesSkirmish
                 int owner = UnitIndexOfActor(Birds[i].OwnerActor);
                 if (owner >= 0 && Units[owner].Alive) continue;
 
-                log.At(NamedActor(Birds[i].OwnerActor) + Ink.Tint(Ink.Mute, "'s bird falls with them."),
+                log.At(LogKind.Fallen, NamedActor(Birds[i].OwnerActor) + Ink.Tint(Ink.Mute, "'s bird falls with them."),
                     Birds[i].Cell, -1, -1, Birds[i].OwnerActor);
                 Birds.RemoveAt(i);
             }
@@ -2660,7 +2723,8 @@ namespace TilesSkirmish
                 if (Birds[i].Cell != cell) continue;
                 if (byActor >= 0 && IsFriendly(byActor, Birds[i].OwnerActor)) continue;
 
-                log.At(NamedActor(Birds[i].OwnerActor) + Ink.Tint(Ink.Mute, "'s bird is brought down."),
+                log.At(byActor < 0 ? LogKind.Field : LogKind.Effect,
+                    NamedActor(Birds[i].OwnerActor) + Ink.Tint(Ink.Mute, byActor < 0 ? "'s bird is lost to the mist." : "'s bird is brought down."),
                     cell, -1, -1, Birds[i].OwnerActor);
                 Birds.RemoveAt(i);
             }
@@ -2695,6 +2759,40 @@ namespace TilesSkirmish
             return Ink.Name(Units[index].ActorNumber, Units[index].Nick);
         }
 
+        /// <summary>
+        /// "Kim uses Shadowstep." - every skill is announced the same way, so a reader scanning
+        /// the actions sees who used what without learning a verb per ability. What the skill then
+        /// did is its own line among the effects. <paramref name="doing"/> adds a clause for the
+        /// skills that are a way of moving, where where to is the whole of what happened.
+        /// </summary>
+        string Uses(int index, SkillDef skill, string doing = null)
+        {
+            return Named(index) + " uses " + Ink.Bold(skill.Name)
+                   + (string.IsNullOrEmpty(doing) ? "." : ", " + doing + ".");
+        }
+
+        /// <summary>
+        /// Which way one tile lies from another, in the eight directions the board moves in - up the
+        /// screen is north. Only the sign of each axis counts, so a two-tile dash reads the same as
+        /// a step.
+        /// </summary>
+        string Compass(int from, int to)
+        {
+            int dx = Map.X(to) - Map.X(from), dy = Map.Y(to) - Map.Y(from);
+            string ns = dy > 0 ? "north" : dy < 0 ? "south" : string.Empty;
+            string ew = dx > 0 ? "east" : dx < 0 ? "west" : string.Empty;
+            if (ns.Length > 0 && ew.Length > 0) return ns + "-" + ew;
+            return ns.Length > 0 ? ns : ew.Length > 0 ? ew : "in place";
+        }
+
+        /// <summary>What a guarded fighter takes, as a reader would say it - see <see cref="GuardFactor"/>.</summary>
+        static string GuardStrength()
+        {
+            return Mathf.Approximately(GuardFactor, 0.5f)
+                ? "half strength"
+                : Mathf.RoundToInt(GuardFactor * 100f) + "% strength";
+        }
+
         string NamedActor(int actor)
         {
             int index = UnitIndexOfActor(actor);
@@ -2723,7 +2821,7 @@ namespace TilesSkirmish
                 // turns before it, and a player holding the centre could not tell whether to keep
                 // bracing for another shrink or start fighting for the ground they were on.
                 // "Shrinks to 0" says nothing to anyone. The last tile is named for what it is.
-                log.Everyone(Ink.Loud(Ink.Zone, ZoneRadius <= 0
+                log.Everyone(LogKind.Field, Ink.Loud(Ink.Zone, ZoneRadius <= 0
                     ? "The mists close in. One tile is left - the final ring."
                     : ZoneRadius <= FinalZoneRadius
                     ? "The mists close in. Safe ground shrinks to " + ZoneRadius + " - the final ring."
@@ -2735,7 +2833,7 @@ namespace TilesSkirmish
             {
                 if (!Units[i].Alive || IsInZone(Units[i].Cell)) continue;
                 damage[i] += turnDamage;
-                log.At(Named(i) + Ink.Tint(Ink.Wither, " is withering in the mist for ")
+                log.At(LogKind.Field, Named(i) + Ink.Tint(Ink.Wither, " is withering in the mist for ")
                        + Ink.Loud(Ink.Wither, turnDamage.ToString()) + Ink.Tint(Ink.Wither, "."),
                        Units[i].Cell, Units[i].ActorNumber);
             }
@@ -2800,7 +2898,7 @@ namespace TilesSkirmish
                     // death the log kept quiet would only make the counter a mystery. Who did it,
                     // and that it was the mist, stay with those who could see it.
                     int killer = KillerOf(i);
-                    log.AtOrElse(killer >= 0
+                    log.AtOrElse(LogKind.Fallen, killer >= 0
                             ? Named(i) + Ink.Loud(Ink.Bad, " falls to ") + Named(killer) + Ink.Loud(Ink.Bad, ".")
                             : Named(i) + Ink.Loud(Ink.Wither, " is taken by the mist."),
                         Named(i) + Ink.Loud(Ink.Bad, " has fallen."),
@@ -3060,6 +3158,9 @@ namespace TilesSkirmish
         /// <see cref="ApplyCover"/> for a tile rather than a unit, so a bot weighing a shot or a
         /// threat asks the rule the resolver uses instead of keeping a copy that drifts from it.
         /// </summary>
+        /// <summary>What a blow keeps against a fighter behind a guard. The log quotes it, so it is named.</summary>
+        public const float GuardFactor = 0.5f;
+
         public int DamageAfterCover(int baseDamage, int fromCell, int victimCell, CoverRule rule, bool guarding)
         {
             float dealt = baseDamage;
@@ -3074,7 +3175,7 @@ namespace TilesSkirmish
                 if (cover >= 100) return 0;
                 dealt *= (100 - cover) / 100f;
             }
-            if (guarding) dealt *= 0.5f;
+            if (guarding) dealt *= GuardFactor;
             return Mathf.Max(1, Mathf.RoundToInt(dealt));
         }
 

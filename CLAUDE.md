@@ -41,8 +41,9 @@ always safe:
 | `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
 | `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet |
 | `Rebuild Order Bar` | `UiBuilder.cs` | The five order buttons |
-| `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel, its skill tiles, and the tile inspector's stat row |
-| `Rebuild How To Play` | `UiBuilder.cs` | The rules overlay and the lobby button that raises it |
+| `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel, its skill and passive tiles, the tile inspector's stat row, and the bots-only notice |
+| `Rebuild How To Play` | `UiBuilder.cs` | The ten-page guide and the lobby button that raises it; copies the Match object's turn, heal and mist figures into the lobby - rerun after changing them |
+| `Render Guide Pictures` | `GuidePictures.cs` | Photographs the board for the guide into `Assets/Art/Guide` - rerun after regenerating art |
 | `Rebuild Result Summary` | `UiBuilder.cs` | The match record in the result screen's corner |
 | `Rebuild Hall Bot Buttons` | `UiBuilder.cs` | Add / Remove a Bot beside the hall's roster |
 | `Rebuild Menu Buttons` | `UiBuilder.cs` | Captions and colours of the lobby and hall buttons |

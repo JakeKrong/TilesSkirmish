@@ -2174,8 +2174,12 @@ namespace TilesSkirmish
 
         /// <summary>
         /// One line for what a mover did, written once the contests are settled so it says what
-        /// happened rather than what was tried: a step, a dash or a blink that landed, or a tile that
-        /// was fought for and lost.
+        /// happened rather than what was tried: a dash or a blink that landed, or a tile that was
+        /// fought for and lost.
+        ///
+        /// A plain step that lands says nothing. Nearly everyone walks nearly every turn, so
+        /// "Kim steps north-east." was most of the ACTIONS group, repeating a walk the board had
+        /// just drawn and burying the lines that tell you something it does not.
         ///
         /// A unit turned back at somebody's tile is left unsaid, as it always was - the line would
         /// be witnessed by the tile that stopped it, and a hidden Rogue standing there is exactly
@@ -2194,9 +2198,7 @@ namespace TilesSkirmish
 
                 if (vanish)
                     log.At(LogKind.Action, Named(i) + Ink.Tint(Ink.Shadow, " slips " + way + ", unseen."), to, actor);
-                else if (skill == null)
-                    log.At(LogKind.Action, Named(i) + " steps " + way + ".", from, actor, to, actor);
-                else
+                else if (skill != null)
                     log.At(LogKind.Action, Uses(i, skill, skill.Kind == SkillKind.Teleport ? "blinking " + way : "dashing " + way),
                         from, actor, to, actor);
                 return;

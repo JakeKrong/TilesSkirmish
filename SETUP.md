@@ -762,7 +762,7 @@ resolver happened to write it:
 | Group | Holds |
 | --- | --- |
 | **ENVIRONMENT** | the mist closing, stirring and biting (*withering* lines, birds lost to it), the host changing, someone leaving |
-| **ACTIONS** | what each fighter did: *"Kim steps north-east."*, *"Bo attacks."*, *"Sam uses **Shadowstep**."*, and tiles fought over |
+| **ACTIONS** | what each fighter did, short of plain steps: *"Bo attacks."*, *"Sam uses **Shadowstep**."*, and tiles fought over |
 | **EFFECTS** | what it caused: damage, shelter, blocked shots, shoves, hiding and being found, a guard going up, birds downed or posted |
 | **FALLEN** | who fell, and the birds that fell with them |
 
@@ -780,10 +780,13 @@ actions were taken you are not being shown.
 **A hairline separates the groups**, added by the reader for the same reason: it goes only between
 groups that survived the fog. The headings alone are small grey capitals, and in a busy turn they
 sank into the lines around them. The log is one TMP string, so the rule is drawn out of text - a TMP
-`<mark>` over a run of characters at alpha 1, squeezed to a hairline by negative padding
-(`TurnLog.Rule`). Em dashes were tried first and are about a pixel tall at this size: depending on
+`<mark>` from one character at alpha 1 to another pinned at `<pos=97%>`, squeezed to a hairline by
+negative padding (`TurnLog.Rule`). The pin is what makes it run the full width of whatever the log is
+laid out in, the mobile drawer included: a fixed run of characters stopped three-quarters of the way
+across and separated nothing, and 99% or 100% push the end character over the edge and wrap it onto
+a line of its own. Em dashes were tried first and are about a pixel tall at this size: depending on
 where each one's line fell on the pixel grid the SDF drew it, greyed it or lost it, so one turn showed
-some separators and not others. The comment on `Rule` records the two tag orderings that matter.
+some separators and not others. The comment on `Rule` records the tag orderings that matter.
 
 Two things follow from sorting. **Every line has to stand on its own**, because the line written
 before it may now be in another group: *"It is blocked."* became *"Kim's **Fireball** is blocked."*
@@ -800,11 +803,17 @@ this turn."*, *"Sam melts into shadow."*, *"Ada's bird takes up its post, watchi
 multiplies by, so the line cannot disagree with the blow.
 
 **Movement is logged once it is settled**, by `LogTravel` after the contests, so a line says what
-happened rather than what was tried: *"steps east"*, *"uses **Swift Step**, dashing north"*, or
-*"uses **Swift Step**, but is shouldered off the tile."* Directions are the eight compass points,
-north being up the screen. A step turned back at somebody's tile is still not logged - the line
-would be witnessed by that tile, and a hidden Rogue standing on it is exactly who it would name. A
-vanished Rogue's own step is told to the Rogue alone (*"slips east, unseen."*).
+happened rather than what was tried: *"uses **Swift Step**, dashing north"*, or *"uses **Swift
+Step**, but is shouldered off the tile."* Directions are the eight compass points, north being up
+the screen. A step turned back at somebody's tile is still not logged - the line would be witnessed
+by that tile, and a hidden Rogue standing on it is exactly who it would name. A vanished Rogue's own
+step is told to the Rogue alone (*"slips east, unseen."*).
+
+**A plain step that lands is not logged at all.** *"Kim steps north-east."* was most of every
+turn's ACTIONS - nearly everyone walks nearly every turn - and it repeated a walk the board had just
+drawn, burying the lines that say something the board does not. What is left in ACTIONS is what
+costs or decides something: an attack, a skill (and the cooldown it spent), and a tile fought over,
+whose outcome a step alone would not explain.
 
 ### Coloured log lines
 

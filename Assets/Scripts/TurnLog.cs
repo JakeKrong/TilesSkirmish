@@ -203,13 +203,18 @@ namespace TilesSkirmish
         /// and the negative padding squeezes it down to a hairline. Two orderings matter: the
         /// characters under it are at alpha 1, not 0, because TMP skips a fully transparent glyph
         /// and its mark with it; and the mark opens *before* the alpha drops, because it takes the
-        /// alpha in force when it opens. Half size, so the rule costs half a line; monospaced, so
-        /// its width is the character count and not whatever the letters happen to measure; and
-        /// dropped a little, because a half-height line sits its middle high and the rule hugged
-        /// the text above it.
+        /// alpha in force when it opens.
+        ///
+        /// A mark runs from its first character to its last, so it is two characters with the
+        /// second pinned at <c>pos=97%</c>: the rule spans whatever width the log is laid out in,
+        /// the mobile drawer included. A fixed run of characters stopped three-quarters of the way
+        /// across and separated nothing; 99% and 100% push the end character over the edge and
+        /// wrap it onto a line of its own. Half size, so the rule costs half a line, and dropped a
+        /// little, because a half-height line sits its middle high and the rule hugged the text
+        /// above it.
         /// </summary>
-        static readonly string Rule = "<size=50%><mspace=0.5em><voffset=-0.4em><mark=#9AA0AB66 padding=\"0,0,-25,-25\"><alpha=#01>"
-                                      + new string('x', 48) + "<alpha=#FF></mark></voffset></mspace></size>";
+        const string Rule = "<size=50%><voffset=-0.4em><mark=#9AA0AB66 padding=\"0,0,-25,-25\"><alpha=#01>x<pos=97%>x"
+                            + "<alpha=#FF></mark></voffset></size>";
 
         /// <summary>
         /// A group's heading: small, spaced capitals in the wording grey, so it reads as a label

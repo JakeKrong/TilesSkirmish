@@ -15,8 +15,7 @@ namespace TilesSkirmish
     ///
     /// A line is kept when any of its witnesses is one of these:
     ///
-    /// - **the viewer themselves** - you always hear about your own blows, including one aimed into
-    ///   ground you cannot see; "aim at anything, find out by firing" means firing tells you
+    /// - **the viewer themselves** - you always hear about what you did and what was done to you
     /// - **a tile the viewer could see** before or after the turn, when the unit on it is not hidden
     ///   from them. A hidden unit's tile tells an onlooker nothing, and a line that said otherwise
     ///   ("... is withering in the mist" over a tile you can see) would point straight at them
@@ -24,6 +23,14 @@ namespace TilesSkirmish
     /// A witness with no unit (-1) is the tile alone - the shroud closing over the tile a Rogue left
     /// is public to whoever sees that tile, even though the Rogue is not. A public line has no
     /// witnesses at all and is kept by everyone: the mist, the host changing, someone leaving.
+    ///
+    /// **A blow is witnessed where it lands, and names its thrower only to those who can see
+    /// them** (<see cref="Landed(LogKind,string,string,int,int,int,int)"/>). The thrower is not a
+    /// witness of the landing: a shot into ground you cannot see is a gamble, and a log that
+    /// reported what it found would settle the gamble for you - for an onlooker watching you fire
+    /// into the fog as much as for you. And a reader who sees the blow land but not who threw it
+    /// reads the line without the name - "A Volley out of the fog scorches Sam for 7" - since a
+    /// name is as good as a position when there are four people on the board.
     ///
     /// A line may also carry a fallback, shown instead when none of its witnesses count. Deaths use
     /// it: the alive counter already tells everyone someone fell, so hiding the line would conceal
@@ -43,6 +50,8 @@ namespace TilesSkirmish
         const char Pair = ':';
         const char Next = ',';
         const string Public = "*";
+        const int Fields = 6;
+        static readonly char[] Separator = { Field };
 
         /// <summary>One list per <see cref="LogKind"/>, each in the order its lines were written.</summary>
         readonly List<string>[] groups =
@@ -55,37 +64,63 @@ namespace TilesSkirmish
         /// <summary>Seen by everyone.</summary>
         public void Everyone(LogKind kind, string text)
         {
-            groups[(int)kind].Add((int)kind + Field.ToString() + Public + Field + Field + text);
+            groups[(int)kind].Add((int)kind + Field.ToString() + Public + Field + Field + Field + Field + text);
         }
 
         /// <summary>Seen by whoever could see <paramref name="cell"/>, or is <paramref name="actor"/>.</summary>
         public void At(LogKind kind, string text, int cell, int actor)
         {
-            Add(kind, text, null, cell, actor, -1, -1);
+            Add(kind, text, null, null, cell, actor, -1, -1, -1, -1);
         }
 
-        /// <summary>The same, with two witnesses - usually the two ends of a blow.</summary>
+        /// <summary>The same, with two witnesses - usually where something started and ended.</summary>
         public void At(LogKind kind, string text, int cellA, int actorA, int cellB, int actorB)
         {
-            Add(kind, text, null, cellA, actorA, cellB, actorB);
+            Add(kind, text, null, null, cellA, actorA, cellB, actorB, -1, -1);
         }
 
         /// <summary>
-        /// Two witnesses, and a <paramref name="fallback"/> for everyone who was neither.
+        /// A blow: seen by whoever could see it land on <paramref name="cell"/>, or is the
+        /// <paramref name="actor"/> it landed on. Those who can also see the thrower - standing on
+        /// <paramref name="byCell"/>, or being <paramref name="byActor"/> - read
+        /// <paramref name="text"/>; the rest read <paramref name="unnamed"/>, which must not name them.
         /// </summary>
-        public void AtOrElse(LogKind kind, string text, string fallback, int cellA, int actorA, int cellB, int actorB)
+        public void Landed(LogKind kind, string text, string unnamed, int cell, int actor, int byCell, int byActor)
         {
-            Add(kind, text, fallback, cellA, actorA, cellB, actorB);
+            Add(kind, text, unnamed, null, cell, actor, -1, -1, byCell, byActor);
         }
 
-        void Add(LogKind kind, string text, string fallback, int cellA, int actorA, int cellB, int actorB)
+        /// <summary>The same, landing on two witnesses - a fighter struck on one tile and thrown to another.</summary>
+        public void Landed(LogKind kind, string text, string unnamed,
+            int cellA, int actorA, int cellB, int actorB, int byCell, int byActor)
+        {
+            Add(kind, text, unnamed, null, cellA, actorA, cellB, actorB, byCell, byActor);
+        }
+
+        /// <summary>
+        /// <see cref="Landed(LogKind,string,string,int,int,int,int)"/>, and a
+        /// <paramref name="fallback"/> for everyone who could not see it land.
+        /// </summary>
+        public void LandedOrElse(LogKind kind, string text, string unnamed, string fallback,
+            int cell, int actor, int byCell, int byActor)
+        {
+            Add(kind, text, unnamed, fallback, cell, actor, -1, -1, byCell, byActor);
+        }
+
+        void Add(LogKind kind, string text, string unnamed, string fallback,
+            int cellA, int actorA, int cellB, int actorB, int byCell, int byActor)
         {
             scratch.Length = 0;
             scratch.Append((int)kind).Append(Field);
             scratch.Append(cellA).Append(Pair).Append(actorA);
             if (cellB >= 0 || actorB >= 0)
                 scratch.Append(Next).Append(cellB).Append(Pair).Append(actorB);
-            scratch.Append(Field).Append(fallback ?? string.Empty).Append(Field).Append(text);
+            scratch.Append(Field);
+            if (byCell >= 0 || byActor >= 0)
+                scratch.Append(byCell).Append(Pair).Append(byActor);
+            scratch.Append(Field).Append(fallback ?? string.Empty);
+            scratch.Append(Field).Append(unnamed ?? string.Empty);
+            scratch.Append(Field).Append(text);
             groups[(int)kind].Add(scratch.ToString());
         }
 
@@ -123,26 +158,30 @@ namespace TilesSkirmish
             int group = -1;
             for (int i = 0; i < entries.Length; i++)
             {
-                string entry = entries[i];
-                int kindEnd = entry.IndexOf(Field);
-                int first = kindEnd < 0 ? -1 : entry.IndexOf(Field, kindEnd + 1);
-                int second = first < 0 ? -1 : entry.IndexOf(Field, first + 1);
-                if (second < 0) continue;
+                // kind, witnesses, thrower, fallback, unnamed, text - the text last, so it is the
+                // one field free to hold anything at all.
+                string[] fields = entries[i].Split(Separator, Fields);
+                if (fields.Length < Fields) continue;
 
                 int kind;
-                if (!int.TryParse(entry.Substring(0, kindEnd), out kind)) continue;
+                if (!int.TryParse(fields[0], out kind)) continue;
 
-                string witnesses = entry.Substring(kindEnd + 1, first - kindEnd - 1);
-                string fallback = entry.Substring(first + 1, second - first - 1);
-                string text = entry.Substring(second + 1);
+                string witnesses = fields[1], thrower = fields[2];
 
-                string shown = witnesses == Public || AnyWitnessed(witnesses, witnessed) ? text : fallback;
+                string shown;
+                if (witnesses != Public && !AnyWitnessed(witnesses, witnessed))
+                    shown = fields[3];
+                else if (thrower.Length == 0 || AnyWitnessed(thrower, witnessed))
+                    shown = fields[5];
+                else
+                    shown = fields[4];
+
                 if (string.IsNullOrEmpty(shown)) continue;
 
                 if (kind != group)
                 {
                     group = kind;
-                    if (sb.Length > 0) sb.Append('\n');
+                    if (sb.Length > 0) sb.Append('\n').Append(Rule).Append('\n');
                     sb.Append(Heading((LogKind)kind));
                 }
 
@@ -151,6 +190,26 @@ namespace TilesSkirmish
             }
             return sb.ToString();
         }
+
+        /// <summary>
+        /// The hairline between two groups, so where one stops and the next starts is seen rather
+        /// than read - the heading alone is small grey capitals, and in a busy turn it sank into
+        /// the lines around it.
+        ///
+        /// Drawn out of text because the log is one TMP string, and drawn as a <c>mark</c> rather
+        /// than as glyphs. A run of em dashes was tried first: at this size a dash is about a pixel
+        /// tall, so depending on where its line fell on the pixel grid the SDF drew it, greyed it or
+        /// lost it, and the same turn showed some separators and not others. A mark is a solid quad,
+        /// and the negative padding squeezes it down to a hairline. Two orderings matter: the
+        /// characters under it are at alpha 1, not 0, because TMP skips a fully transparent glyph
+        /// and its mark with it; and the mark opens *before* the alpha drops, because it takes the
+        /// alpha in force when it opens. Half size, so the rule costs half a line; monospaced, so
+        /// its width is the character count and not whatever the letters happen to measure; and
+        /// dropped a little, because a half-height line sits its middle high and the rule hugged
+        /// the text above it.
+        /// </summary>
+        static readonly string Rule = "<size=50%><mspace=0.5em><voffset=-0.4em><mark=#9AA0AB66 padding=\"0,0,-25,-25\"><alpha=#01>"
+                                      + new string('x', 48) + "<alpha=#FF></mark></voffset></mspace></size>";
 
         /// <summary>
         /// A group's heading: small, spaced capitals in the wording grey, so it reads as a label

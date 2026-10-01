@@ -418,7 +418,12 @@ namespace TilesSkirmish
                 ResolveT = Mathf.Clamp01(1f - playbackLeft / (float)ResolveMs);
 
                 if (!swingPlayed && BlowT >= SwingAt) { swingPlayed = true; PlaySwingSounds(); }
-                if (!impactPlayed && BlowT >= ImpactAt) { impactPlayed = true; PlayImpactSounds(); }
+                if (!impactPlayed && BlowT >= ImpactAt)
+                {
+                    impactPlayed = true;
+                    PlayImpactSounds();
+                    hud.ShowFallen(FallenThisTurn());
+                }
                 if (!shovePlayed && ResolveT >= ShoveAt) { shovePlayed = true; PlayShoveSounds(); }
 
                 RenderNow();
@@ -2237,13 +2242,15 @@ namespace TilesSkirmish
                     if (Map.CoverBetween(Units[i].Cell, target) >= 100)
                     {
                         Reveal(i, log);
-                        log.At(LogKind.Effect, Named(i) + Ink.Tint(Ink.Mute, "'s attack is blocked."),
-                            Units[i].Cell, Units[i].ActorNumber, target, -1);
+                        log.Landed(LogKind.Effect,
+                            Named(i) + Ink.Tint(Ink.Mute, "'s attack is blocked."),
+                            Ink.Tint(Ink.Mute, Unseen(i, null, true) + " is blocked."),
+                            Units[i].Cell, Units[i].ActorNumber, target, -1, Units[i].Cell, Units[i].ActorNumber);
                         continue;
                     }
 
                     Reveal(i, log);
-                    Strike(i, target, def.AttackDamage, CoverRule.AlongTheLine, hits, damage, log, "hits");
+                    Strike(i, target, null, hits, damage, log, "hits");
                     CleaveFlanks(i, target, def, hits, damage, log);
                     continue;
                 }
@@ -2263,9 +2270,8 @@ namespace TilesSkirmish
                     Units[i].RevealTurns = RevealTurns;
 
                     Reveal(i, log);
-                    log.At(LogKind.Action, Uses(i, skill),
-                        Units[i].Cell, Units[i].ActorNumber, acting[i].TargetCell, -1);
-                    Strike(i, acting[i].TargetCell, skill.Damage, skill.Cover, hits, damage, log, "strikes");
+                    LogThrow(log, i, skill, acting[i].TargetCell);
+                    Strike(i, acting[i].TargetCell, skill, hits, damage, log, "strikes");
                     continue;
                 }
 
@@ -2282,8 +2288,7 @@ namespace TilesSkirmish
                     Units[i].Cooldowns[slot] = skill.Cooldown;
                     usedSlot[i] = slot;
                     Reveal(i, log);
-                    log.At(LogKind.Action, Uses(i, skill),
-                        Units[i].Cell, Units[i].ActorNumber, aim, -1);
+                    LogThrow(log, i, skill, aim);
 
                     BeamCells(skill, Units[i].Cell, aim, beamLine);
 
@@ -2296,7 +2301,7 @@ namespace TilesSkirmish
                     for (int c = 0; c < beamLine.Count; c++)
                     {
                         int before = beamLine[c];
-                        int dealt = Strike(i, before, skill.Damage, skill.Cover, hits, damage, log, "blasts");
+                        int dealt = Strike(i, before, skill, hits, damage, log, "blasts");
 
                         // Only a blow that landed moves anybody. Shoving on presence rather than on
                         // damage meant someone the terrain had completely sheltered was still
@@ -2326,8 +2331,7 @@ namespace TilesSkirmish
                 Units[i].Cooldowns[slot] = skill.Cooldown;
                 usedSlot[i] = slot;
                 Reveal(i, log);
-                log.At(LogKind.Action, Uses(i, skill),
-                    Units[i].Cell, Units[i].ActorNumber, center, -1);
+                LogThrow(log, i, skill, center);
 
                 // Where the blast can *land*. Each cell it then covers works out its own cover from
                 // the caster inside Strike, so a unit sheltering at the edge of the blast is spared
@@ -2339,14 +2343,16 @@ namespace TilesSkirmish
                 if (skill.Cover != CoverRule.FromAbove
                     && Map.CoverBetween(Units[i].Cell, center) >= 100)
                 {
-                    log.At(LogKind.Effect, Named(i) + Ink.Tint(Ink.Mute, "'s ") + Ink.Bold(skill.Name) + Ink.Tint(Ink.Mute, " is blocked."),
-                        Units[i].Cell, Units[i].ActorNumber, center, -1);
+                    log.Landed(LogKind.Effect,
+                        Named(i) + Ink.Tint(Ink.Mute, "'s ") + Ink.Bold(skill.Name) + Ink.Tint(Ink.Mute, " is blocked."),
+                        Ink.Tint(Ink.Mute, Unseen(i, skill, true) + " is blocked."),
+                        Units[i].Cell, Units[i].ActorNumber, center, -1, Units[i].Cell, Units[i].ActorNumber);
                     continue;
                 }
 
                 BlastCells(skill, center, blastScratch);
                 for (int c = 0; c < blastScratch.Count; c++)
-                    Strike(i, blastScratch[c], skill.Damage, skill.Cover, hits, damage, log, "scorches");
+                    Strike(i, blastScratch[c], skill, hits, damage, log, "scorches");
             }
 
         }
@@ -2449,8 +2455,11 @@ namespace TilesSkirmish
                         // Said out loud. The shove is half the reason to aim this at someone, and a
                         // blow that visibly should have moved them and did not reads as a bug -
                         // the same argument as announcing a blocked shot.
+                        // Witnessed where it landed, like the blow that caused it - the caster
+                        // learning that their beam pinned somebody in the fog is the beam reporting
+                        // what it found.
                         log.At(LogKind.Effect, Named(i) + Ink.Tint(Ink.Mute, " is driven against the ground behind and holds."),
-                            Units[i].Cell, Units[i].ActorNumber, Units[push.By].Cell, Units[push.By].ActorNumber);
+                            Units[i].Cell, Units[i].ActorNumber);
                         break;
                     }
 
@@ -2461,8 +2470,11 @@ namespace TilesSkirmish
                     // alone that is one smooth stroll along a line it never took.
                     knocked[i] = Units[i].Cell;
                     Units[i].Cell = at;
-                    log.At(LogKind.Effect, Named(push.By) + " drives " + Named(i) + Ink.Tint(Ink.Mute, " back."),
-                        at, Units[i].ActorNumber, Units[push.By].Cell, Units[push.By].ActorNumber);
+                    log.Landed(LogKind.Effect,
+                        Named(push.By) + " drives " + Named(i) + Ink.Tint(Ink.Mute, " back."),
+                        Named(i) + Ink.Tint(Ink.Mute, " is driven back."),
+                        knocked[i], Units[i].ActorNumber, at, Units[i].ActorNumber,
+                        Units[push.By].Cell, Units[push.By].ActorNumber);
                     break;
                 }
             }
@@ -2606,8 +2618,12 @@ namespace TilesSkirmish
         /// free to ignore it, and most do; what needs it is anything a blow does *besides* damage.
         /// A shove is the first of those, and "the blast was stopped but still threw them across the
         /// field" is exactly the contradiction the return value exists to prevent.
+        ///
+        /// <paramref name="skill"/> is what was thrown, or null for the class's basic attack. Its
+        /// damage and its <see cref="CoverRule"/> are the blow's, so the two cannot be passed in
+        /// from different places.
         /// </summary>
-        int Strike(int attacker, int cell, int baseDamage, CoverRule cover,
+        int Strike(int attacker, int cell, SkillDef skill,
             List<int> hits, int[] damage, TurnLog log, string verb)
         {
             hits.Add(cell);
@@ -2618,20 +2634,31 @@ namespace TilesSkirmish
             int victim = UnitAt(cell);
             if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return 0;
 
+            int baseDamage = skill != null ? skill.Damage : ClassLibrary.Get(Units[attacker].Class).AttackDamage;
+            CoverRule cover = skill != null ? skill.Cover : CoverRule.AlongTheLine;
             int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], cover);
+
+            // Both lines are witnessed where the blow landed, never by the thrower as such: what a
+            // shot into the fog found is for those who could see it arrive. Named only to whoever
+            // can see the thrower - see TurnLog.
 
             // Fully covered: the blow never reached them. Said out loud, because a blast that
             // visibly washed over someone and did nothing otherwise reads as a bug.
             if (dealt <= 0)
             {
-                log.At(LogKind.Effect, Named(victim) + Ink.Tint(Ink.Mute, " is shielded from ") + Named(attacker) + Ink.Tint(Ink.Mute, "."),
+                string shielded = Named(victim) + Ink.Tint(Ink.Mute, " is shielded from ");
+                log.Landed(LogKind.Effect,
+                    shielded + Named(attacker) + Ink.Tint(Ink.Mute, "."),
+                    shielded + Ink.Tint(Ink.Mute, Unseen(attacker, skill, false) + "."),
                     cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
                 return 0;
             }
 
             damage[victim] += dealt;
             if (blowsBy != null) blowsBy[victim * Units.Count + attacker] += dealt;
-            log.At(LogKind.Effect, Named(attacker) + " " + verb + " " + Named(victim) + " for " + Ink.Loud(Ink.Bad, dealt.ToString()) + ".",
+
+            string landed = " " + verb + " " + Named(victim) + " for " + Ink.Loud(Ink.Bad, dealt.ToString()) + ".";
+            log.Landed(LogKind.Effect, Named(attacker) + landed, Unseen(attacker, skill, true) + landed,
                 cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
             return dealt;
         }
@@ -2654,7 +2681,7 @@ namespace TilesSkirmish
             for (int side = -1; side <= 1; side += 2)
             {
                 int cell = Map.RingStep(Units[attacker].Cell, direction + side);
-                if (cell >= 0) Strike(attacker, cell, def.AttackDamage, CoverRule.AlongTheLine, hits, damage, log, "cleaves into");
+                if (cell >= 0) Strike(attacker, cell, null, hits, damage, log, "cleaves into");
             }
         }
 
@@ -2769,6 +2796,38 @@ namespace TilesSkirmish
         {
             return Named(index) + " uses " + Ink.Bold(skill.Name)
                    + (string.IsNullOrEmpty(doing) ? "." : ", " + doing + ".");
+        }
+
+        /// <summary>
+        /// A throw that lands somewhere other than where it was thrown from: "Kim uses Volley." for
+        /// whoever can see Kim, and "Someone uses Volley." for whoever only saw where it came down.
+        /// Named by the same rule as the blow it turns into, so the action line cannot give away the
+        /// thrower the effect line was careful not to.
+        /// </summary>
+        void LogThrow(TurnLog log, int index, SkillDef skill, int target)
+        {
+            int cell = Units[index].Cell, actor = Units[index].ActorNumber;
+            log.Landed(LogKind.Action, Uses(index, skill), "Someone uses " + Ink.Bold(skill.Name) + ".",
+                cell, actor, target, -1, cell, actor);
+        }
+
+        /// <summary>
+        /// What arrived, for a reader who cannot see who threw it: "A shot out of the fog", "A Volley
+        /// out of the sky". The skill is named because they watched it land, and a Volley says Archer
+        /// as plainly as the arrows coming down do - but not which Archer, nor where they stand.
+        /// <paramref name="skill"/> is null for a basic attack.
+        ///
+        /// Out of the sky for a blow that arrives from above: the same fact
+        /// <see cref="SkillDef.Cover"/> records, read rather than restated.
+        /// </summary>
+        string Unseen(int index, SkillDef skill, bool capital)
+        {
+            string noun = skill != null ? skill.Name
+                : ClassLibrary.Get(Units[index].Class).AttackRange > 1 ? "shot" : "blow";
+            bool vowel = noun.Length > 0 && "AEIOUaeiou".IndexOf(noun[0]) >= 0;
+            string article = vowel ? (capital ? "An" : "an") : (capital ? "A" : "a");
+            string from = skill != null && skill.Cover == CoverRule.FromAbove ? " out of the sky" : " out of the fog";
+            return article + " " + (skill != null ? Ink.Bold(noun) : noun) + from;
         }
 
         /// <summary>
@@ -2895,13 +2954,16 @@ namespace TilesSkirmish
                     // the match record counts kills by, so the two cannot credit different people.
                     //
                     // Everyone hears that they fell - the alive counter says so anyway, and a
-                    // death the log kept quiet would only make the counter a mystery. Who did it,
-                    // and that it was the mist, stay with those who could see it.
+                    // death the log kept quiet would only make the counter a mystery. That it was
+                    // the mist stays with those who saw it fall, and who did it with those who
+                    // could also see them - a killer in the fog is as anonymous here as their
+                    // blows were, and one who fired blind learns no more than anyone else.
                     int killer = KillerOf(i);
-                    log.AtOrElse(LogKind.Fallen, killer >= 0
+                    string fallen = Named(i) + Ink.Loud(Ink.Bad, " has fallen.");
+                    log.LandedOrElse(LogKind.Fallen, killer >= 0
                             ? Named(i) + Ink.Loud(Ink.Bad, " falls to ") + Named(killer) + Ink.Loud(Ink.Bad, ".")
                             : Named(i) + Ink.Loud(Ink.Wither, " is taken by the mist."),
-                        Named(i) + Ink.Loud(Ink.Bad, " has fallen."),
+                        fallen, fallen,
                         Units[i].Cell, Units[i].ActorNumber,
                         killer >= 0 ? Units[killer].Cell : -1, killer >= 0 ? Units[killer].ActorNumber : -1);
                 }
@@ -3183,6 +3245,32 @@ namespace TilesSkirmish
         {
             int n = 0;
             for (int i = 0; i < Units.Count; i++) if (Units[i].Alive) n++;
+            return n;
+        }
+
+        /// <summary>
+        /// The fighters still standing as the board shows them. The result arrives already knowing
+        /// who fell, and a counter that dropped the moment it did announced the killing blow before
+        /// it had been swung - so the turn now playing counts its dead only once the blows land, on
+        /// the beat the death sound plays.
+        /// </summary>
+        public int AliveShown()
+        {
+            bool landed = Phase != MatchPhase.Resolving || impactPlayed;
+            return AliveCount() + (landed ? 0 : FallenThisTurn());
+        }
+
+        /// <summary>
+        /// How many were alive when the turn now playing began and are not now - the mist, blows and
+        /// anyone who left alike, since every one of them is a fighter fewer.
+        /// </summary>
+        public int FallenThisTurn()
+        {
+            if (prevAlive == null) return 0;
+
+            int n = 0;
+            for (int i = 0; i < Units.Count && i < prevAlive.Length; i++)
+                if (prevAlive[i] && !Units[i].Alive) n++;
             return n;
         }
 

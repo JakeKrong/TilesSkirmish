@@ -338,7 +338,7 @@ declines to draw it, so a modified client could see through it. Same caveat, sam
 
 ### Wayward Bolt
 
-The Mage's second skill has **no range at all** — it strikes any tile on the map for 5, seen or
+The Mage's second skill has **no range at all** — it strikes any tile on the map for 7, seen or
 not, and lights that tile for a moment afterwards (`UnitState.RevealCell` / `RevealTurns`, revealed
 at radius 0, so the one cell and nothing around it).
 
@@ -357,6 +357,11 @@ Note that *"seen or not"* stopped being what makes it special once cover replace
 what stops a shot — every attack can now be aimed at ground its owner cannot see. What is left is
 unlimited range, near-immunity to cover, and the reveal, which is still a real ability but a
 narrower one than it was. Worth watching in a playtest rather than pre-emptively rebalancing.
+
+The reveal grew back some of that once blind blows stopped reporting what they found (see
+[Blows are witnessed where they land](#blows-are-witnessed-where-they-land)). The lit tile is in
+your fog when the turn's log is read, so the bolt is the one blow thrown into the dark that comes
+back with an answer - by the ordinary rule, not an exception to it.
 
 ### Scouting birds
 
@@ -520,7 +525,12 @@ tile that is *itself* total, because a beam is blocked by a wall rather than by 
 loses to accumulated cover is taken off its damage per tile.
 
 Which gives the intended shape: you can shoot into the dark, and what you learn is worth what you
-paid for it.
+paid for it. **What you learn is the ground, never who was on it.** A shot stopped short tells you
+something solid stood in the way, because you watched your own arrow stop. Whether one that got
+through found anybody, nothing tells you - not the log, not a sound, not a figure over the tile.
+Firing blind is a gamble, and a confirmation would settle the gamble for you; see
+[Blows are witnessed where they land](#blows-are-witnessed-where-they-land). The ways to look are
+the ones that cost something: a scouting bird, Wayward Bolt's light, or walking there.
 
 ### Not everything travels along the ground
 
@@ -672,8 +682,7 @@ never seen. Now the host writes a [`TurnLog`](Assets/Scripts/TurnLog.cs), in whi
 its **witnesses** - the tiles it touched and the unit on each - and each client keeps only the lines
 it could have watched (`MatchController.ReadLog`). A line is kept when any witness is:
 
-- **you** - your own blows are always reported, including one aimed into ground you cannot see,
-  because firing is how you find out what is there
+- **you** - you always hear about what you did and what was done to you
 - **a tile you could see** before or after the turn, provided the unit on it is not hidden from you.
   Both fogs count because things happen between them: a fight on the tile you just walked off was
   fought in front of you
@@ -684,11 +693,66 @@ tile, while where it went is witnessed only by the Rogue. And a hidden unit neve
 count, or *"... is withering in the mist"* over a tile you can see would point straight at it.
 
 **Deaths are public, but not the killer.** The alive counter already tells everyone someone fell, so
-hiding the line would only turn the counter into a mystery. Those who saw it read *"X falls to Y"*;
-everyone else reads *"X has fallen."* A turn with nothing visible says *"Nothing stirs that you can
-see."* rather than leaving the last turn's lines up, which read as the log having stuck.
+hiding the line would only turn the counter into a mystery. Those who saw the fall *and* can see who
+did it read *"X falls to Y"*; everyone else reads *"X has fallen."* A turn with nothing visible says
+*"Nothing stirs that you can see."* rather than leaving the last turn's lines up, which read as the
+log having stuck.
 
 Dead players and spectators see the whole board, so they read the whole log.
+
+### Blows are witnessed where they land
+
+A blow's lines - the damage, the shelter, the shove, the fall it causes - are witnessed by the tile
+it **landed** on and the unit standing there, and **name the thrower only to whoever can see the
+thrower**. `TurnLog.Landed` carries both: the landing witnesses decide whether you read the line at
+all, and the thrower's tile and actor decide which of its two wordings you get. Both travel in every
+entry, so adding them changed the turn payload: a version bump, like the group prefix.
+
+| You can see where it lands | You can see the thrower | You read |
+| --- | --- | --- |
+| yes | yes, or it is you | *"Bo shoots Sam for 7."* |
+| yes | no | *"A shot out of the fog hits Sam for 7."* |
+| no | yes, or it is you | only the action - *"Bo attacks."* |
+| no | no | nothing |
+
+The thrower used to be a witness of every blow they threw, which made blind fire report what it
+found: an arrow loosed into the woods came back as *"You hit Sam for 8"*, a name and a position for
+the price of a turn. Taking that away is what makes shooting into the dark a gamble, and it applies
+to onlookers for the same reason - watching Kim fire into the fog tells you no more than Kim learns.
+
+The unnamed wording names **what** arrived, never who threw it: *"A **Volley** out of the sky
+scorches Sam for 7"*, *"Sam is shielded from a shot out of the fog"*, *"Someone uses **Fireball**."*
+The skill is fair to name because the reader watched it land, and a Volley says Archer as plainly
+as the arrows coming down do - but not which Archer, nor where they stand. With four people on the
+board a name is very nearly a position, which is why it is held back at all. "Out of the sky" is
+`CoverRule.FromAbove` read rather than restated: the same fact that withholds the aim line.
+
+**The board keeps the same secret.** A projectile is drawn only over tiles the viewer can see
+(`BattleView.DrawProjectile`), and an Eldritch Blast's discharge starts half a tile before the
+first struck tile they can see rather than at the caster. Both used to be drawn the whole way from
+the thrower's tile whenever either end was visible, which put an arrow springing out of the fog
+exactly where the archer stood - a marker as plain as drawing them, while the log was careful not
+to say their name. Clipped, a shot comes out of the fog and goes back into it: it says which way it
+came, and nothing about how far. Volley and Wayward Bolt already drew their throw only to those who
+could see the thrower.
+
+The resolver's damage figures and kill credit are untouched - `blowsBy`, `KillerOf` and the match
+summary still know exactly who did what. Only what each reader is *told* changed, which is also why
+bots need nothing: they already treat a blow from nobody in sight as a blow from nobody
+(`BlowsTaken`).
+
+### A fighter fewer
+
+There is no kill feed. When someone falls, a red **-1** appears beside the alive count in the top bar
+and fades over a couple of seconds (`BattleHUD.ShowFallen`), and the log says who for anyone who
+wants to look. The count is public anyway - see the deaths paragraph above - so the pop gives away
+nothing, and a feed naming the fallen in a corner of the board would be one more thing to read in a
+five-second turn and one more strip of a phone screen the board does not get.
+
+It goes up on the beat the turn's blows land, with the death sound, not when the result arrives.
+The result already knows who fell, and the counter used to drop the moment it came in - announcing
+the killing blow before it had been swung. `MatchController.AliveShown` holds the turn's dead back
+until then; departures count the same, since a fighter who left is a fighter fewer.
 
 ### The log reads in groups
 
@@ -698,7 +762,7 @@ resolver happened to write it:
 | Group | Holds |
 | --- | --- |
 | **ENVIRONMENT** | the mist closing, stirring and biting (*withering* lines, birds lost to it), the host changing, someone leaving |
-| **ACTIONS** | what each fighter did: *"Kim steps north-east."*, *"Bo attacks."*, *"Sam uses **Shadowstep**."*, and tiles fought over |
+| **ACTIONS** | what each fighter did, short of plain steps: *"Bo attacks."*, *"Sam uses **Shadowstep**."*, and tiles fought over |
 | **EFFECTS** | what it caused: damage, shelter, blocked shots, shoves, hiding and being found, a guard going up, birds downed or posted |
 | **FALLEN** | who fell, and the birds that fell with them |
 
@@ -712,6 +776,17 @@ The headings are added by the **reader**, in `TurnLog.Read`, not sent by the hos
 knows which groups its fog lets through, and a heading sent with the lines would sit over nothing
 for every player whose view had filtered its whole group away - "ACTIONS" above an empty space says
 actions were taken you are not being shown.
+
+**A hairline separates the groups**, added by the reader for the same reason: it goes only between
+groups that survived the fog. The headings alone are small grey capitals, and in a busy turn they
+sank into the lines around them. The log is one TMP string, so the rule is drawn out of text - a TMP
+`<mark>` from one character at alpha 1 to another pinned at `<pos=97%>`, squeezed to a hairline by
+negative padding (`TurnLog.Rule`). The pin is what makes it run the full width of whatever the log is
+laid out in, the mobile drawer included: a fixed run of characters stopped three-quarters of the way
+across and separated nothing, and 99% or 100% push the end character over the edge and wrap it onto
+a line of its own. Em dashes were tried first and are about a pixel tall at this size: depending on
+where each one's line fell on the pixel grid the SDF drew it, greyed it or lost it, so one turn showed
+some separators and not others. The comment on `Rule` records the tag orderings that matter.
 
 Two things follow from sorting. **Every line has to stand on its own**, because the line written
 before it may now be in another group: *"It is blocked."* became *"Kim's **Fireball** is blocked."*
@@ -728,11 +803,17 @@ this turn."*, *"Sam melts into shadow."*, *"Ada's bird takes up its post, watchi
 multiplies by, so the line cannot disagree with the blow.
 
 **Movement is logged once it is settled**, by `LogTravel` after the contests, so a line says what
-happened rather than what was tried: *"steps east"*, *"uses **Swift Step**, dashing north"*, or
-*"uses **Swift Step**, but is shouldered off the tile."* Directions are the eight compass points,
-north being up the screen. A step turned back at somebody's tile is still not logged - the line
-would be witnessed by that tile, and a hidden Rogue standing on it is exactly who it would name. A
-vanished Rogue's own step is told to the Rogue alone (*"slips east, unseen."*).
+happened rather than what was tried: *"uses **Swift Step**, dashing north"*, or *"uses **Swift
+Step**, but is shouldered off the tile."* Directions are the eight compass points, north being up
+the screen. A step turned back at somebody's tile is still not logged - the line would be witnessed
+by that tile, and a hidden Rogue standing on it is exactly who it would name. A vanished Rogue's own
+step is told to the Rogue alone (*"slips east, unseen."*).
+
+**A plain step that lands is not logged at all.** *"Kim steps north-east."* was most of every
+turn's ACTIONS - nearly everyone walks nearly every turn - and it repeated a walk the board had just
+drawn, burying the lines that say something the board does not. What is left in ACTIONS is what
+costs or decides something: an attack, a skill (and the cooldown it spent), and a tile fought over,
+whose outcome a step alone would not explain.
 
 ### Coloured log lines
 
@@ -1680,7 +1761,8 @@ nothing at all:
   about the skill rather than about the tile, true of every square you could point it at. A label
   that never varies is a label nobody reads. The skill's entry in the unit panel says it once,
   where there is room to say it properly;
-- a tile whose terrain the player has not explored — see below.
+- a figure that would rest wholly on ground the player has not explored — a blow from above aimed at
+  a tile never seen, or a line whose seen tiles add up to nothing — see below.
 
 A fully covered tile reads **"blocked"** rather than *"-100%"* — the arithmetic is not the point, the
 consequence is. Anything short of that reads *"-50% DMG"*: a bare percentage beside the reticle
@@ -1710,17 +1792,26 @@ sight and cover accumulates over tiles on the way that may be unexplored too. So
 `BattleView.KnownCover` reasons about **every tile the figure is summed from**, not just the target,
 asking `BattleMap.LineBetween` for exactly the tiles `CoverBetween` would add up.
 
-It **walks** that line rather than demanding the whole of it be known, because a total reached on
-ground you have already seen is yours. Cover only ever accumulates, so if the explored part of the
-line alone comes to a hundred the shot is stopped and nothing beyond can undo it — saying *"blocked"*
-there owes the unexplored tiles nothing, and the player can see the crag doing it. Anything short of
-a hundred when the known ground runs out genuinely is a question about what lies past it, and stays
-unanswered.
+It **walks** that line rather than demanding the whole of it be known, because what the seen tiles
+add up to is yours. Cover only ever accumulates, so an unexplored tile can add to the total and never
+take from it: the explored tiles' sum is a **floor** the real figure cannot fall below, wherever
+along the line the gaps are. The badge says so with a plus — *"-30%+ DMG"*, this much at least and
+whatever the unseen tiles add. It is not a reading of the hidden ground, because nothing about the
+hidden ground could make it wrong. A floor of a hundred is a verdict, *"blocked"*, whatever lies in
+the gaps.
 
-Measured across 556,877 Archer shots over 40 seeds: the badge could answer 97.6% of them under the
-all-or-nothing rule and answers 98.2% now, the extra 3,598 all being *"blocked"* settled by ground
-already seen. Zero figures drawn from unexplored ground, and zero verdicts contradicting what the
-resolver goes on to do.
+The cross that marks where a blocked shot dies follows the same reasoning. Over explored ground it is
+the tile the resolver will stop the shot on. Past a gap it is the furthest the shot can get: it may
+die sooner, on something the player has not seen, and they find that out by firing.
+
+This went in two steps. The badge first answered all or nothing, and then learned that a *"blocked"*
+reached on seen ground owes the unexplored tiles nothing — measured across 556,877 Archer shots over
+40 seeds, that took it from answering 97.6% of them to 98.2%, with zero figures drawn from
+unexplored ground and zero verdicts contradicting the resolver. But anything short of a hundred still
+went silent at the first unexplored tile, which left an Archer looking at two woods on the way into
+the fog with no figure at all, as if the woods were not there. The floor is the rest of the same
+argument: the answer must not *depend* on hidden ground, which is a different thing from hidden
+ground being absent.
 
 That is `LineBetween`'s reason to exist. The line is walked in **one** place and both the sum and the
 fog check read it, so the board can never quote a number worked out from tiles it had decided not to

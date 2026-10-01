@@ -618,7 +618,8 @@ namespace TilesSkirmish
             // gets past. Two would eventually disagree, and then the line would stop on a tile the
             // figure beside it had not admitted was there.
             int stoppedAt;
-            int cover = AimCover(match, fog, me, cell, out stoppedAt);
+            bool atLeast;
+            int cover = AimCover(match, fog, me, cell, out stoppedAt, out atLeast);
 
             // A shot that dies halfway is drawn dying halfway. The line used to run the whole way
             // to the reticle whatever was in between, which promised the blow arrives - and the
@@ -715,7 +716,7 @@ namespace TilesSkirmish
                 PaintAt(overlayRoot, icon, ref used, to + new Vector3(badge, -badge, 0f),
                     new Color(1f, 1f, 1f, 0.92f), AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
 
-            RenderAimCover(cover, to + new Vector3(badge, badge, 0f));
+            RenderAimCover(cover, atLeast, to + new Vector3(badge, badge, 0f));
         }
 
         /// <summary>
@@ -752,16 +753,18 @@ namespace TilesSkirmish
         /// A blow that pierces cover is stopped by nothing, and one that falls from above crossed
         /// no ground to be stopped on.
         /// </summary>
-        int AimCover(MatchController match, FogOfWar fog, UnitState me, int cell, out int stoppedAt)
+        int AimCover(MatchController match, FogOfWar fog, UnitState me, int cell, out int stoppedAt,
+            out bool atLeast)
         {
             stoppedAt = -1;
+            atLeast = false;
 
             SkillDef skill = match.PendingSkill;
             bool damaging = match.PendingType == OrderType.Attack || (skill != null && skill.Damage > 0);
             if (!damaging || match.Map == null) return -1;
 
             bool fromAbove = skill != null && skill.Cover == CoverRule.FromAbove;
-            int cover = KnownCover(match, fog, me.Cell, cell, fromAbove, out stoppedAt);
+            int cover = KnownCover(match, fog, me.Cell, cell, fromAbove, out stoppedAt, out atLeast);
 
             // A cover-piercing blow used to report nothing at all, on the reasoning that nothing
             // stops it. That is only half true, and the half it got wrong is the half the player
@@ -781,17 +784,18 @@ namespace TilesSkirmish
             return cover;
         }
 
-        void RenderAimCover(int cover, Vector3 at)
+        void RenderAimCover(int cover, bool atLeast, Vector3 at)
         {
             if (aimFont == null) { HideAimCover(); return; }
             if (cover <= 0) { HideAimCover(); return; }
 
             // Targeting offers tiles with a crag in the way, so this end of the scale is reachable.
             // "-100%" is arithmetic; "blocked" is what it means, and the difference matters at a
-            // five-second turn.
+            // five-second turn. "+" when part of the line is unexplored: this much at least, and
+            // whatever the unseen tiles add.
             string text = cover >= 100
                 ? Ink.Loud(Ink.Cover, "blocked")
-                : Ink.Loud(Ink.Cover, "-" + cover + "% DMG");
+                : Ink.Loud(Ink.Cover, "-" + cover + "%" + (atLeast ? "+" : "") + " DMG");
 
             TMPro.TextMeshPro label = EnsureAimCover();
             label.gameObject.SetActive(true);
@@ -815,28 +819,32 @@ namespace TilesSkirmish
         /// may be unexplored too. This is the fog rule, not a nicety - what the fog hides, hiding
         /// hides too, and a readout worked out from hidden tiles is a readout of hidden tiles.
         ///
-        /// But it walks the line rather than demanding the whole of it be known, because **a total
-        /// reached on ground you have already seen is yours**. If the explored part of the line
-        /// alone comes to a hundred, the shot is stopped and nothing further along can undo it -
-        /// cover only ever accumulates - so saying "blocked" there owes the unexplored tiles
-        /// nothing. Refusing to say it was over-cautious: the player could see the crag.
+        /// But it never needs the whole line to be known, because **what the seen tiles add up to
+        /// is yours**. Cover only ever accumulates, so an unexplored tile can add to the total and
+        /// never take from it: the explored tiles' sum is a floor the real figure cannot fall
+        /// below, wherever along the line the gaps are. That floor is drawn with a "+"
+        /// (<paramref name="atLeast"/>), and saying it owes the unexplored tiles nothing - the
+        /// answer must not *depend* on hidden ground, not pretend hidden ground is absent. It used
+        /// to give up at the first unexplored tile, which left an Archer looking at two woods on
+        /// the way to the fog with no figure at all, as if the woods were not there.
         ///
-        /// Anything short of a hundred when the known ground runs out *is* a question about the
-        /// tiles beyond, so that stays unanswered.
+        /// A floor of a hundred is a verdict: the shot is stopped whatever lies in the gaps.
         ///
         /// The walk is <see cref="BattleMap.LineBetween"/>, which is the same one
         /// <see cref="BattleMap.CoverBetween"/> sums, so the figure and the fog check cannot
         /// disagree about which tiles were involved. A blow from above sums one tile, so it asks
         /// about one.
         /// </summary>
-        /// <paramref name="stoppedAt"/> takes the tile the total reached a hundred on - the one the
-        /// shot dies against, which <see cref="BattleMap.BlockedAt"/> would pick when it is fired -
-        /// or -1. It is only ever a tile walked past on explored ground, because the walk gives up
-        /// at the first tile the player has not seen.
+        /// <paramref name="stoppedAt"/> takes the tile the total reached a hundred on, or -1. Over
+        /// explored ground that is the one the shot dies against, the tile
+        /// <see cref="BattleMap.BlockedAt"/> would pick when it is fired. Past a gap it is the
+        /// furthest the shot can get - it may die sooner, on something the player has not seen,
+        /// and they find that out by firing.
         int KnownCover(MatchController match, FogOfWar fog, int from, int to, bool fromAbove,
-            out int stoppedAt)
+            out int stoppedAt, out bool atLeast)
         {
             stoppedAt = -1;
+            atLeast = false;
 
             if (fromAbove)
             {
@@ -849,10 +857,10 @@ namespace TilesSkirmish
             int total = 0;
             for (int i = 0; i < coverLine.Count; i++)
             {
-                if (fog != null && !fog.IsExplored(coverLine[i])) return -1;
+                if (fog != null && !fog.IsExplored(coverLine[i])) { atLeast = true; continue; }
 
                 total += match.Map.CoverAt(coverLine[i]);
-                if (total >= 100) { stoppedAt = coverLine[i]; return 100; }
+                if (total >= 100) { stoppedAt = coverLine[i]; atLeast = false; return 100; }
             }
 
             return total;
@@ -1208,7 +1216,7 @@ namespace TilesSkirmish
                     else if (def.AttackRange <= 1)
                         DrawSlash(ref used, origin, destination, t);
                     else
-                        DrawProjectile(ref used, origin, destination, t, bolt, boltTint,
+                        DrawProjectile(ref used, fog, origin, destination, t, bolt, boltTint,
                             BasicBoltScale, FlightCutoff(match, from, target, false));
                     continue;
                 }
@@ -1235,7 +1243,7 @@ namespace TilesSkirmish
                     // another branch in the renderer rather than a sprite in the Inspector.
                     float cutoff = FlightCutoff(match, from, target, false);
 
-                    DrawProjectile(ref used, origin, destination, t, bolt, boltTint,
+                    DrawProjectile(ref used, fog, origin, destination, t, bolt, boltTint,
                         SkillBoltScale, cutoff);
 
                     // Nothing goes off where it never arrived. A blast that flew into a crag and
@@ -1405,7 +1413,7 @@ namespace TilesSkirmish
         const float BasicBoltScale = 0.48f;
         const float SkillBoltScale = 0.62f;
 
-        void DrawProjectile(ref int used, Vector3 from, Vector3 to, float t, Sprite sprite,
+        void DrawProjectile(ref int used, FogOfWar fog, Vector3 from, Vector3 to, float t, Sprite sprite,
             Color color, float scale, float cutoff)
         {
             if (t < 0.10f || t > 0.46f) return;
@@ -1419,9 +1427,16 @@ namespace TilesSkirmish
             Vector3 direction = to - from;
             if (direction.sqrMagnitude < 0.0001f) return;
 
+            // Only over ground the viewer can see. Drawn the whole way, a shot from someone standing
+            // in the fog set off from their tile - a marker on the thrower as plain as drawing them,
+            // while the log took care not to even name them. Clipped, it comes out of the fog and
+            // goes back into it, which says which way it came from and nothing about how far.
+            Vector3 at = Vector3.Lerp(from, to, k);
+            int cell;
+            if (fog != null && WorldToCell(at, out cell) && !fog.IsVisible(cell)) return;
+
             float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
-            PaintAt(overlayRoot, sprite, ref used, Vector3.Lerp(from, to, k), color, 7,
-                tileSize * scale, angle);
+            PaintAt(overlayRoot, sprite, ref used, at, color, 7, tileSize * scale, angle);
         }
 
         /// <summary>The Volley's two halves: the shot leaving, and what comes down.</summary>
@@ -1956,8 +1971,11 @@ namespace TilesSkirmish
         /// it never reached, which is the animation contradicting the log - the same trap the
         /// blast's flight cutoff exists to avoid.
         ///
-        /// Unlike the preview there is no fog softening here. This plays only over tiles the turn
-        /// has already resolved on, and the strike itself is public: everyone watching saw it stop.
+        /// Unlike the preview there is no fog softening at the far end. This plays only over tiles
+        /// the turn has already resolved on, and where it stopped is public: everyone watching saw it
+        /// stop. Where it *started* is not. A discharge drawn from the caster's tile to a viewer who
+        /// cannot see that tile points straight at someone the log is careful not to name, so for
+        /// them it comes out of the fog half a tile before the first struck tile they can see.
         /// </summary>
         void DrawBeam(ref int used, MatchController match, FogOfWar fog, int from, int target,
             SkillDef skill, float t)
@@ -1997,11 +2015,22 @@ namespace TilesSkirmish
             if (t < StrikeAt || t > AfterglowTo) return;
             if (eldritchSprites == null || eldritchSprites.Length == 0) return;
 
+            Vector3 start = origin;
+            if (fog != null && !fog.IsVisible(from))
+            {
+                int first = -1;
+                for (int i = 0; i < beamDrawn.Count && first < 0; i++)
+                    if (fog.IsVisible(beamDrawn[i])) first = i;
+                if (first < 0) return;
+
+                start = CellToWorld(beamDrawn[first]) - along.normalized * (tileSize * 0.5f);
+            }
+
             // Half a tile past the last struck square, so the discharge covers the tile it ends on
             // rather than stopping dead at its centre.
-            float span = length + tileSize * 0.5f;
+            float span = Vector3.Distance(start, end) + tileSize * 0.5f;
             float angle = Mathf.Atan2(along.y, along.x) * Mathf.Rad2Deg - 90f;
-            Vector3 middle = origin + along.normalized * (span * 0.5f);
+            Vector3 middle = start + along.normalized * (span * 0.5f);
 
             if (t <= StrikeTo)
             {

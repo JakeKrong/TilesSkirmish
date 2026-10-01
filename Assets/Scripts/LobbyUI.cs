@@ -892,8 +892,8 @@ namespace TilesSkirmish
                           + "actually see them.");
             sb.AppendLine();
             sb.Append(Heading("SHOOTING BLIND"));
-            sb.AppendLine("You may still aim at ground you cannot see. What is standing there, you find out "
-                          + "when the blow lands.");
+            sb.AppendLine("You may still aim at ground you cannot see. Whether the blow found anyone, nothing "
+                          + "will tell you.");
 
             ClassDef scoutOwner, hideOwner;
             SkillDef scout = FindSkill(SkillKind.Scout, out scoutOwner);
@@ -914,7 +914,7 @@ namespace TilesSkirmish
 
             sb.AppendLine();
             sb.Append(Heading("THE LOG KEEPS SECRETS TOO"));
-            sb.Append("The battle log reports only what you could have seen.");
+            sb.Append("The battle log reports only what you could have seen, and names only who you could see.");
 
             return new GuidePage
             {

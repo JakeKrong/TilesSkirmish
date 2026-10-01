@@ -98,16 +98,19 @@ predicate, and both surfaces ask it. A readout that treats "hidden" and "empty" 
 position as surely as drawing the unit would. **So does an effect**: `DrawVanish` played its arrival
 puff to the whole room for a while, which put a marker on the tile the Rogue had just hidden on. An
 effect is not exempt for being decoration — ask who is allowed to see it before drawing it anywhere
-but the caster's own screen. **And a number computed from hidden ground is a readout of that
+but the caster's own screen. **So does a name**: with four people on the board, *"Bo shoots you"*
+is nearly a position. A log line about a blow goes through `TurnLog.Landed` — witnessed where it
+landed, never by the thrower as such, and naming the thrower only to readers who can see them — so
+blind fire confirms nothing and a shot out of the fog stays anonymous. **And a number computed from hidden ground is a readout of that
 ground**: the aim overlay's cover figure is derived from terrain, so `-50%` over an unexplored tile
 said "ruins" as plainly as drawing them. `BattleView.KnownCover` reasons about every tile the figure
 is summed from, which is why `BattleMap.LineBetween` exists — one walk, so the sum and the fog check
 cannot disagree about which tiles were involved. Before showing any derived figure, ask what it is
 derived *from*. **And then ask how much of it you actually need**: that check began as "withhold
-unless the whole line is known", which was over-cautious — cover only accumulates, so a hundred
-reached on ground the player has already seen is a verdict that owes the unexplored tiles nothing.
-The rule is that the answer must not *depend* on hidden ground, not that hidden ground must be
-absent.
+unless the whole line is known", which was over-cautious — cover only accumulates, so what the seen
+tiles add up to is a floor the unexplored ones can only raise (*"-30%+"*), and a floor of a hundred
+is a verdict. The rule is that the answer must not *depend* on hidden ground, not that hidden ground
+must be absent.
 
 **A bot perceives through its own fog, and estimates through the resolver's rules.** `BotBrain`
 runs on the host, which holds the whole board, so every fact it reads about another unit must pass

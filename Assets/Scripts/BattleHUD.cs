@@ -271,10 +271,59 @@ namespace TilesSkirmish
             BotRoster.RemoveLast(PhotonNetwork.CurrentRoom);
         }
 
+        /// <summary>How long the "-1" beside the alive count stays up, and how much of that is the fade.</summary>
+        const float FallenPopSeconds = 2.6f;
+        const float FallenFadeSeconds = 1.2f;
+
+        float fallenPopAt = float.NegativeInfinity;
+        int fallenPop;
+        bool fallenPopShown;
+
+        /// <summary>
+        /// Puts a red "-1" beside the alive count, on the beat the turn's blows land. It is the
+        /// whole of the kill feed: the count already tells everyone someone fell, which is public,
+        /// and the log drawer says who for anyone who wants to look. A feed naming them in the
+        /// corner of the board would be one more thing to read in a five-second turn, and one more
+        /// strip of a phone screen the board does not get.
+        /// </summary>
+        public void ShowFallen(int count)
+        {
+            if (count <= 0) return;
+
+            fallenPop = count;
+            fallenPopAt = Time.unscaledTime;
+            ShowAlive();
+        }
+
+        /// <summary>
+        /// The alive count, and the "-n" while it is up. Amber once the field is down to the last
+        /// few: the endgame is worth noticing.
+        /// </summary>
+        void ShowAlive()
+        {
+            int alive = match.AliveShown();
+            string text = Ink.Loud(alive <= 2 ? Ink.Warn : Ink.Good, alive.ToString())
+                          + Ink.Tint(Ink.Mute, " / " + match.Units.Count);
+
+            float age = Time.unscaledTime - fallenPopAt;
+            fallenPopShown = age < FallenPopSeconds;
+            if (fallenPopShown)
+            {
+                float fade = 1f - Mathf.InverseLerp(FallenPopSeconds - FallenFadeSeconds, FallenPopSeconds, age);
+                string alpha = Mathf.RoundToInt(fade * 255f).ToString("X2");
+                text += "  " + Ink.Loud(Ink.Bad + alpha, "-" + fallenPop);
+            }
+
+            aliveText.text = text;
+        }
+
         void Update()
         {
             HandleMenuKeys();
             UpdateBotsNotice();
+
+            // Redrawn each frame only while it fades, plus the one frame that clears it.
+            if (fallenPopShown && aliveText != null && battlePanel.activeSelf) ShowAlive();
 
             if (match.Phase == MatchPhase.Resolving)
             {
@@ -514,10 +563,7 @@ namespace TilesSkirmish
                     orderHintText.text = OrderKeyHint(def);
             }
 
-            // Amber once the field is down to the last few: the endgame is worth noticing.
-            int alive = match.AliveCount();
-            aliveText.text = Ink.Loud(alive <= 2 ? Ink.Warn : Ink.Good, alive.ToString())
-                             + Ink.Tint(Ink.Mute, " / " + match.Units.Count);
+            ShowAlive();
             // "final" once the mist has stopped, so the readout answers whether it will shrink again.
             zoneText.text = Ink.Tint(Ink.Mute, "safe radius ")
                             + Ink.Loud(Ink.Warn, match.ZoneRadius.ToString())

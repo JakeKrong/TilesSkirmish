@@ -30,6 +30,13 @@ so it is not left to Unity's automatic detection), and **portrait only**: the ph
 [portrait layout](#the-portrait-layout), and turning the phone does nothing. Every screen has its
 portrait arrangement: the lobby, How to Play, the battle screen, the hall and the result.
 
+**Nothing is drawn under the camera cutout** (*Render outside safe area* off). With it on, the
+punch-hole or notch sat over How to Play in the lobby's top corner, and over the battle screen's
+turn count and Leave button - every portrait screen hangs its first row from the very top edge. Off,
+Android keeps the app below the cutout, so every screen is clear of it without any layout knowing
+cutouts exist. The Device Simulator does not apply this Android setting, so it still shows the top
+row under the notch.
+
 ### Regenerating the art
 
 **TilesSkirmish > Regenerate Art and Audio** repaints the procedural sprites in `Assets/Art` and
@@ -1278,7 +1285,7 @@ Mouse works throughout; the keyboard covers everything too.
 | Result | `Enter` fight again, `Esc` leave |
 | How to Play | `←` `→` (or `↑` `↓`, `Page Up` `Page Down`) turn pages, `Home` / `End` jump to either end, `Esc` closes it and *only* it; on a touch screen a sideways swipe turns pages too |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
-| Lobby | a **Quit** button sits in the bottom-left corner, and **How to Play** under the status line - in portrait both sit small above the title |
+| Lobby | a **Quit** button sits in the bottom-left corner (not on a phone, whose back button quits), and **How to Play** under the status line - in portrait both sit small above the title |
 | Battle, portrait | `L` opens and shuts the log drawer; `Esc` or any order key shuts it |
 | Touch | tap an order or skill; **tap a tile to aim, tap the same tile again to commit**; tap a skill or the passive to read it; in the lobby, tap a stat to explain it |
 
@@ -2264,10 +2271,14 @@ Leaving a *room* and leaving the *game* are separate things, and both exist:
 | Standalone player | `Application.Quit()` |
 | Editor | `EditorApplication.isPlaying = false` — `Application.Quit()` is a no-op in play mode |
 | WebGL | Nothing useful. A page cannot close its own tab, and `Application.Quit` there only halts the player loop and leaves a dead canvas |
+| Android | `Application.Quit()`, from the phone's back button - it arrives as `Esc`, which the lobby quits on |
 
 So `AppExit.Supported` is false on WebGL and `LobbyUI` hides the button and drops `[Esc] quit`
 from the hint line — worth remembering if this is ever published to Unity Play, where the browser
-tab *is* the exit.
+tab *is* the exit. A phone hides the button too, through `AppExit.Offered`: quitting works there,
+but the back button already does it, and a Quit button is not something phone apps carry. The two
+are kept apart because hiding the button must not also stop the back button quitting - `LobbyUI.Quit`
+asks `Supported`, the button asks `Offered`.
 
 The connection is not torn down by hand first. Photon's own `ConnectionHandler.OnApplicationQuit`
 disconnects, and the editor raises that callback too when play mode ends, so quitting by hand
@@ -2412,6 +2423,13 @@ exactly why the numbers moved into generated text. The prose says what the numbe
 while a turn resolves. It exists so a class idea can be written down and looked at before anything
 implements it. Rows a class does not fill are switched off, so two abilities read as two rather
 than as two and a pair of blanks.
+
+**The sheet's body scrolls inside its frame**, under the header (`SheetPanel/SheetScroll`). It is
+meant to grow, and a frame that stays where the layout put it is what lets it: on a wide screen the
+body is exactly as tall as its viewport today, so nothing moves until there is more to show; on a
+tall one it scrolls whenever the class has more than the frame holds. Every part of the sheet lives
+in the body except the stat tip, which stays on the panel so the scroll's edge cannot clip it, and
+which answers only stats that are scrolled into view. Picking a class starts its sheet at the top.
 
 Two things are deliberately absent from the panel. The attack row does **not** report move range:
 every class steps one tile, so the line said the same thing four times, and move range is not part
@@ -2585,28 +2603,32 @@ narrow card and only repeated what the buttons say - and on a phone the buttons 
 
 ### The lobby in portrait
 
-**One scrolling page over a pinned dock.** The dock along the bottom holds the name, *Enter the
-Hall*, the room code and its button, and the status line: the one act of getting into a match, in
-thumb reach, with the status line in sight of the button whose progress it reports. Everything else
-scrolls above it in the order the wide screen reads left to right - *Quit* and *How to Play* small
-above the title, the four portraits, then the character sheet. A dark band with a hairline sits
-behind the dock, so the page reads as passing under it rather than stopping mid-frame above the name
-field. The page (`PortraitPage`, a `ScrollRect`) and the band (`Dock`) exist in portrait only; the
-title, the portraits and the sheet move into the page and back out.
+**A fixed top, a scrolling sheet, a pinned dock.** The dock along the bottom holds the name, *Enter
+the Hall*, the room code and its button, and the status line: the one act of getting into a match,
+in thumb reach, with the status line in sight of the button whose progress it reports. Above it the
+screen reads the way the wide one does left to right - *Quit* (not on a phone) and *How to Play*
+small above the title, the four portraits, then the character sheet, stretched from under the
+portraits down to the dock and scrolling inside its own frame. The picker stays put, so trying class
+after class never scrolls it away. A dark band with a hairline sits behind the dock (`Dock`,
+portrait only).
+
+It began as one scrolling page holding the title, the portraits and the sheet together. The sheet
+scrolls on its own instead because it is meant to grow, and a page that scrolled the picker away to
+read the bottom of a long sheet would only have got worse as it did.
 
 **One row of four portraits**, 92 across, rather than a two-by-two grid of bigger ones, so the sheet
 starts straight under them and a tap on a portrait changes something already on screen. The chosen
 one still lifts by scaling about its centre, so its pivot is put back to the middle after `Place`
 hangs it from the top.
 
-**The sheet fits its class.** Beside the picker on a wide screen a fixed frame reads fine. On a phone
-the sheet is most of a scrolling page, and rows sized for the wordiest skill spread the Knight's
-three one-liners down a screen and a half before ending on a row of nothing. So `LobbyUI.FitSheet`,
-after every pick and every shape switch, lets the blurb take the lines it needs - three for the
-Warlock, one for everyone else - moves everything under it down by as much, makes each ability row
-as tall as its own text, and ends the frame and the page under the last row. It works from where the
-portrait layout placed each part, and moves only parts that layout placed, so `LayoutVariants`
-putting them back is all a switch to landscape needs.
+**The sheet's body fits its class.** On a wide screen fixed rows read fine. Across a phone, rows
+sized for the wordiest skill spread the Knight's three one-liners down a screen and a half before
+ending on a row of nothing. So `LobbyUI.FitSheet`, after every pick and every shape switch, lets the
+blurb take the lines it needs - three for the Warlock, one for everyone else - moves everything under
+it down by as much, makes each ability row as tall as its own text, and ends the body under the last
+row, which is how far it scrolls. It works from where the portrait layout placed each part, and
+moves only parts that layout placed - the body's own rect included - so `LayoutVariants` putting
+them back is all a switch to landscape needs.
 
 **A tap explains a stat.** The stat tip follows the mouse on a desktop. A touch screen reports the
 pointer wherever the last finger lifted - after a scroll, any stat at all - so once a touch is seen

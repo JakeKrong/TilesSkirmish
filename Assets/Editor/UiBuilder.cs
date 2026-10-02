@@ -143,9 +143,6 @@ public static partial class UiBuilder
         RectTransform sheet = Place(canvas, "SheetPanel", rightX, 24f, 588f, 606f);
         Panel(sheet, canvas);
 
-        // Every y below is the distance from the panel's top edge down to that item's own top edge,
-        // and every x the distance in from its left edge. That only reads correctly because Place
-        // matches pivot to anchor.
         Transform sheetT = sheet.transform;
         var topLeft = new Vector2(0f, 1f);
         var topStretch = new Vector2(1f, 1f);
@@ -156,47 +153,56 @@ public static partial class UiBuilder
             new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
         Label(headerTitle, display, 14, "CHARACTER", TextAlignmentOptions.Left, new Color(0.74f, 0.71f, 0.66f));
 
-        RectTransform name = Place(sheetT, "SheetName", 22f, -46f, 420f, 40f, topLeft, topLeft);
+        // Every y below is the distance from the top of the sheet's scrolling body - the header's
+        // bottom, SheetBodyTop down the panel - to that item's own top edge, and every x the
+        // distance in from its left edge. That only reads correctly because Place matches pivot
+        // to anchor.
+        Transform bodyT = SheetBody(sheet);
+
+        RectTransform name = Place(bodyT, "SheetName", 22f, -6f, 420f, 40f, topLeft, topLeft);
         Label(name, display, 30, "Knight", TextAlignmentOptions.TopLeft, new Color(0.94f, 0.91f, 0.85f));
 
-        RectTransform blurb = Place(sheetT, "SheetBlurb", 22f, -88f, 544f, 46f, topLeft, topLeft);
+        RectTransform blurb = Place(bodyT, "SheetBlurb", 22f, -48f, 544f, 46f, topLeft, topLeft);
         Label(blurb, body, 18, "", TextAlignmentOptions.TopLeft, new Color(0.63f, 0.62f, 0.59f));
 
-        Rule(sheetT, canvas, "StatRule", -144f);
+        Rule(bodyT, canvas, "StatRule", -104f);
 
         string[] statNames = { "Health", "Strength", "Sight" };
         string[] statIcons = { "icon_hp", "icon_strength", "icon_sight" };
         for (int i = 0; i < 3; i++)
         {
             float x = 26f + i * 186f;
-            RectTransform icon = Place(sheetT, "StatIcon" + i, x, -160f, 26f, 26f, topLeft, topLeft);
+            RectTransform icon = Place(bodyT, "StatIcon" + i, x, -120f, 26f, 26f, topLeft, topLeft);
             Sprite(icon, canvas, statIcons[i]);
 
-            RectTransform label = Place(sheetT, "StatName" + i, x + 34f, -158f, 130f, 20f, topLeft, topLeft);
+            RectTransform label = Place(bodyT, "StatName" + i, x + 34f, -118f, 130f, 20f, topLeft, topLeft);
             Label(label, body, 15, statNames[i], TextAlignmentOptions.TopLeft, new Color(0.58f, 0.57f, 0.54f));
 
             // Label only seeds an empty caption, so it will not repaint one that already reads
             // "Damage". These three are the builder's to own, so they are set outright.
             label.GetComponent<TMP_Text>().text = statNames[i];
 
-            RectTransform value = Place(sheetT, "StatValue" + i, x + 34f, -180f, 130f, 32f, topLeft, topLeft);
+            RectTransform value = Place(bodyT, "StatValue" + i, x + 34f, -140f, 130f, 32f, topLeft, topLeft);
             Label(value, body, 25, "", TextAlignmentOptions.TopLeft, Color.white);
 
             // One rectangle covering the icon, the name and the number, so pointing anywhere near
             // a stat explains it. Nothing is drawn - it exists only to be hit-tested.
-            Place(sheetT, "StatHover" + i, x - 4f, -152f, 176f, 62f, topLeft, topLeft);
+            Place(bodyT, "StatHover" + i, x - 4f, -112f, 176f, 62f, topLeft, topLeft);
         }
 
+        // On the panel, not in the body: it opens over the stat it explains and must not be
+        // clipped by the scroll's edge, nor scroll away from under the pointer.
         StatTip(sheetT, canvas, body);
+        sheetT.Find("StatTip").SetAsLastSibling();
 
-        Rule(sheetT, canvas, "AbilityRule", -222f);
+        Rule(bodyT, canvas, "AbilityRule", -182f);
 
-        RectTransform abilityHeading = Place(sheetT, "AbilityHeading", 22f, -234f, 300f, 20f, topLeft, topLeft);
+        RectTransform abilityHeading = Place(bodyT, "AbilityHeading", 22f, -194f, 300f, 20f, topLeft, topLeft);
         Label(abilityHeading, display, 13, "ABILITIES", TextAlignmentOptions.TopLeft, new Color(0.60f, 0.58f, 0.55f));
 
         for (int i = 0; i < AbilityRows; i++)
         {
-            RectTransform row = Place(sheetT, "Ability" + i, 0f, -262f - i * 84f, -28f, 80f,
+            RectTransform row = Place(bodyT, "Ability" + i, 0f, -222f - i * 84f, -28f, 80f,
                 topLeft, topStretch);
 
             RectTransform icon = Place(row.transform, "Icon", 8f, -6f, 44f, 44f, topLeft, topLeft);
@@ -224,6 +230,46 @@ public static partial class UiBuilder
     /// shares this column's left edge.
     /// </summary>
     const float HelpButtonY = -250f;
+
+    // The sheet's frame, and the body that scrolls inside it: under the header, and clear of the
+    // frame's bottom border, which is drawn inside the rect.
+    const float SheetHeight = 606f;
+    const float SheetBodyTop = 40f;
+    const float SheetBodyFoot = 12f;
+
+    /// <summary>Path to the sheet's scrolling body, which every part of the sheet but its tip lives in.</summary>
+    const string SheetBodyPath = "SheetPanel/SheetScroll/Viewport/Content/";
+
+    /// <summary>
+    /// The sheet's contents scroll inside its frame, so whatever the sheet grows to hold - and it is
+    /// meant to grow - the frame stays where the layout put it. The header stays put above the
+    /// scroll. On a wide screen the body is exactly as tall as the viewport, so it does not move
+    /// until there is more to show; on a tall one LobbyUI.FitSheet sizes it to the class.
+    ///
+    /// The parts that used to hang straight off the panel are moved into the body first: Place
+    /// finds by name under the parent it is given, and would otherwise build an empty twin of
+    /// each one beside the original.
+    /// </summary>
+    static Transform SheetBody(RectTransform sheet)
+    {
+        RectTransform scroll = Place(sheet, "SheetScroll", 0f, (SheetBodyFoot - SheetBodyTop) * 0.5f,
+            0f, -(SheetBodyTop + SheetBodyFoot), Vector2.zero, Vector2.one);
+        RectTransform content = VerticalScroll(scroll, SheetHeight - SheetBodyTop - SheetBodyFoot);
+
+        // No bounce: on a wide screen the body usually fits, and a frame that wobbles under the
+        // mouse wheel with nothing to scroll looks broken.
+        scroll.GetComponent<ScrollRect>().movementType = ScrollRect.MovementType.Clamped;
+
+        var parts = new List<Transform>();
+        foreach (Transform child in sheet)
+            if (child != scroll && child.name != "Edge" && child.name != "Header" && child.name != "StatTip")
+                parts.Add(child);
+        foreach (Transform part in parts) part.SetParent(content, false);
+
+        Transform header = sheet.Find("Header");
+        if (header != null) scroll.SetSiblingIndex(header.GetSiblingIndex() + 1);
+        return content;
+    }
 
     /// <summary>
     /// The private-room row under the public join: a code field and one button whose caption
@@ -1326,20 +1372,20 @@ public static partial class UiBuilder
     {
         var so = new SerializedObject(lobby);
 
-        so.FindProperty("sheetTitleText").objectReferenceValue = Label(canvas, "SheetPanel/SheetName");
-        so.FindProperty("blurbText").objectReferenceValue = Label(canvas, "SheetPanel/SheetBlurb");
+        so.FindProperty("sheetTitleText").objectReferenceValue = Label(canvas, SheetBodyPath + "SheetName");
+        so.FindProperty("blurbText").objectReferenceValue = Label(canvas, SheetBodyPath + "SheetBlurb");
 
         SerializedProperty stats = so.FindProperty("statValues");
         stats.arraySize = 3;
         for (int i = 0; i < 3; i++)
             stats.GetArrayElementAtIndex(i).objectReferenceValue =
-                Label(canvas, "SheetPanel/StatValue" + i);
+                Label(canvas, SheetBodyPath + "StatValue" + i);
 
         SerializedProperty boxes = so.FindProperty("statHitboxes");
         boxes.arraySize = 3;
         for (int i = 0; i < 3; i++)
             boxes.GetArrayElementAtIndex(i).objectReferenceValue =
-                canvas.Find("SheetPanel/StatHover" + i);
+                canvas.Find(SheetBodyPath + "StatHover" + i);
 
         Transform tip = canvas.Find("SheetPanel/StatTip");
         so.FindProperty("statTip").objectReferenceValue = tip != null ? tip.gameObject : null;
@@ -1351,15 +1397,13 @@ public static partial class UiBuilder
         so.FindProperty("roomButton").objectReferenceValue = Find<Button>(canvas, "RoomButton");
         so.FindProperty("roomButtonLabel").objectReferenceValue = Label(canvas, "RoomButton/Label");
 
-        // The page is Rebuild Portrait Layout's, and absent until that has run once.
-        so.FindProperty("sheetPanel").objectReferenceValue = canvas.Find("SheetPanel");
-        so.FindProperty("page").objectReferenceValue = Find<ScrollRect>(canvas, "PortraitPage");
+        so.FindProperty("sheetScroll").objectReferenceValue = Find<ScrollRect>(canvas, "SheetPanel/SheetScroll");
 
         SerializedProperty rows = so.FindProperty("abilityRows");
         rows.arraySize = AbilityRows;
         for (int i = 0; i < AbilityRows; i++)
         {
-            Transform row = canvas.Find("SheetPanel/Ability" + i);
+            Transform row = canvas.Find(SheetBodyPath + "Ability" + i);
             SerializedProperty element = rows.GetArrayElementAtIndex(i);
 
             element.FindPropertyRelative("root").objectReferenceValue = row.gameObject;

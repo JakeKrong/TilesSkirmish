@@ -859,20 +859,47 @@ namespace TilesSkirmish
             HoverCell = -1;
             if (cam == null || Map == null) return;
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
+            if (!OnBoard(Input.mousePosition)) return;
 
             int cell;
             if (view.WorldToCell(cam.ScreenToWorldPoint(Input.mousePosition), out cell)) HoverCell = cell;
+        }
+
+        /// <summary>
+        /// Whether a screen point is over the board's own viewport. The whole screen on a wide
+        /// layout; on a tall one only the gap between the panels (see BoardCamera). A point over a
+        /// panel's empty corner is not over a raycast target, so the UI test alone let it through,
+        /// and ScreenToWorldPoint then happily named the tile hidden under that panel.
+        /// </summary>
+        bool OnBoard(Vector3 screen)
+        {
+            return cam.pixelRect.Contains(screen);
         }
 
         void HandleClick()
         {
             if (!Input.GetMouseButtonDown(0)) return;
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
-            if (cam == null) return;
+            if (cam == null || !OnBoard(Input.mousePosition)) return;
 
             int cell;
             if (!view.WorldToCell(cam.ScreenToWorldPoint(Input.mousePosition), out cell)) return;
             if (!HighlightCells.Contains(cell)) return;
+
+            // A finger has no hover, so the first tap does what hovering does for a mouse: it aims,
+            // which draws the line, the cover figure and the inspector for that tile, and only a
+            // second tap on the same tile commits. It is the keyboard cursor's own path - shown
+            // cursor, then Enter - which is the touch contract this project keeps the cursor for.
+            // Committing on the first tap gave a phone player no way to read a shot before taking it.
+            if (Input.touchCount > 0 && !(CursorShown && CursorCell == cell))
+            {
+                CursorCell = cell;
+                CursorShown = true;
+                AudioBank.PlayUiMove();
+                hud.Refresh();
+                RenderNow();
+                return;
+            }
 
             CursorCell = cell;
             SubmitOrder(PendingType, cell);

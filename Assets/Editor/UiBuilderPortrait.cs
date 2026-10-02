@@ -1,0 +1,403 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using Visibility = TilesSkirmish.LayoutVariants.Visibility;
+
+/// <summary>
+/// The portrait layout: what each screen looks like on a phone held upright.
+///
+/// The scenes stay authored as the landscape layout. This routine places the portrait version with
+/// the same <c>Place</c> calls everything else here uses, reads back what that produced into the
+/// canvas's <see cref="TilesSkirmish.LayoutVariants"/>, and then puts every rect it touched back
+/// exactly as it found it before saving. So the scene file still describes the desktop game, and
+/// the portrait arrangement is data the canvas swaps in at runtime when the screen is tall.
+///
+/// Numbers here are in the portrait canvas's units: 450 across, matched on width, and anything from
+/// about 800 to 1000 tall depending on the phone. That is why everything hangs off the top or the
+/// bottom edge and only the board's gap stretches - a fixed position in the middle would land
+/// somewhere different on every phone.
+///
+/// Re-run it after any landscape routine that adds an element to a screen it covers: the new
+/// element has no portrait placement until this gives it one.
+/// </summary>
+public static partial class UiBuilder
+{
+    /// <summary>The portrait canvas, as LayoutVariants scales it.</summary>
+    static readonly Vector2 PortraitReference = new Vector2(450f, 975f);
+
+    const float Gutter = 12f;
+
+    [MenuItem("TilesSkirmish/Rebuild Portrait Layout")]
+    public static void RebuildPortraitLayout()
+    {
+        PortraitGame();
+    }
+
+    // ================================================================ the battle screen
+
+    // Heights down the screen, from the top edge. The board takes whatever is left between the
+    // inspector's resting height and the order bar.
+    const float TopBarHeight = 64f;
+    const float TimerHeight = 6f;
+    const float SelfTop = 76f;
+    const float SelfHeight = 76f;
+    const float InspectTop = SelfTop + SelfHeight + 8f;
+
+    /// <summary>
+    /// The inspector's height with a short trait list. It grows past this for a long one - woods in
+    /// the mist run to five lines - and then covers the board's top row or so until the pointer
+    /// moves on. The board's gap is not moved to make room: a viewport that jumped with every tile
+    /// inspected would be worse than a row briefly under a panel.
+    /// </summary>
+    const float InspectRest = TilesSkirmish.BattleHUD.PortraitInspectRest;
+
+    /// <summary>
+    /// Where the inspector's second column starts. On a wide screen the occupant sits under the
+    /// terrain; a phone has width to spare and no height, so in portrait they sit side by side.
+    /// </summary>
+    const float InspectRightX = 200f;
+    const float BoardTop = InspectTop + InspectRest + 8f;
+    const float OrderBarHeight = 128f;
+
+    /// <summary>Order bar slots: Move, Attack, Hold, both skills, the passive.</summary>
+    const float SlotSize = 66f;
+    const float SlotPitch = 72f;
+
+    static void PortraitGame()
+    {
+        Scene scene = EditorSceneManager.OpenScene(GameScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        var hud = FindBehaviour<TilesSkirmish.BattleHUD>(scene);
+        var match = FindBehaviour<TilesSkirmish.MatchController>(scene);
+        var view = FindBehaviour<TilesSkirmish.BattleView>(scene);
+        Transform battle = canvas != null ? canvas.Find("BattlePanel") : null;
+        Camera camera = FindBehaviour<Camera>(scene);
+        if (battle == null || hud == null || match == null || view == null || camera == null)
+        {
+            Debug.LogError("Game scene is not as expected.");
+            return;
+        }
+
+        Transform bar = battle.Find("OrderBar");
+        Transform log = battle.Find("LogPanel");
+        Transform template = bar != null ? bar.Find("WaitButton") : null;
+        if (bar == null || log == null || template == null) { Debug.LogError("No OrderBar, LogPanel or WaitButton."); return; }
+
+        // ---- what only the portrait layout has, built in its landscape state: out of sight
+        PortraitOnlyButton(bar, template, "LogButton", "Log", HelpTint);
+        PortraitOnlyButton(log, template, "CloseButton", "Close", LeaveTint);
+
+        // Empty: it draws nothing and catches nothing. BoardCamera fits the board into it.
+        if (battle.Find("BoardArea") == null)
+        {
+            RectTransform area = Place(battle, "BoardArea", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+            area.SetAsFirstSibling();
+        }
+
+        var rec = new PortraitRecorder();
+        var top = new Vector2(0f, 1f);
+        var topRight = new Vector2(1f, 1f);
+        var bottomLeft = new Vector2(0f, 0f);
+        var bottomRight = new Vector2(1f, 0f);
+
+        // ---- top bar: two rows, because four readouts and a button do not fit across 450
+        Transform topBar = battle.Find("TopBar");
+        rec.Put(battle, "TopBar", 0f, 0f, 0f, TopBarHeight, top, topRight);
+        rec.Put(topBar, "ClockIcon", 14f, -10f, 20f, 20f, top, top);
+        rec.Put(topBar, "Turn", 40f, -7f, 260f, 26f, top, top);
+        rec.Put(topBar, "ForfeitButton", -10f, -6f, 96f, 28f, topRight, topRight);
+        rec.Put(topBar, "PlayersIcon", 14f, -38f, 20f, 20f, top, top);
+        rec.Put(topBar, "Alive", 40f, -35f, 120f, 26f, top, top);
+        rec.Put(topBar, "ZoneIcon", 170f, -38f, 20f, 20f, top, top);
+        rec.Put(topBar, "Zone", 196f, -35f, 240f, 26f, top, top);
+        rec.Hide(topBar, "Sep286");
+        rec.Hide(topBar, "Sep470");
+
+        rec.Put(battle, "TimerTrack", 0f, -TopBarHeight, 0f, TimerHeight, top, topRight);
+
+        // ---- your fighter, as one strip: art, name, then the four numbers on a single row. The
+        // header and rules go - a strip this short is plainly one thing and needs no title.
+        Transform self = battle.Find("SelfPanel");
+        rec.Put(battle, "SelfPanel", 0f, -SelfTop, -Gutter * 2f, SelfHeight, top, topRight);
+        rec.Hide(self, "Header");
+        rec.Hide(self, "HeaderRule");
+        rec.Hide(self, "StatRule");
+        rec.Put(self, "ClassIcon", 12f, -12f, 52f, 52f, top, top);
+        rec.Put(self, "Name", 74f, -8f, 300f, 28f, top, top);
+        rec.Put(self, "HpIcon", 74f, -44f, 20f, 20f, top, top);
+        // Wide, so "You fight again next round" has room once the other numbers are blanked.
+        rec.Put(self, "HpValue", 98f, -43f, 320f, 24f, top, top);
+        rec.Put(self, "StrengthIcon", 190f, -44f, 20f, 20f, top, top);
+        rec.Put(self, "StrengthValue", 214f, -43f, 34f, 24f, top, top);
+        rec.Put(self, "DamageIcon", 254f, -44f, 20f, 20f, top, top);
+        rec.Put(self, "DamageValue", 278f, -43f, 40f, 24f, top, top);
+        rec.Put(self, "SightIcon", 324f, -44f, 20f, 20f, top, top);
+        rec.Put(self, "SightValue", 348f, -43f, 60f, 24f, top, top);
+
+        // ---- the inspector, full width under it. BattleHUD keeps its top edge and grows it to fit,
+        // and works that out from a centred pivot - so the pivot is put back to the centre after
+        // Place has matched it to the top anchor, and the position moved to keep the same top.
+        Transform inspect = battle.Find("InspectPanel");
+        RectTransform inspectRt = rec.Put(battle, "InspectPanel", 0f, -InspectTop, -Gutter * 2f, InspectRest, top, topRight);
+        if (inspectRt != null)
+        {
+            inspectRt.pivot = new Vector2(0.5f, 0.5f);
+            inspectRt.anchoredPosition = new Vector2(0f, -InspectTop - InspectRest * 0.5f);
+            rec.Record(inspectRt, null, Visibility.Keep);
+        }
+
+        // Two columns: the tile on the left, whoever is on it - or a skill's description - on the
+        // right. BattleHUD.LayOutInspector knows this shape and grows the panel to the longer one.
+        float leftWidth = InspectRightX - 16f - 14f;
+        float rightWidth = PortraitReference.x - Gutter * 2f - InspectRightX - 40f - 14f;
+        rec.Put(inspect, "TerrainIcon", 16f, -42f, 32f, 32f, top, top);
+        rec.Put(inspect, "Terrain", 56f, -44f, leftWidth - 40f, 24f, top, top);
+        rec.Put(inspect, "Traits", 16f, -80f, leftWidth, 96f, top, top);
+        rec.Hide(inspect, "UnitRule");
+        rec.Put(inspect, "UnitIcon", InspectRightX, -42f, 32f, 32f, top, top);
+        rec.Put(inspect, "Unit", InspectRightX + 40f, -40f, rightWidth, 72f, top, top);
+
+        // The occupant's four numbers, pulled closer so the row fits the right column.
+        Transform stats = inspect.Find("UnitStats");
+        rec.Put(inspect, "UnitStats", InspectRightX, -110f, 188f, 22f, top, top);
+        string[] statNames = { "Hp", "Strength", "Damage", "Range" };
+        float[] iconX = { 0f, 60f, 104f, 146f };
+        float[] valueX = { 20f, 80f, 124f, 166f };
+        float[] valueW = { 38f, 22f, 20f, 22f };
+        for (int i = 0; i < statNames.Length; i++)
+        {
+            rec.Put(stats, statNames[i] + "Icon", iconX[i], 0f, 20f, 20f, top, top);
+            rec.Put(stats, statNames[i] + "Value", valueX[i], -1f, valueW[i], 22f, top, top);
+        }
+
+        // ---- the board's gap: everything between the inspector at rest and the order bar
+        rec.Put(battle, "BoardArea", 0f, (OrderBarHeight - BoardTop) * 0.5f, 0f, -(BoardTop + OrderBarHeight),
+            Vector2.zero, Vector2.one);
+        rec.Put(battle, "BotsNotice", 0f, -BoardTop - 6f, 400f, 26f, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+
+        // ---- the order bar along the bottom, in thumb reach: Move, Attack, Hold, the skills and
+        // the passive in one row, the hint and the log's button above it
+        rec.Put(battle, "OrderBar", 0f, 0f, 0f, OrderBarHeight, bottomLeft, bottomRight);
+        rec.Put(bar, "OrderHint", Gutter, -8f, 330f, 34f, top, top);
+        rec.Put(bar, "LogButton", -Gutter, -8f, 84f, 32f, topRight, topRight, Visibility.Shown);
+        rec.Put(bar.Find("LogButton"), "Label", 0f, 0f, -12f, -6f, Vector2.zero, Vector2.one);
+
+        // Square in portrait: the order's glyph on top and its name under it, where landscape lays
+        // the two side by side. BattleHUD centres the caption and drops the key from it.
+        string[] orders = { "MoveButton", "AttackButton", "WaitButton" };
+        for (int i = 0; i < orders.Length; i++)
+        {
+            rec.Put(bar, orders[i], Gutter + i * SlotPitch, 14f, SlotSize, SlotSize, bottomLeft, bottomLeft);
+            Transform button = bar.Find(orders[i]);
+            if (button == null) continue;
+
+            rec.Put(button, "Icon", 0f, -9f, 30f, 30f, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            rec.Put(button, "Label", 0f, 7f, -10f, 20f, bottomLeft, bottomRight);
+        }
+
+        // The skill tiles and the passive leave the unit panel for the bar: on a phone the thumb is
+        // at the bottom, and these are buttons. They move together, because BattleHUD slides the
+        // passive along from the first skill tile's position, which only means anything when the
+        // two share a parent.
+        for (int slot = 0; slot < TilesSkirmish.ClassLibrary.MaxSkills; slot++)
+            rec.Put(self, "SkillTile" + slot, Gutter + (orders.Length + slot) * SlotPitch, 14f, SlotSize, SlotSize,
+                bottomLeft, bottomLeft, Visibility.Keep, bar);
+        rec.Put(self, "PassiveTile", Gutter + (orders.Length + TilesSkirmish.ClassLibrary.MaxSkills) * SlotPitch, 14f,
+            SlotSize, SlotSize, bottomLeft, bottomLeft, Visibility.Keep, bar);
+
+        // ---- the log, as a drawer over the board above the bar. BattleHUD opens and shuts it.
+        const float drawerHeight = 470f;
+        rec.Put(battle, "LogPanel", 0f, OrderBarHeight + 8f, -Gutter * 2f, drawerHeight, bottomLeft, bottomRight);
+        rec.Put(log, "LogText", 16f, -41f, PortraitReference.x - Gutter * 2f - 32f, drawerHeight - 55f, top, top);
+        rec.Put(log, "CloseButton", -8f, -4f, 76f, 26f, topRight, topRight, Visibility.Shown);
+        rec.Put(log.Find("CloseButton"), "Label", 0f, 0f, -12f, -4f, Vector2.zero, Vector2.one);
+
+        // ---- write it down, then put the scene back as the desktop layout
+        var variants = Ensure<TilesSkirmish.LayoutVariants>(canvas.gameObject);
+        variants.portraitReference = PortraitReference;
+        variants.portraitMatch = 0f;
+        rec.Finish(variants);
+        EditorUtility.SetDirty(variants);
+
+        WirePortraitHud(hud, canvas);
+
+        var follow = Ensure<TilesSkirmish.BoardCamera>(camera.gameObject);
+        var followSo = new SerializedObject(follow);
+        followSo.FindProperty("match").objectReferenceValue = match;
+        followSo.FindProperty("view").objectReferenceValue = view;
+        followSo.FindProperty("boardArea").objectReferenceValue = battle.Find("BoardArea");
+        followSo.ApplyModifiedPropertiesWithoutUndo();
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        FitButtonLabels(scene);
+        Debug.Log("Rebuilt the portrait layout: " + variants.portrait.Count + " placements in " + GameScene + ".");
+    }
+
+    /// <summary>
+    /// A button that only the portrait layout shows. Cloned from an existing one for its styling,
+    /// and left switched off: it is the portrait placement that turns it on.
+    /// </summary>
+    static void PortraitOnlyButton(Transform parent, Transform template, string name, string caption, Color tint)
+    {
+        if (parent.Find(name) == null)
+        {
+            CloneButton(template.gameObject, parent, name).SetActive(false);
+            Place(parent, name, 0f, 0f, 84f, 32f);
+        }
+
+        // The template is an order button, which brings its order's glyph along. A word is all
+        // these say, so the glyph goes and the caption has the button to itself, centred.
+        Transform button = parent.Find(name);
+        Remove(button, "Icon");
+        var label = button.Find("Label") != null ? button.Find("Label").GetComponent<TMP_Text>() : null;
+        if (label != null) label.alignment = TextAlignmentOptions.Center;
+
+        SeedButtonCaption(parent, name, caption);
+        Tint(parent, name, tint);
+    }
+
+    /// <summary>The drawer's references. Rewire UI References repeats this, so the two agree.</summary>
+    static void WirePortraitHud(TilesSkirmish.BattleHUD hud, Transform canvas)
+    {
+        var so = new SerializedObject(hud);
+        so.FindProperty("logPanel").objectReferenceValue = FindObject(canvas, "BattlePanel/LogPanel");
+        so.FindProperty("logButton").objectReferenceValue = Find<Button>(canvas, "BattlePanel/OrderBar/LogButton");
+        so.FindProperty("logCloseButton").objectReferenceValue = Find<Button>(canvas, "BattlePanel/LogPanel/CloseButton");
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    /// <summary>
+    /// Places the portrait layout on the live scene, remembering how each rect it touches started,
+    /// then writes the portrait placements out and puts every original back.
+    ///
+    /// Recording what Place actually produced, rather than restating its arguments, is the point:
+    /// the pivot rule and the anchors are Place's, and a second copy of them here would be the
+    /// second description of a layout that this file exists to avoid.
+    /// </summary>
+    sealed class PortraitRecorder
+    {
+        struct Original
+        {
+            public Transform parent;
+            public Vector2 anchorMin, anchorMax, pivot, position, size;
+            public bool active;
+        }
+
+        readonly Dictionary<RectTransform, Original> originals = new Dictionary<RectTransform, Original>();
+
+        /// <summary>
+        /// Each parent's children in their original order, taken the first time anything under it
+        /// is touched. Per element it was wrong: an index read after a sibling had already left for
+        /// the order bar was one short, and the scene came back with tiles swapped.
+        /// </summary>
+        readonly Dictionary<Transform, List<Transform>> childOrder = new Dictionary<Transform, List<Transform>>();
+        readonly List<TilesSkirmish.LayoutVariants.Placement> placements = new List<TilesSkirmish.LayoutVariants.Placement>();
+
+        public RectTransform Put(Transform parent, string name, float x, float y, float w, float h,
+            Vector2 anchorMin, Vector2 anchorMax, Visibility visibility = Visibility.Keep, Transform into = null)
+        {
+            Transform found = parent != null ? parent.Find(name) : null;
+            if (found == null) { Debug.LogError("Portrait layout: nothing called '" + name + "' under " + (parent != null ? parent.name : "null") + "."); return null; }
+
+            var rt = (RectTransform)found;
+            Remember(rt);
+            if (into != null && rt.parent != into) rt.SetParent(into, false);
+
+            Place(rt.parent, name, x, y, w, h, anchorMin, anchorMax);
+            Record(rt, into, visibility);
+            return rt;
+        }
+
+        /// <summary>Hidden in portrait, wherever it is.</summary>
+        public void Hide(Transform parent, string name)
+        {
+            Transform found = parent != null ? parent.Find(name) : null;
+            if (found == null) { Debug.LogError("Portrait layout: nothing called '" + name + "' to hide."); return; }
+
+            var rt = (RectTransform)found;
+            Remember(rt);
+            Record(rt, null, Visibility.Hidden);
+        }
+
+        /// <summary>Takes the rect as it now stands as its portrait placement, replacing any earlier one.</summary>
+        public void Record(RectTransform rt, Transform into, Visibility visibility)
+        {
+            var placement = new TilesSkirmish.LayoutVariants.Placement
+            {
+                target = rt,
+                parent = into as RectTransform,
+                anchorMin = rt.anchorMin,
+                anchorMax = rt.anchorMax,
+                pivot = rt.pivot,
+                anchoredPosition = rt.anchoredPosition,
+                sizeDelta = rt.sizeDelta,
+                visibility = visibility,
+            };
+
+            for (int i = 0; i < placements.Count; i++)
+                if (placements[i].target == rt)
+                {
+                    // A later call for the same rect keeps the earlier reparenting unless it says otherwise.
+                    if (placement.parent == null) placement.parent = placements[i].parent;
+                    placements[i] = placement;
+                    return;
+                }
+
+            placements.Add(placement);
+        }
+
+        void Remember(RectTransform rt)
+        {
+            if (originals.ContainsKey(rt)) return;
+
+            if (rt.parent != null && !childOrder.ContainsKey(rt.parent))
+            {
+                var children = new List<Transform>();
+                foreach (Transform child in rt.parent) children.Add(child);
+                childOrder[rt.parent] = children;
+            }
+
+            originals[rt] = new Original
+            {
+                parent = rt.parent,
+                anchorMin = rt.anchorMin,
+                anchorMax = rt.anchorMax,
+                pivot = rt.pivot,
+                position = rt.anchoredPosition,
+                size = rt.sizeDelta,
+                active = rt.gameObject.activeSelf,
+            };
+        }
+
+        public void Finish(TilesSkirmish.LayoutVariants variants)
+        {
+            variants.portrait = new List<TilesSkirmish.LayoutVariants.Placement>(placements);
+
+            // Every element home first, then each parent's children back in their recorded order.
+            foreach (KeyValuePair<RectTransform, Original> pair in originals)
+                if (pair.Key.parent != pair.Value.parent) pair.Key.SetParent(pair.Value.parent, false);
+
+            foreach (KeyValuePair<Transform, List<Transform>> pair in childOrder)
+                for (int i = 0; i < pair.Value.Count; i++)
+                    if (pair.Value[i] != null && pair.Value[i].parent == pair.Key) pair.Value[i].SetSiblingIndex(i);
+
+            foreach (KeyValuePair<RectTransform, Original> pair in originals)
+            {
+                RectTransform rt = pair.Key;
+                Original o = pair.Value;
+
+                rt.anchorMin = o.anchorMin;
+                rt.anchorMax = o.anchorMax;
+                rt.pivot = o.pivot;
+                rt.anchoredPosition = o.position;
+                rt.sizeDelta = o.size;
+                rt.gameObject.SetActive(o.active);
+            }
+        }
+    }
+}

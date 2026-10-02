@@ -114,6 +114,17 @@ namespace TilesSkirmish
 
         [Header("Orders")]
         public TMP_Text logText;
+
+        [Tooltip("The log's panel. A column of its own on a wide screen; on a tall one a drawer over " +
+                 "the board, shut until asked for - a phone has no column to spare for it.")]
+        public GameObject logPanel;
+
+        [Tooltip("Opens and shuts the drawer. Only shown on a tall screen - see LayoutVariants.")]
+        public Button logButton;
+
+        [Tooltip("The drawer's own close, in its header.")]
+        public Button logCloseButton;
+
         public TMP_Text orderHintText;
         // Three orders, which is every order every class always has. The skills left this bar for
         // their own tiles in the unit panel: a bar that grows a button per skill slot is a bar that
@@ -185,16 +196,121 @@ namespace TilesSkirmish
                 botsNoticeText.text = Ink.Loud(Ink.Warn, "Only bots remain")
                                       + Ink.Tint(Ink.Mute, "  -  fast-forwarding to the end");
 
+            if (logButton != null) logButton.onClick.AddListener(ToggleLog);
+            if (logCloseButton != null) logCloseButton.onClick.AddListener(CloseLog);
+
+            CaptionOrders();
             Refresh();
+        }
+
+        void OnEnable() { LayoutVariants.ShapeChanged += OnShapeChanged; }
+        void OnDisable() { LayoutVariants.ShapeChanged -= OnShapeChanged; }
+
+        /// <summary>
+        /// The builder's rects have just been swapped for the other shape's, which undid everything
+        /// laid out at runtime on top of them - the inspector's height, the passive tile's slot - so
+        /// all of it is laid out again.
+        /// </summary>
+        void OnShapeChanged()
+        {
+            CaptionOrders();
+            Refresh();
+        }
+
+        string[] orderCaptions;
+        TextAlignmentOptions[] orderAlignments;
+
+        /// <summary>
+        /// The order buttons' captions. The scene's are written for a keyboard, "Move  [Q]", beside
+        /// the glyph. A portrait button is a square with the glyph above its name, so the name goes
+        /// under it, centred, and without the key - and a phone drops the key in any shape, since
+        /// the brackets are noise when there is no Q to press.
+        /// </summary>
+        void CaptionOrders()
+        {
+            Button[] buttons = { moveButton, attackButton, waitButton };
+            string[] names = { "Move", "Attack", "Hold" };
+            bool compact = LayoutVariants.IsPortrait;
+
+            if (orderCaptions == null)
+            {
+                orderCaptions = new string[buttons.Length];
+                orderAlignments = new TextAlignmentOptions[buttons.Length];
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    TMP_Text label = CaptionOf(buttons[i]);
+                    if (label == null) continue;
+                    orderCaptions[i] = label.text;
+                    orderAlignments[i] = label.alignment;
+                }
+            }
+
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                TMP_Text label = CaptionOf(buttons[i]);
+                if (label == null) continue;
+
+                label.text = compact || TouchFirst ? names[i] : orderCaptions[i];
+                label.alignment = compact ? TextAlignmentOptions.Center : orderAlignments[i];
+            }
+        }
+
+        /// <summary>
+        /// Whether this is a device you hold rather than one you type at. It decides wording - keys
+        /// on buttons, the aiming hint - and nothing about layout, which follows the screen's shape:
+        /// a phone browser can be wide and a desktop window can be tall.
+        /// </summary>
+        static bool TouchFirst { get { return Application.isMobilePlatform; } }
+
+        static TMP_Text CaptionOf(Button button)
+        {
+            return button != null ? button.GetComponentInChildren<TMP_Text>(true) : null;
+        }
+
+        bool logOpen;
+
+        /// <summary>
+        /// A wide screen always shows the log, in its own column. A tall one keeps it in a drawer
+        /// over the board, shut unless asked for: reading it in a five-second turn was never the
+        /// point, and on a phone it would have cost the board a whole column.
+        /// </summary>
+        void ShowLog()
+        {
+            if (logPanel == null) return;
+
+            bool shown = !LayoutVariants.IsPortrait || logOpen;
+            if (logPanel.activeSelf != shown) logPanel.SetActive(shown);
+        }
+
+        void ToggleLog()
+        {
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            logOpen = !logOpen;
+            if (logOpen) AudioBank.PlayUiConfirm(); else AudioBank.PlayUiCancel();
+            ShowLog();
+        }
+
+        void CloseLog()
+        {
+            if (!logOpen) return;
+
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            logOpen = false;
+            AudioBank.PlayUiCancel();
+            ShowLog();
         }
 
         /// <summary>
         /// A clicked button stays selected, and uGUI's Submit fires on Enter and Space. Left alone,
         /// the next Enter re-picked the order instead of committing the aim, and Space clicked the
         /// button again on top of holding - so an order button lets go of focus once it has spoken.
+        ///
+        /// Picking an order shuts the log drawer: the board under it is what you are about to aim
+        /// at, and a drawer left open over it would cost a turn to the five-second clock.
         /// </summary>
         void PickOrder(OrderType type)
         {
+            if (logOpen) { logOpen = false; ShowLog(); }
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
             match.SelectOrderType(type);
         }
@@ -227,6 +343,9 @@ namespace TilesSkirmish
             if (passiveTile == null || passiveTile.root == null || passiveTile.icon == null) missing.Add("passiveTile");
             if (botsNotice == null) missing.Add("botsNotice");
             if (botsNoticeText == null) missing.Add("botsNoticeText");
+            if (logPanel == null) missing.Add("logPanel");
+            if (logButton == null) missing.Add("logButton");
+            if (logCloseButton == null) missing.Add("logCloseButton");
             if (missing.Count == 0) return;
 
             Debug.LogError("BattleHUD is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -419,6 +538,20 @@ namespace TilesSkirmish
                 return;
             }
 
+            if (match.Phase == MatchPhase.Planning || match.Phase == MatchPhase.Resolving)
+            {
+                // The drawer is reachable from the keyboard too, as everything the pointer can reach
+                // must be. Escape and any order key shut it, as picking an order button does.
+                if (!LayoutVariants.IsPortrait) return;
+
+                if (Input.GetKeyDown(KeyCode.L)) ToggleLog();
+                else if (logOpen && (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Q)
+                                     || Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.E)
+                                     || Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.Space)))
+                    CloseLog();
+                return;
+            }
+
             if (match.Phase != MatchPhase.Finished) return;
 
             if (submit && rematchButton.interactable)
@@ -546,21 +679,34 @@ namespace TilesSkirmish
                 ShowSkillTiles(def, me, resolving);
                 SetOrderButtons(!resolving);
 
+                // The portrait hint shares its row with the log button, a third of the width the
+                // landscape line has, so it says only what the moment needs. A finger is told about
+                // the second tap, which nothing else on screen would teach it.
+                bool compact = LayoutVariants.IsPortrait;
+
                 if (resolving)
                     orderHintText.text = Ink.Tint(Ink.Warn, "The turn plays out...");
                 else if (match.OrderLocked)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Order set: ")
                                          + Ink.Loud(Ink.Good, OrderName(def, match.PendingType))
-                                         + Ink.Tint(Ink.Mute, ".  Waiting for the turn - pick again to change it.");
+                                         + Ink.Tint(Ink.Mute, compact
+                                             ? ". Pick again to change it."
+                                             : ".  Waiting for the turn - pick again to change it.");
                 else if (match.HighlightCells.Count > 0)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Aiming ")
                                          + Ink.Loud(Ink.Warn, OrderName(def, match.PendingType))
-                                         + Ink.Tint(Ink.Mute, " - click a tile, or ") + Key("arrows")
-                                         + Ink.Tint(Ink.Mute, " to aim and ") + Key("Enter")
-                                         + Ink.Tint(Ink.Mute, " to commit, ") + Key("Esc")
-                                         + Ink.Tint(Ink.Mute, " to back out.");
+                                         + (TouchFirst
+                                             ? Ink.Tint(Ink.Mute, " - tap a tile, then again to commit.")
+                                             : compact
+                                                 ? Ink.Tint(Ink.Mute, " - click a tile.")
+                                                 : Ink.Tint(Ink.Mute, " - click a tile, or ") + Key("arrows")
+                                                   + Ink.Tint(Ink.Mute, " to aim and ") + Key("Enter")
+                                                   + Ink.Tint(Ink.Mute, " to commit, ") + Key("Esc")
+                                                   + Ink.Tint(Ink.Mute, " to back out."));
                 else
-                    orderHintText.text = OrderKeyHint(def);
+                    orderHintText.text = TouchFirst || compact
+                        ? Ink.Tint(Ink.Mute, "Choose an order.")
+                        : OrderKeyHint(def);
             }
 
             ShowAlive();
@@ -569,6 +715,7 @@ namespace TilesSkirmish
                             + Ink.Loud(Ink.Warn, match.ZoneRadius.ToString())
                             + (match.TurnsUntilShrink < 0 ? Ink.Tint(Ink.Mute, " final") : string.Empty);
             logText.text = match.Log;
+            ShowLog();
         }
 
         /// <summary>
@@ -613,7 +760,7 @@ namespace TilesSkirmish
             // The header already says SKILL, so the corner gives the key that casts it - which is
             // E or R, not the slot number this used to print.
             SetInspectHeader("SKILL");
-            inspectTitleText.text = Key(SkillKeyLabel(slot));
+            inspectTitleText.text = TouchFirst ? string.Empty : Key(SkillKeyLabel(slot));
 
             inspectTerrainIcon.sprite = skill.Icon;
             inspectTerrainIcon.enabled = skill.Icon != null;
@@ -683,6 +830,12 @@ namespace TilesSkirmish
             RectTransform traits = inspectTraitsText.rectTransform;
             float traitsBottom = traits.anchoredPosition.y - inspectTraitsText.preferredHeight;
 
+            if (LayoutVariants.IsPortrait)
+            {
+                LayOutInspectorColumns(traitsBottom, bottomPad);
+                return;
+            }
+
             float ruleY = traitsBottom - ruleGap;
             inspectUnitRule.anchoredPosition =
                 new Vector2(inspectUnitRule.anchoredPosition.x, ruleY);
@@ -717,12 +870,53 @@ namespace TilesSkirmish
                 contentBottom -= statGap + inspectStatRow.rect.height;
             }
 
+            FitInspectPanel(contentBottom, bottomPad, 120f);
+        }
+
+        /// <summary>
+        /// The portrait inspector: the tile on the left and the occupant - or a skill's description
+        /// - on the right, both from the top, which Rebuild Portrait Layout placed. A phone has width
+        /// to spare and no height, and stacked the two pushed the panel two rows down the board.
+        /// Only the stat row moves, to sit under however many lines the occupant came to, and the
+        /// panel grows to whichever column ends lower.
+        /// </summary>
+        void LayOutInspectorColumns(float traitsBottom, float bottomPad)
+        {
+            float rightBottom = 0f;
+            if (inspectUnitText != null)
+            {
+                RectTransform unit = inspectUnitText.rectTransform;
+                float unitHeight = Mathf.Max(inspectUnitText.preferredHeight,
+                    inspectUnitIcon != null && inspectUnitIcon.enabled
+                        ? inspectUnitIcon.rectTransform.rect.height : 0f);
+                rightBottom = unit.anchoredPosition.y - unitHeight;
+            }
+
+            if (inspectStatRow != null && inspectStatRow.gameObject.activeSelf)
+            {
+                const float statGap = 4f;
+                inspectStatRow.anchoredPosition =
+                    new Vector2(inspectStatRow.anchoredPosition.x, rightBottom - statGap);
+                rightBottom -= statGap + inspectStatRow.rect.height;
+            }
+
+            FitInspectPanel(Mathf.Min(traitsBottom, rightBottom), bottomPad, PortraitInspectRest);
+        }
+
+        /// <summary>
+        /// The portrait inspector's height with a short trait list. Rebuild Portrait Layout leaves
+        /// exactly this much room above the board's viewport, so the two read it from here.
+        /// </summary>
+        public const float PortraitInspectRest = 132f;
+
+        void FitInspectPanel(float contentBottom, float bottomPad, float least)
+        {
             if (inspectPanel == null) return;
 
             // Pivot is centred, so the panel has to be moved by half of whatever it grows by for
             // its top edge to stay where it is.
             float top = inspectPanel.anchoredPosition.y + inspectPanel.sizeDelta.y * 0.5f;
-            float height = Mathf.Max(120f, -contentBottom + bottomPad);
+            float height = Mathf.Max(least, -contentBottom + bottomPad);
 
             inspectPanel.sizeDelta = new Vector2(inspectPanel.sizeDelta.x, height);
             inspectPanel.anchoredPosition =
@@ -939,7 +1133,14 @@ namespace TilesSkirmish
                 }
 
                 if (tile.button != null) tile.button.interactable = !resolving && ready;
-                if (tile.keyLabel != null) tile.keyLabel.text = SkillKeyLabel(slot);
+                if (tile.keyLabel != null)
+                {
+                    tile.keyLabel.text = SkillKeyLabel(slot);
+
+                    // The key's chip is the label's parent. A phone has no E to press.
+                    Transform chip = tile.keyLabel.transform.parent;
+                    if (chip != null && chip != tile.root.transform) chip.gameObject.SetActive(!TouchFirst);
+                }
 
                 if (tile.badge != null) tile.badge.SetActive(!ready);
                 if (tile.cooldown != null && !ready)

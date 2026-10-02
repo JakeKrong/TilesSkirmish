@@ -79,3 +79,6 @@ crashlytics-build.properties
 # Player build output.
 /Data/
 /Build/
+
+# IL2CPP's native build scratch, left at the project root by an Android build.
+/.utmp/

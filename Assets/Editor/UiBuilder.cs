@@ -18,7 +18,7 @@ using UnityEngine.UI;
 /// if it is absent, and then sets its properties. Re-running is always safe, and anything you add by
 /// hand that this file does not know about is left alone.
 /// </summary>
-public static class UiBuilder
+public static partial class UiBuilder
 {
     const string LobbyScene = "Assets/Scenes/Lobby.unity";
     const string GameScene = "Assets/Scenes/Game.unity";
@@ -1688,9 +1688,10 @@ public static class UiBuilder
         SetText(so, canvas, "orderHintText", "BattlePanel/OrderBar/OrderHint");
         SetText(so, canvas, "resultText", "ResultPanel/ResultCard/ResultText");
 
-
-
         so.ApplyModifiedProperties();
+
+        // The log drawer's buttons exist once Rebuild Portrait Layout has made them.
+        if (canvas.Find("BattlePanel/OrderBar/LogButton") != null) WirePortraitHud(hud, canvas);
 
         // The board's sprites are scene references to generated art. The older ones were wired by
         // hand before there was a builder; these arrived after, so they are wired here.

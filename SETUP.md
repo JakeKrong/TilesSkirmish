@@ -26,10 +26,10 @@ the phone can join the same halls as the desktop build beside it.
 The settings live in Player Settings, not in the menu item, so a build from the Build Profiles
 window comes out the same: **IL2CPP and ARM64 only** (recent phones, Pixel 7 onward among them, no
 longer run 32-bit-only apps), **internet permission required** (Photon cannot connect without it,
-so it is not left to Unity's automatic detection), and **landscape only**. The HUD is the desktop
-layout; portrait waits on the touch layout. Taps reach the game as clicks and every order and skill
-is a button, but the tile and skill inspectors are driven by hover, and a finger has none - see
-[Tile inspector](#tile-inspector).
+so it is not left to Unity's automatic detection), and **portrait only**: the phone game is the
+[portrait layout](#the-portrait-layout), and turning the phone does nothing. The battle screen has
+its portrait arrangement; the hall, the result screen, the lobby and How to Play are following it in
+turn, and until each does it shows its landscape layout squeezed onto the tall canvas.
 
 ### Regenerating the art
 
@@ -1274,6 +1274,17 @@ Mouse works throughout; the keyboard covers everything too.
 | How to Play | `←` `→` (or `↑` `↓`, `Page Up` `Page Down`) turn pages, `Home` / `End` jump to either end, `Esc` closes it and *only* it |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
 | Lobby | a **Quit** button sits in the bottom-left corner, and **How to Play** under the status line |
+| Battle, portrait | `L` opens and shuts the log drawer; `Esc` or any order key shuts it |
+| Touch | tap an order or skill; **tap a tile to aim, tap the same tile again to commit**; tap a skill or the passive to read it |
+
+**A finger aims in two taps.** A mouse previews by hovering - the aim line, the cover figure, the
+inspector - and commits on the click. A finger has no hover, and with one tap doing both a phone
+player committed every shot without seeing what it would cost. So on touch the first tap on a tile
+puts the keyboard cursor there, which draws everything the hover would, and a second tap on the same
+tile commits; a tap elsewhere moves the aim instead. It is the cursor's own path - shown cursor,
+then Enter - which is the touch contract CLAUDE.md keeps the cursor for, so there is no third aiming
+code path. Tapping a skill tile or the passive leaves the pointer resting on it, so the inspector
+describes it until the next tap, the way hovering does.
 
 The lobby and the hall show **no key hints at all** — not on the buttons, not in the status line or
 the line under the muster. The keys above still work there; the menus just read as buttons rather
@@ -2333,6 +2344,7 @@ that matter back under version control as intent rather than coordinates, behind
 | `Convert UI to TextMeshPro` | One-shot migration; a no-op once there is no legacy `Text` left |
 | `Rewire UI References` | Reconnects `LobbyUI` / `BattleHUD` fields by path |
 | `Fit Button Labels` | Re-applies the auto-size floor to button captions |
+| `Rebuild Portrait Layout` | Records the portrait arrangement into the canvas's `LayoutVariants` - see [The portrait layout](#the-portrait-layout) |
 
 Every routine is idempotent find-or-create: it looks each child up by name, creates it only if
 absent, then sets its properties. Re-running is always safe and anything the script does not know
@@ -2430,8 +2442,9 @@ and the fix then is a wider panel.
 Resting the pointer on it hands the inspector a **PASSIVE** view - name, *always on*, and
 `ClassDef.PassiveText()`, the same words the lobby's sheet uses. Both screens read that one method
 (it moved out of `LobbyUI` for this), so the rule cannot be described two ways. Like the skill
-descriptions it is hover-only, which is one more surface for the touch rework to carry: a finger has
-no hover, and there is no key for a thing you never cast.
+descriptions it is found by the pointer's position rather than by a hover event, which is what lets a
+finger read it: a tap leaves the pointer resting on the tile until the next one. On a phone the
+tiles drop their key chips, since there is no E to press.
 
 ### Layout budget
 
@@ -2450,6 +2463,89 @@ beside its stats, and every one of those 88px went to the inspector, which had 6
 before and now has room for the longest skill description a class can hold. The board is 15 world units tall, so the
 game camera runs at orthographic size 10.2 centred at y -0.37 to sit inside that column without the
 top row slipping under the timer rail.
+
+## The portrait layout
+
+A phone held upright gets a second arrangement of the same screens. **Which one a screen gets is
+decided by its shape and nothing else** - `LayoutVariants.IsPortrait`, taller than wide - so a
+desktop window is landscape, a phone browser is portrait, and dragging a window narrow switches it
+live. Wording is a separate question: keys on buttons and the aiming hint follow whether the device
+is a phone (`BattleHUD.TouchFirst`), because a tall desktop window still has a keyboard.
+
+### Two layouts, one scene
+
+The scenes stay authored as the landscape layout - it is what every rebuild routine measures
+against, and what the desktop game has always been. **TilesSkirmish > Rebuild Portrait Layout**
+([UiBuilderPortrait.cs](Assets/Editor/UiBuilderPortrait.cs)) places the portrait version on the live
+scene with the same `Place` calls, reads back what that produced into the canvas's
+[`LayoutVariants`](Assets/Scripts/LayoutVariants.cs), and puts every rect it touched back before
+saving. Recording Place's results rather than restating its arguments keeps one description of the
+pivot rule and the anchors. The restore is exact: rects, parents and sibling order all come back,
+checked by dumping the hierarchy before and after.
+
+At runtime `LayoutVariants` reads the landscape side off the scene as it loads and swaps in the
+stored portrait side when the screen is tall, then raises `ShapeChanged` so whatever lays itself out
+at runtime on top of those rects - the inspector's height, the passive tile's slot, the button
+captions - does it again. Only the portrait side is stored, so a landscape rebuild can never leave a
+stale copy behind to be restored over its work. The rule that comes with it: **an element a
+landscape routine adds has no portrait placement until Rebuild Portrait Layout gives it one.**
+
+Every element stays the same object in both shapes - reparented at most, as the skill tiles are - so
+`BattleHUD` and `LobbyUI` hold one set of references and their wiring checks see nothing different.
+What exists in one shape only, the log drawer's two buttons, is built switched off and turned on by
+its portrait placement.
+
+### The battle screen in portrait
+
+Units are the portrait canvas's: **450 across, matched on width**, and anything from about 800 to
+1000 tall depending on the phone. Everything hangs off the top or the bottom edge and only the
+board's gap stretches, because a fixed position in the middle would land somewhere different on
+every phone.
+
+| From the top | Height | What |
+| --- | --- | --- |
+| 0 | 64 | Top bar, in two rows: turn and Leave, then the alive count and the safe radius |
+| 64 | 6 | Timer rail |
+| 76 | 76 | Your fighter, as one strip: art, name, and health, strength, damage and sight on a row |
+| 160 | 132+ | The inspector, in two columns - the tile on the left, the occupant or a skill's description on the right |
+| 300 | the rest | **The board's gap** (`BoardArea`) |
+| 128 from the bottom | 128 | The order bar: the hint and the Log button, then Move, Attack, Hold, both skills and the passive in one row of 66px squares |
+
+**The inspector sits side by side** because a phone has width to spare and no height; stacked, the
+occupant pushed the panel two rows down the board. `BattleHUD.LayOutInspectorColumns` grows it to
+whichever column ends lower. With a long trait list - woods in the mist run to five lines - it covers
+the board's top row or so until you look elsewhere. The board's gap is not moved to make room: a
+viewport that jumped with every tile inspected would be worse than a row briefly under a panel.
+`BattleHUD.PortraitInspectRest` is the resting height, read by both the panel and the builder.
+
+**The skills and the passive leave the unit panel for the order bar**, because on a phone the thumb
+is at the bottom and these are buttons. They move together: `ShowPassiveTile` slides the passive
+along from the first skill tile's position, which only means anything while the two share a parent.
+The order buttons become squares with their glyph above a centred name, and drop the key from their
+caption in portrait - `Move` rather than `Move  [Q]`.
+
+**The log is a drawer.** On a wide screen it keeps its column; on a tall one it is shut until the Log
+button opens it, over the board above the order bar. It shuts from its own Close button, the Log
+button again, `Esc`, or by picking any order - the board under it is what you are about to aim at,
+and a drawer left open over it costs a turn to the five-second clock.
+
+### The follow camera
+
+[`BoardCamera`](Assets/Scripts/BoardCamera.cs) leaves the Game camera exactly as the scene has it on
+a wide screen. On a tall one it sets the camera's viewport to `BoardArea`, so the board is drawn
+between the panels and never under them, and follows your fighter **eleven tiles across**: about 41
+canvas units a tile instead of the 27 that fitting all fourteen would give, which is what a finger
+needs, and still five tiles either side - the longest attack range any class has. Sight runs one
+further and Wayward Bolt reaches the whole map; both wait on scrolling, which is its own piece of
+work. The view is clamped to the board's edges, so near a corner your fighter drifts off centre
+rather than the view showing a band of nothing.
+
+With no living fighter of your own - fallen, or spectating - it fits the whole board into the gap
+instead, as the fog already shows you all of it.
+
+Tap and hover tests in `MatchController` refuse any point outside the camera's viewport
+(`OnBoard`). A point over a panel's empty corner is not over a raycast target, so the UI test alone
+let it through, and the camera then named the tile hidden under that panel.
 
 ## Skill art
 

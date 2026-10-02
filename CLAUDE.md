@@ -53,6 +53,7 @@ always safe:
 | `Convert UI to TextMeshPro` | `UiBuilder.cs` | One-shot migration; a no-op now |
 | `Clear Font Atlases` | `FontMaintenance.cs` | Empties the TMP dynamic font cache — see below |
 | `Build Android APK` | `AndroidBuild.cs` | Sideloadable APK into `Build/Android`, named by version - about ten minutes of IL2CPP. `Unity_RunCommand` refuses `BuildPipeline` itself, so call `AndroidBuild.Build()` |
+| `Rebuild Portrait Layout` | `UiBuilderPortrait.cs` | Records each screen's portrait arrangement into its canvas's `LayoutVariants`, then restores the landscape scene - rerun after any routine adds an element |
 
 ## Invariants
 
@@ -73,6 +74,14 @@ every coordinate reads as "distance from that edge". Both `LobbyUI` and `BattleH
 `ValidateWiring` guard at start that names any field whose scene reference dropped; renaming a
 serialized field means re-running `Rewire UI References`.
 
+**The scenes are the landscape layout; portrait is data.** `Rebuild Portrait Layout` places the
+portrait version with `Place`, records the result into the canvas's `LayoutVariants`, and restores
+every rect before saving - after running it, the scene's landscape rects must be unchanged (dump the
+hierarchy before and after; only new elements may appear). `LayoutVariants.IsPortrait` is the one
+test for which layout applies, and it is screen shape, never platform; `BattleHUD.TouchFirst` decides
+wording only. Anything laid out at runtime on top of the builder's rects listens to
+`LayoutVariants.ShapeChanged`, because a shape switch resets those rects under it.
+
 **New 9-sliced UI sprites must be authored at `pixelsPerUnit 100`.** A uGUI Image scales a sprite by
 `canvas.referencePixelsPerUnit / sprite.pixelsPerUnit`; the frames were drawn at 48px, displayed at
 ×2.083, and looked blurry until they were redrawn at the size they are shown.
@@ -91,7 +100,9 @@ description table.
 A finger has no hover state, so the cursor path (first input inspects, second commits) is the only
 model that ports to a phone, and mobile is a real target. Hover already carries two whole surfaces —
 the tile inspector via `UpdateHover`, the skill inspector via `HoveredSkill` — and each new
-hover-only affordance is a HUD rewrite deferred rather than avoided.
+hover-only affordance is a HUD rewrite deferred rather than avoided. Touch now runs on it: a first tap
+on a tile shows the cursor there and a second on the same tile commits (`MatchController.HandleClick`),
+and the skill and passive tiles are found by pointer position, so a tap leaves them described.
 
 **Anything the fog hides, hiding hides too — effects included.** A vanished unit must be invisible on
 the board *and* indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one

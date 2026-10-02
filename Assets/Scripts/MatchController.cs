@@ -457,7 +457,9 @@ namespace TilesSkirmish
             {
                 HandleKeyboard();
                 HandleClick();
+                HandleTouchAim();
             }
+            else ForgetAimTouch();
 
             Redraw();
 
@@ -876,8 +878,14 @@ namespace TilesSkirmish
             return cam.pixelRect.Contains(screen);
         }
 
+        /// <summary>
+        /// A mouse click commits the tile under it; hovering has already shown the shot. A touch
+        /// also arrives here as a click, but a finger has no hover, so touch is
+        /// <see cref="HandleTouchAim"/>'s and is left alone.
+        /// </summary>
         void HandleClick()
         {
+            if (Input.touchCount > 0) return;
             if (!Input.GetMouseButtonDown(0)) return;
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
             if (cam == null || !OnBoard(Input.mousePosition)) return;
@@ -886,23 +894,173 @@ namespace TilesSkirmish
             if (!view.WorldToCell(cam.ScreenToWorldPoint(Input.mousePosition), out cell)) return;
             if (!HighlightCells.Contains(cell)) return;
 
-            // A finger has no hover, so the first tap does what hovering does for a mouse: it aims,
-            // which draws the line, the cover figure and the inspector for that tile, and only a
-            // second tap on the same tile commits. It is the keyboard cursor's own path - shown
-            // cursor, then Enter - which is the touch contract this project keeps the cursor for.
-            // Committing on the first tap gave a phone player no way to read a shot before taking it.
-            if (Input.touchCount > 0 && !(CursorShown && CursorCell == cell))
+            CursorCell = cell;
+            SubmitOrder(PendingType, cell);
+        }
+
+        // ------------------------------------------------------------ touch aiming
+        //
+        // A finger has no hover, so on a touch screen the keyboard cursor is the aim - shown
+        // cursor, then commit, which is the touch contract this project keeps the cursor for. Two
+        // ways in, once an order is picked:
+        //
+        //  - Tap a tile to aim at it, which draws the line, the cover figure and the inspector,
+        //    and tap the same tile again to commit. Committing on the first tap gave a phone player
+        //    no way to read a shot before taking it.
+        //  - Press, drag the aim where you want it, and lift to commit. The aim follows the finger
+        //    over tiles the order can reach and waits on the last of them over ones it cannot, so
+        //    the line always shows what lifting will do. Dragged off the board, the aim hides and
+        //    lifting cancels the order, as Esc does.
+        //
+        // A press held still for HoldToDrag counts as a drag too, so lifting it commits.
+
+        /// <summary>
+        /// True while a finger aiming an order is off the board: lifting it now cancels, the aim is
+        /// hidden so nothing promises a shot that lifting will not take, and the hint says so.
+        /// </summary>
+        public bool DragCancelling { get; private set; }
+
+        /// <summary>How long a press may rest before it is a drag rather than a tap.</summary>
+        const float HoldToDrag = 0.4f;
+
+        int aimFinger = -1;
+        Vector2 aimFrom;
+        float aimSince;
+        bool aimDragging;
+
+        /// <summary>The press landed on the tile already aimed at, so a quick lift is the second tap.</summary>
+        bool aimArmed;
+
+        /// <summary>
+        /// Whether the aim was showing when the finger left the board, so coming back shows it again
+        /// - and only then: an order is pre-aimed for the keyboard, and that tile was never pointed at.
+        /// </summary>
+        bool aimHidden;
+
+        void HandleTouchAim()
+        {
+            if (Input.touchCount == 0)
             {
-                CursorCell = cell;
-                CursorShown = true;
-                AudioBank.PlayUiMove();
-                hud.Refresh();
-                RenderNow();
+                // Lifted in a frame this never saw - the turn ended under it, say. Let it go
+                // rather than leave the next press thinking a drag is still on.
+                if (aimFinger >= 0) ForgetAimTouch();
                 return;
             }
 
+            for (int i = 0; i < Input.touchCount; i++)
+            {
+                Touch touch = Input.GetTouch(i);
+
+                if (touch.phase == TouchPhase.Began && (aimFinger < 0 || touch.fingerId == aimFinger))
+                {
+                    if (aimFinger >= 0) ForgetAimTouch();
+                    BeginAimTouch(touch);
+                    continue;
+                }
+
+                if (touch.fingerId != aimFinger) continue;
+
+                if (touch.phase == TouchPhase.Ended) EndAimTouch(true);
+                else if (touch.phase == TouchPhase.Canceled) EndAimTouch(false);
+                else DragAim(touch);
+            }
+        }
+
+        void BeginAimTouch(Touch touch)
+        {
+            // With no order being aimed, a tap only reads the tile, which hovering already does.
+            if (HighlightCells.Count == 0 || cam == null) return;
+            if (OverUi(touch) || !OnBoard(touch.position)) return;
+
+            aimFinger = touch.fingerId;
+            aimFrom = touch.position;
+            aimSince = Time.unscaledTime;
+            aimDragging = false;
+
+            int cell = CellUnder(touch.position);
+            aimArmed = CursorShown && cell >= 0 && cell == CursorCell;
+            if (!aimArmed && HighlightCells.Contains(cell)) ShowAim(cell);
+        }
+
+        void DragAim(Touch touch)
+        {
+            if (!aimDragging)
+            {
+                // About a millimetre and a half: a thumb resting on a tile wobbles further than
+                // the ten pixels a mouse is allowed, and a wobble is not a drag.
+                float slop = Screen.dpi > 0f ? Mathf.Max(10f, Screen.dpi * 0.06f) : 10f;
+                bool moved = (touch.position - aimFrom).sqrMagnitude > slop * slop;
+                bool held = Time.unscaledTime - aimSince >= HoldToDrag;
+                if (!moved && !held) return;
+                aimDragging = true;
+            }
+
+            int cell = OverUi(touch) || !OnBoard(touch.position) ? -1 : CellUnder(touch.position);
+            bool off = cell < 0;
+            if (off != DragCancelling)
+            {
+                if (off) aimHidden = CursorShown;
+                DragCancelling = off;
+                CursorShown = !off && aimHidden;
+                hud.Refresh();
+                RenderNow();
+            }
+
+            if (!off && cell != CursorCell && HighlightCells.Contains(cell)) ShowAim(cell);
+        }
+
+        void EndAimTouch(bool lifted)
+        {
+            bool dragged = aimDragging;
+            bool cancelling = DragCancelling;
+            bool armed = aimArmed;
+            ForgetAimTouch();
+
+            // The system took the touch away - a call, a gesture - which is neither a yes nor a no.
+            if (!lifted) return;
+
+            if (dragged && cancelling)
+            {
+                CancelAiming();
+                return;
+            }
+
+            if ((dragged || armed) && CursorShown && HighlightCells.Contains(CursorCell))
+                SubmitOrder(PendingType, CursorCell);
+        }
+
+        /// <summary>Drops whatever a finger was doing, putting a hidden aim back where it was.</summary>
+        void ForgetAimTouch()
+        {
+            aimFinger = -1;
+            aimDragging = false;
+            aimArmed = false;
+            if (!DragCancelling) return;
+
+            DragCancelling = false;
+            CursorShown = aimHidden && CursorCell >= 0 && HighlightCells.Count > 0;
+            hud.Refresh();
+            RenderNow();
+        }
+
+        void ShowAim(int cell)
+        {
             CursorCell = cell;
-            SubmitOrder(PendingType, cell);
+            CursorShown = true;
+            AudioBank.PlayUiMove();
+            hud.Refresh();
+            RenderNow();
+        }
+
+        int CellUnder(Vector2 screen)
+        {
+            int cell;
+            return view.WorldToCell(cam.ScreenToWorldPoint(screen), out cell) ? cell : -1;
+        }
+
+        static bool OverUi(Touch touch)
+        {
+            return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(touch.fingerId);
         }
 
         /// <summary>

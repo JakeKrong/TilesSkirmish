@@ -1046,10 +1046,12 @@ namespace TilesSkirmish
         {
             CharacterChoice.PlayerName = CharacterChoice.Sanitise(value);
 
-            // A phone has no keyboard outside a text field, so the word also works as a name. On
-            // every platform, so there is one secret to pass around rather than a phone one and a
-            // desktop one. Only as it is typed: a name remembered from last time is not a summons.
-            if (string.Equals(value.Trim(), SecretWord, System.StringComparison.OrdinalIgnoreCase))
+            // A phone has no keyboard outside a text field, so there the word works as a name. Only
+            // there: a keyboard can type it anywhere on the page, which is the secret as it was meant.
+            // Only as it is typed, too - a name remembered from last time is not a summons - and only
+            // ever towards him, so backspacing to a real name keeps him picked.
+            if (BattleHUD.TouchFirst
+                && string.Equals(value.Trim(), SecretWord, System.StringComparison.OrdinalIgnoreCase))
                 RevealSecret();
         }
 

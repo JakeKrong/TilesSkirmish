@@ -119,15 +119,15 @@ moved off it.
 
 ### The Warlock is not on the roster
 
-He is the fifth class and the lobby shows four. Type `warlock` anywhere on the main page - or as
-your name, in the name field - and the character sheet turns to him; click any of the four portraits
-and he is gone again. There is no button of his own, so the sheet changing under four unlit
-portraits is the whole reveal.
+He is the fifth class and the lobby shows four. Type `warlock` anywhere on the main page - on a
+phone, as your name in the name field - and the character sheet turns to him; click any of the four
+portraits and he is gone again. There is no button of his own, so the sheet changing under four
+unlit portraits is the whole reveal.
 
-The name field is for phones, which have no keyboard outside a text field, but it works on every
-platform so there is one secret to pass around rather than a phone one and a desktop one. It fires
-only as the word is typed (`LobbyUI.OnNameTyped`): a name remembered from last time is not a summons,
-and the name stays `warlock` until you change it.
+The name field is the way in on a phone (`BattleHUD.TouchFirst`), which has no keyboard outside a
+text field; a desktop keeps the type-anywhere secret it always had. It fires only as the word is
+typed (`LobbyUI.OnNameTyped`) - a name remembered from last time is not a summons - and only ever
+towards him, so backspacing to a real name afterwards keeps him picked.
 
 The mechanism is a gap rather than a flag. `ClassLibrary.PublicCount` is 4 and `Count` is 5, and
 everything that *offers* a class — the lobby picker, and the hall filling seats with bots — counts

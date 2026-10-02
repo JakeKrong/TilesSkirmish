@@ -267,9 +267,9 @@ namespace TilesSkirmish
         /// <summary>
         /// Whether this is a device you hold rather than one you type at. It decides wording - keys
         /// on buttons, the aiming hint - and nothing about layout, which follows the screen's shape:
-        /// a phone browser can be wide and a desktop window can be tall.
+        /// a phone browser can be wide and a desktop window can be tall. LobbyUI asks it too.
         /// </summary>
-        static bool TouchFirst { get { return Application.isMobilePlatform; } }
+        public static bool TouchFirst { get { return Application.isMobilePlatform; } }
 
         static TMP_Text CaptionOf(Button button)
         {

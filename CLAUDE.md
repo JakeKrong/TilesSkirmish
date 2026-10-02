@@ -79,7 +79,8 @@ portrait version with `Place`, records the result into the canvas's `LayoutVaria
 every rect before saving - after running it, the scene's landscape rects must be unchanged (dump the
 hierarchy before and after; only new elements may appear). `LayoutVariants.IsPortrait` is the one
 test for which layout applies, and it is screen shape, never platform; `BattleHUD.TouchFirst` decides
-wording only. Anything laid out at runtime on top of the builder's rects listens to
+wording, and the one input a phone needs that a keyboard does not (the Warlock typed as a name), but
+never layout. Anything laid out at runtime on top of the builder's rects listens to
 `LayoutVariants.ShapeChanged`, because a shape switch resets those rects under it.
 
 **New 9-sliced UI sprites must be authored at `pixelsPerUnit 100`.** A uGUI Image scales a sprite by

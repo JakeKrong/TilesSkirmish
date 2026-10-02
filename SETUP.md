@@ -15,6 +15,22 @@ The scenes are committed source — open and edit them like any Unity scene, and
 generating before a first run. Some of the layout is also reproducible from script; see
 [Layout as code](#layout-as-code) before rearranging the lobby by hand.
 
+### On an Android phone
+
+**TilesSkirmish > Build Android APK** builds `Build/Android/TilesSkirmish-<version>.apk` for
+sideloading - copy it to the phone, allow installs from that source, open it. It takes about ten
+minutes, nearly all of it IL2CPP, and is signed with Unity's debug keystore: fine for friends, not
+for a store. The version in the file name is the Photon game version, so it says up front whether
+the phone can join the same halls as the desktop build beside it.
+
+The settings live in Player Settings, not in the menu item, so a build from the Build Profiles
+window comes out the same: **IL2CPP and ARM64 only** (recent phones, Pixel 7 onward among them, no
+longer run 32-bit-only apps), **internet permission required** (Photon cannot connect without it,
+so it is not left to Unity's automatic detection), and **landscape only**. The HUD is the desktop
+layout; portrait waits on the touch layout. Taps reach the game as clicks and every order and skill
+is a button, but the tile and skill inspectors are driven by hover, and a finger has none - see
+[Tile inspector](#tile-inspector).
+
 ### Regenerating the art
 
 **TilesSkirmish > Regenerate Art and Audio** repaints the procedural sprites in `Assets/Art` and

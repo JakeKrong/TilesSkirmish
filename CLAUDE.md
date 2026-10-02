@@ -52,6 +52,7 @@ always safe:
 | `Fit Button Labels` | `UiBuilder.cs` | Re-applies the auto-size floor to button captions |
 | `Convert UI to TextMeshPro` | `UiBuilder.cs` | One-shot migration; a no-op now |
 | `Clear Font Atlases` | `FontMaintenance.cs` | Empties the TMP dynamic font cache — see below |
+| `Build Android APK` | `AndroidBuild.cs` | Sideloadable APK into `Build/Android`, named by version - about ten minutes of IL2CPP. `Unity_RunCommand` refuses `BuildPipeline` itself, so call `AndroidBuild.Build()` |
 
 ## Invariants
 

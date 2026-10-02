@@ -814,6 +814,13 @@ public static partial class UiBuilder
         so.FindProperty("helpCardLayout").objectReferenceValue = FindObject(canvas, frame + "CardLayout");
         so.FindProperty("helpLeftText").objectReferenceValue = Label(canvas, frame + "CardLayout/LeftColumn");
         so.FindProperty("helpRightText").objectReferenceValue = Label(canvas, frame + "CardLayout/RightColumn");
+        so.FindProperty("helpCardRow").objectReferenceValue = Find<HorizontalLayoutGroup>(canvas, frame + "CardLayout/Row");
+        so.FindProperty("helpContents").objectReferenceValue = FindObject(canvas, frame + "Contents");
+
+        // Rebuild Portrait Layout's, and absent until that has run once.
+        so.FindProperty("helpScroll").objectReferenceValue = Find<ScrollRect>(canvas, frame + "GuideScroll");
+        so.FindProperty("helpContentsButton").objectReferenceValue = Find<Button>(canvas, frame + "Header/ContentsButton");
+        so.FindProperty("helpContentsLabel").objectReferenceValue = Label(canvas, frame + "Header/ContentsButton/Label");
 
         SerializedProperty cards = so.FindProperty("helpCards");
         cards.arraySize = TilesSkirmish.LobbyUI.GuideCardSlots;
@@ -1343,6 +1350,10 @@ public static partial class UiBuilder
         so.FindProperty("codeInput").objectReferenceValue = Find<TMP_InputField>(canvas, "CodeField");
         so.FindProperty("roomButton").objectReferenceValue = Find<Button>(canvas, "RoomButton");
         so.FindProperty("roomButtonLabel").objectReferenceValue = Label(canvas, "RoomButton/Label");
+
+        // The page is Rebuild Portrait Layout's, and absent until that has run once.
+        so.FindProperty("sheetPanel").objectReferenceValue = canvas.Find("SheetPanel");
+        so.FindProperty("page").objectReferenceValue = Find<ScrollRect>(canvas, "PortraitPage");
 
         SerializedProperty rows = so.FindProperty("abilityRows");
         rows.arraySize = AbilityRows;

@@ -5651,6 +5651,7 @@ MonoBehaviour:
     anchoredPosition: {x: -24, y: 28}
     sizeDelta: {x: 150, y: 170}
     visibility: 0
+  portraitOff: []
   portraitReference: {x: 450, y: 975}
   portraitMatch: 0
 --- !u!1 &762628053

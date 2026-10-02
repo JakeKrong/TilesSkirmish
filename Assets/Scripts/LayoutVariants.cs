@@ -53,6 +53,16 @@ namespace TilesSkirmish
         [Tooltip("Written by TilesSkirmish/Rebuild Portrait Layout. Edit the builder, not this list.")]
         public List<Placement> portrait = new List<Placement>();
 
+        /// <summary>
+        /// Components on in landscape and off in portrait: the guide's card row lays its cards
+        /// across a wide screen, and on a tall one LobbyUI stacks them, which a live layout group
+        /// would undo. Switched here rather than by whoever stacks, because it has to be off
+        /// before anything can run a layout pass over the portrait rects - this script runs one
+        /// itself on a switch, before telling anyone.
+        /// </summary>
+        [Tooltip("Written by TilesSkirmish/Rebuild Portrait Layout. Edit the builder, not this list.")]
+        public List<Behaviour> portraitOff = new List<Behaviour>();
+
         [Tooltip("The canvas scaler in portrait. Matched on width, because a phone's height varies " +
                  "from 16:9 to 20:9 and it is the width every row has to fit across.")]
         public Vector2 portraitReference = new Vector2(450f, 975f);
@@ -69,6 +79,13 @@ namespace TilesSkirmish
         public static event Action ShapeChanged;
 
         Placement[] landscape;
+
+        /// <summary>
+        /// Each target's place among its landscape siblings. uGUI draws siblings in order, and
+        /// SetParent appends, so an element coming home from a portrait parent would otherwise
+        /// land last - over the How to Play overlay, in the lobby's case.
+        /// </summary>
+        int[] landscapeSibling;
         CanvasScaler scaler;
         Vector2 landscapeReference;
         float landscapeMatch;
@@ -84,10 +101,13 @@ namespace TilesSkirmish
             }
 
             landscape = new Placement[portrait.Count];
+            landscapeSibling = new int[portrait.Count];
             for (int i = 0; i < portrait.Count; i++)
             {
                 RectTransform t = portrait[i].target;
                 if (t == null) continue;
+
+                landscapeSibling[i] = t.GetSiblingIndex();
 
                 landscape[i] = new Placement
                 {
@@ -114,12 +134,23 @@ namespace TilesSkirmish
             if ((tall ? 1 : 0) == applied) return;
 
             Apply(tall);
+
+            // The scaler works out the canvas's new scale only just before the next render. Until
+            // then the canvas is still as wide as the old shape made it, so a listener measuring
+            // text in a stretched rect measured it across the wrong width - the guide's cards came
+            // back from a switch a line too short for their captions. This runs that step now,
+            // along with the layout pass the render would have run anyway.
+            Canvas.ForceUpdateCanvases();
             if (ShapeChanged != null) ShapeChanged();
         }
 
         void Apply(bool tall)
         {
             applied = tall ? 1 : 0;
+            bool cameHome = false;
+
+            for (int i = 0; i < portraitOff.Count; i++)
+                if (portraitOff[i] != null) portraitOff[i].enabled = !tall;
 
             for (int i = 0; i < portrait.Count; i++)
             {
@@ -127,7 +158,11 @@ namespace TilesSkirmish
                 RectTransform t = portrait[i].target;
                 if (p == null || t == null) continue;
 
-                if (p.parent != null && t.parent != p.parent) t.SetParent(p.parent, false);
+                if (p.parent != null && t.parent != p.parent)
+                {
+                    t.SetParent(p.parent, false);
+                    cameHome |= !tall;
+                }
 
                 t.anchorMin = p.anchorMin;
                 t.anchorMax = p.anchorMax;
@@ -138,11 +173,29 @@ namespace TilesSkirmish
                 if (p.visibility != Visibility.Keep) t.gameObject.SetActive(p.visibility == Visibility.Shown);
             }
 
+            if (cameHome) RestoreSiblingOrder();
+
             if (scaler != null)
             {
                 scaler.referenceResolution = tall ? portraitReference : landscapeReference;
                 scaler.matchWidthOrHeight = tall ? portraitMatch : landscapeMatch;
             }
+        }
+
+        /// <summary>
+        /// Puts every element that was reparented in portrait back at its landscape index. Lowest
+        /// first: each is then inserted among siblings that already stand where they did, so the
+        /// index it was taken at means the same thing again.
+        /// </summary>
+        void RestoreSiblingOrder()
+        {
+            var order = new List<int>();
+            for (int i = 0; i < portrait.Count; i++)
+                if (portrait[i].parent != null && portrait[i].target != null) order.Add(i);
+
+            order.Sort(delegate(int a, int b) { return landscapeSibling[a].CompareTo(landscapeSibling[b]); });
+            for (int k = 0; k < order.Count; k++)
+                portrait[order[k]].target.SetSiblingIndex(landscapeSibling[order[k]]);
         }
     }
 }

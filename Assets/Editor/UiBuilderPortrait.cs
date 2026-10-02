@@ -35,6 +35,7 @@ public static partial class UiBuilder
     public static void RebuildPortraitLayout()
     {
         PortraitGame();
+        PortraitLobby();
     }
 
     // ================================================================ the battle screen
@@ -234,10 +235,10 @@ public static partial class UiBuilder
         followSo.FindProperty("view").objectReferenceValue = view;
         followSo.FindProperty("boardArea").objectReferenceValue = battle.Find("BoardArea");
         followSo.ApplyModifiedPropertiesWithoutUndo();
+        FitButtonLabels(scene);
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-        FitButtonLabels(scene);
         Debug.Log("Rebuilt the portrait layout: " + variants.portrait.Count + " placements in " + GameScene + ".");
     }
 
@@ -311,6 +312,350 @@ public static partial class UiBuilder
         rec.Put(result, "MatchStats", -24f, 28f, 150f, 170f, bottomRight, bottomRight);
     }
 
+    // ================================================================ the lobby
+
+    /// <summary>
+    /// The pinned block along the bottom: the name, the public join, the private-room row and the
+    /// status line. They are all the one act of getting into a match, they are what the thumb is
+    /// there for, and the status line has to be in sight of the button whose progress it reports.
+    /// </summary>
+    const float DockHeight = 224f;
+
+    // Down the scrolling page, from its top edge.
+    const float PicksTop = 146f;
+    const float PickSize = 92f;
+    const float PickPitch = 104f;
+    const float SheetTop = PicksTop + PickSize + 6f + 24f + 14f;
+    const float AbilityTop = 234f;
+    const float AbilityPitch = 104f;
+
+    /// <summary>
+    /// The sheet's height as built. LobbyUI.FitSheet sizes it to the class at runtime; this is
+    /// only what the editor shows, room for four of the wordiest rows.
+    /// </summary>
+    const float SheetRest = AbilityTop + AbilityRows * AbilityPitch + 8f;
+
+    /// <summary>
+    /// The lobby as one scrolling page over a pinned dock. The page reads the way the landscape
+    /// screen does left to right: the title, the four portraits, then the sheet for whichever is
+    /// picked. How to Play and Quit sit small above the title - the guide is the first thing a
+    /// new player looks for, and neither is worth a place in the dock.
+    ///
+    /// One row of four portraits rather than a grid, so the sheet starts straight under them and
+    /// a tap on one changes something already on screen.
+    /// </summary>
+    static void PortraitLobby()
+    {
+        Scene scene = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        Transform canvas = FindCanvas(scene);
+        var lobby = FindBehaviour<TilesSkirmish.LobbyUI>(scene);
+        Transform sheet = canvas != null ? canvas.Find("SheetPanel") : null;
+        if (sheet == null || lobby == null) { Debug.LogError("Lobby scene is not as expected."); return; }
+
+        Transform quit = canvas.Find("QuitButton");
+        Transform help = canvas.Find("HelpButton");
+        if (quit == null || help == null) { Debug.LogError("No QuitButton / HelpButton - run Rebuild How To Play first."); return; }
+
+        RectTransform content = PortraitPage(canvas);
+        PortraitDock(canvas);
+
+        var rec = new PortraitRecorder();
+        var top = new Vector2(0f, 1f);
+        var topCentre = new Vector2(0.5f, 1f);
+        var topRight = new Vector2(1f, 1f);
+        var centre = new Vector2(0.5f, 0.5f);
+        var bottomLeft = new Vector2(0f, 0f);
+        var bottomCentre = new Vector2(0.5f, 0f);
+        var bottomRight = new Vector2(1f, 0f);
+        float column = PortraitReference.x - Gutter * 2f;
+
+        rec.Put(canvas, "PortraitPage", 0f, DockHeight * 0.5f, 0f, -DockHeight, Vector2.zero, Vector2.one, Visibility.Shown);
+
+        // ---- the page, in reading order, which is also the order they draw in. Captions are
+        // inset past the frame's border, which a tighter label let them run onto.
+        rec.Put(canvas, "QuitButton", Gutter, -Gutter, 100f, 38f, top, top, Visibility.Keep, content);
+        rec.Put(quit, "Label", 0f, 0f, -28f, -6f, Vector2.zero, Vector2.one);
+        rec.Put(canvas, "HelpButton", -Gutter, -Gutter, 176f, 38f, topRight, topRight, Visibility.Keep, content);
+        rec.Put(help, "Label", 0f, 0f, -28f, -6f, Vector2.zero, Vector2.one);
+
+        rec.Put(canvas, "Title", 0f, -54f, column, 58f, topCentre, topCentre, Visibility.Keep, content);
+        rec.Put(canvas, "Subtitle", 0f, -112f, column, 24f, topCentre, topCentre, Visibility.Keep, content);
+
+        for (int i = 0; i < 4; i++)
+        {
+            float x = (i - 1.5f) * PickPitch;
+            RectTransform pick = rec.Put(canvas, "Class" + i, x, -PicksTop, PickSize, PickSize,
+                topCentre, topCentre, Visibility.Keep, content);
+
+            // LobbyUI lifts the chosen portrait by scaling it, which grows a rect about its pivot.
+            // Centred, as on the wide screen; hung from its top edge, the lift slid it down onto
+            // its own name.
+            if (pick != null)
+            {
+                pick.pivot = new Vector2(0.5f, 0.5f);
+                pick.anchoredPosition = new Vector2(x, -PicksTop - PickSize * 0.5f);
+                rec.Record(pick, content, Visibility.Keep);
+                rec.Put(pick, "Icon", 0f, 0f, PickSize - 14f, PickSize - 14f, centre, centre);
+            }
+
+            rec.Put(canvas, "ClassLabel" + i, x, -(PicksTop + PickSize + 6f), PickPitch, 24f,
+                topCentre, topCentre, Visibility.Keep, content);
+        }
+
+        rec.Put(canvas, "SheetPanel", 0f, -SheetTop, -Gutter * 2f, SheetRest, top, topRight, Visibility.Keep, content);
+        PortraitSheet(rec, sheet, column);
+
+        // ---- the dock
+        rec.Put(canvas, "Dock", 0f, 0f, 0f, DockHeight, bottomLeft, bottomRight, Visibility.Shown);
+        rec.Put(canvas, "NameField", 0f, 172f, column, 44f, bottomCentre, bottomCentre);
+        rec.Put(canvas, "JoinButton", 0f, 112f, column, 52f, bottomCentre, bottomCentre);
+        rec.Put(canvas, "CodeField", Gutter, 60f, 150f, 44f, bottomLeft, bottomLeft);
+        rec.Put(canvas, "RoomButton", -Gutter, 60f, column - 158f, 44f, bottomRight, bottomRight);
+        rec.Put(canvas.Find("RoomButton"), "Label", 0f, 0f, -36f, -8f, Vector2.zero, Vector2.one);
+        rec.Put(canvas, "Status", 0f, 8f, column, 46f, bottomCentre, bottomCentre);
+
+        PortraitGuide(rec, canvas);
+
+        var variants = Ensure<TilesSkirmish.LayoutVariants>(canvas.gameObject);
+        variants.portraitReference = PortraitReference;
+        variants.portraitMatch = 0f;
+        rec.Finish(variants);
+        EditorUtility.SetDirty(variants);
+
+        WireSheet(lobby, canvas);
+        WireHelp(lobby, canvas);
+        KeepOverlayOnTop(canvas);
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Rebuilt the portrait layout: " + variants.portrait.Count + " placements in " + LobbyScene + ".");
+    }
+
+    /// <summary>
+    /// The character sheet across a phone: the three stats closer together, and the ability rows
+    /// with a smaller icon so their text keeps 340 of the 426. These are the resting places;
+    /// LobbyUI.FitSheet moves everything under the blurb down by however many lines the blurb
+    /// takes and stacks the rows by their own text, which is why every part is placed here -
+    /// LayoutVariants putting them back is what undoes that on a wide screen.
+    /// </summary>
+    static void PortraitSheet(PortraitRecorder rec, Transform sheet, float column)
+    {
+        var top = new Vector2(0f, 1f);
+        var topRight = new Vector2(1f, 1f);
+        float inner = column - 40f;
+
+        rec.Put(sheet, "SheetName", 20f, -44f, inner, 38f, top, top);
+        rec.Put(sheet, "SheetBlurb", 20f, -84f, inner, 26f, top, top);
+        rec.Put(sheet, "StatRule", 0f, -120f, -36f, 1f, top, topRight);
+
+        for (int i = 0; i < 3; i++)
+        {
+            float x = 22f + i * 128f;
+            rec.Put(sheet, "StatIcon" + i, x, -134f, 24f, 24f, top, top);
+            rec.Put(sheet, "StatName" + i, x + 30f, -132f, 92f, 20f, top, top);
+            rec.Put(sheet, "StatValue" + i, x + 30f, -152f, 92f, 30f, top, top);
+            rec.Put(sheet, "StatHover" + i, x - 4f, -128f, 124f, 58f, top, top);
+        }
+
+        rec.Put(sheet, "AbilityRule", 0f, -196f, -36f, 1f, top, topRight);
+        rec.Put(sheet, "AbilityHeading", 20f, -208f, 300f, 20f, top, top);
+
+        float text = column - 28f - 58f;
+        for (int i = 0; i < AbilityRows; i++)
+        {
+            Transform row = sheet.Find("Ability" + i);
+            rec.Put(sheet, "Ability" + i, 0f, -(AbilityTop + i * AbilityPitch), -28f, AbilityPitch - 4f, top, topRight);
+            rec.Put(row, "Icon", 6f, -4f, 38f, 38f, top, top);
+            rec.Put(row, "Name", 52f, -2f, text, 26f, top, top);
+            rec.Put(row, "Detail", 52f, -26f, text, 78f, top, top);
+        }
+    }
+
+    // ================================================================ How to Play
+
+    // Down the guide's frame, from its top edge, and up from its bottom one.
+    const float GuideHeaderHeight = 46f;
+    const float GuideBodyTop = 106f;
+    const float GuideFooterHeight = 120f;
+
+    /// <summary>
+    /// The rules guide down a phone: the frame fills the screen, the page scrolls between its
+    /// title and a footer of Previous, the page count and Next over Back, and the contents - a
+    /// column beside the page on a wide screen - open over it from a button in the header.
+    ///
+    /// A picture page runs picture, caption, the In Short box, then its text, all the width of
+    /// the page. A card page stacks its cards as rows with the art at the left, since five across
+    /// 450 left each card a column of one word a line, and then its two columns one under the
+    /// other. These are resting places: LobbyUI.FitGuidePage sizes each part to its text and stacks
+    /// them, and the page scrolls by the total.
+    /// </summary>
+    static void PortraitGuide(PortraitRecorder rec, Transform canvas)
+    {
+        Transform panel = canvas.Find("HelpPanel");
+        Transform frame = panel != null ? panel.Find("Frame") : null;
+        Transform header = frame != null ? frame.Find("Header") : null;
+        Transform close = frame != null ? frame.Find("CloseButton") : null;
+        if (header == null || close == null) { Debug.LogError("No HelpPanel/Frame - run Rebuild How To Play first."); return; }
+
+        var top = new Vector2(0f, 1f);
+        var topRight = new Vector2(1f, 1f);
+        var middleLeft = new Vector2(0f, 0.5f);
+        var middleRight = new Vector2(1f, 0.5f);
+        var bottomLeft = new Vector2(0f, 0f);
+        var bottomCentre = new Vector2(0.5f, 0f);
+        var bottomRight = new Vector2(1f, 0f);
+        const float frameInset = 8f;
+        const float margin = 16f;
+        float width = PortraitReference.x - frameInset * 2f - margin * 2f;
+
+        // ---- what only portrait has, built in its landscape state: out of sight
+        PortraitOnlyButton(header, close, "ContentsButton", "Contents", HelpTint);
+
+        bool fresh = frame.Find("GuideScroll") == null;
+        RectTransform scroll = Place(frame, "GuideScroll", 0f, (GuideFooterHeight - GuideBodyTop) * 0.5f,
+            -margin * 2f, -(GuideBodyTop + GuideFooterHeight), Vector2.zero, Vector2.one);
+        if (fresh) scroll.gameObject.SetActive(false);
+        RectTransform content = VerticalScroll(scroll, 900f);
+
+        // Where the scrolling page stops above the footer. Without it the last line showing was
+        // simply sliced through, and read as a rendering fault rather than more below.
+        if (frame.Find("FooterRule") == null)
+        {
+            RectTransform made = Place(frame, "FooterRule", 0f, 0f, 1f, 1f);
+            Ensure<Image>(made.gameObject).sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+            made.gameObject.SetActive(false);
+        }
+        var footerRule = frame.Find("FooterRule").GetComponent<Image>();
+        footerRule.color = new Color(0.34f, 0.36f, 0.44f, 0.7f);
+        footerRule.raycastTarget = false;
+
+        // ---- the frame, the header and the page title. Button captions are inset past the
+        // frame's border, which the landscape inset let them run onto at these widths.
+        rec.Put(panel, "Frame", 0f, 0f, -frameInset * 2f, -frameInset * 2f, Vector2.zero, Vector2.one);
+        rec.Put(frame, "Header", 0f, -3f, -6f, GuideHeaderHeight, top, topRight);
+        rec.Put(header, "ContentsButton", -8f, 0f, 124f, 34f, middleRight, middleRight, Visibility.Shown);
+        rec.Put(header.Find("ContentsButton"), "Label", 0f, 0f, -36f, -6f, Vector2.zero, Vector2.one);
+
+        rec.Put(frame, "PageTitle", 0f, -58f, -margin * 2f, 36f, top, topRight);
+        rec.Put(frame, "PageRule", 0f, -98f, -margin * 2f, 1f, top, topRight);
+        rec.Put(frame, "GuideScroll", 0f, (GuideFooterHeight - GuideBodyTop) * 0.5f,
+            -margin * 2f, -(GuideBodyTop + GuideFooterHeight), Vector2.zero, Vector2.one, Visibility.Shown);
+
+        // ---- the contents, over the page while open; LobbyUI decides when that is
+        Transform contents = frame.Find("Contents");
+        rec.Put(frame, "Contents", 0f, -GuideBodyTop, -margin * 2f, 10f * 50f, top, topRight);
+        for (int i = 0; i < TilesSkirmish.LobbyUI.GuidePageCount; i++)
+        {
+            Transform chapter = contents.Find("Chapter" + i);
+            rec.Put(contents, "Chapter" + i, 0f, -i * 50f, 0f, 44f, top, topRight);
+            rec.Put(chapter, "Label", 2f, 0f, -24f, 44f, middleLeft, middleRight);
+        }
+        rec.Hide(frame, "ContentsRule");
+
+        // ---- a picture page, moved into the scroll
+        Transform pictures = frame.Find("PictureLayout");
+        float pictureHeight = Mathf.Round((width - 4f) * PictureHeight / PictureWidth);
+        rec.Put(frame, "PictureLayout", 0f, 0f, 0f, 600f, top, topRight, Visibility.Keep, content);
+        rec.Put(pictures, "PictureRim", 0f, 0f, 0f, pictureHeight + 4f, top, topRight);
+        rec.Put(pictures, "Picture", 0f, -2f, -4f, pictureHeight, top, topRight);
+        rec.Put(pictures, "Caption", 0f, -(pictureHeight + 14f), 0f, 40f, top, topRight);
+        rec.Put(pictures, "Tip", 0f, -(pictureHeight + 66f), 0f, 104f, top, topRight);
+        rec.Put(pictures.Find("Tip"), "TipText", 3f, -36f, -34f, 62f, top, topRight);
+        rec.Put(pictures, "Beside", 0f, -(pictureHeight + 190f), 0f, 400f, top, topRight);
+
+        // ---- a card page, moved into the scroll: one row a card, the art at its left
+        Transform cards = frame.Find("CardLayout");
+        Transform row = cards.Find("Row");
+        rec.Put(frame, "CardLayout", 0f, 0f, 0f, 600f, top, topRight, Visibility.Keep, content);
+        rec.Put(cards, "Row", 0f, 0f, 0f, 430f, top, topRight);
+        rec.SwitchOff(row.GetComponent<HorizontalLayoutGroup>());
+        for (int i = 0; i < TilesSkirmish.LobbyUI.GuideCardSlots; i++)
+        {
+            Transform card = row.Find("Card" + i);
+            rec.Put(row, "Card" + i, 0f, -i * 86f, 0f, 80f, top, topRight);
+            rec.Put(card, "Icon", 12f, -12f, 52f, 52f, top, top);
+            rec.Put(card, "Title", 32f, -10f, -88f, 24f, top, topRight);
+            rec.Put(card, "Caption", 32f, -36f, -88f, 40f, top, topRight);
+        }
+        rec.Put(cards, "LeftColumn", 0f, -442f, 0f, 150f, top, topRight);
+        rec.Put(cards, "RightColumn", 0f, -610f, 0f, 150f, top, topRight);
+
+        // ---- the footer: the page buttons either side of the count, Back under them in thumb reach
+        rec.Put(frame, "FooterRule", 0f, GuideFooterHeight - 6f, -margin * 2f, 1f, bottomLeft, bottomRight, Visibility.Shown);
+        rec.Put(frame, "PrevButton", margin, 66f, 130f, 44f, bottomLeft, bottomLeft);
+        rec.Put(frame.Find("PrevButton"), "Label", 0f, 0f, -36f, -8f, Vector2.zero, Vector2.one);
+        rec.Put(frame, "PageCounter", 0f, 66f, 120f, 44f, bottomCentre, bottomCentre);
+        rec.Put(frame, "NextButton", -margin, 66f, 130f, 44f, bottomRight, bottomRight);
+        rec.Put(frame.Find("NextButton"), "Label", 0f, 0f, -36f, -8f, Vector2.zero, Vector2.one);
+        rec.Put(frame, "CloseButton", 0f, 14f, 200f, 44f, bottomCentre, bottomCentre);
+    }
+
+    /// <summary>
+    /// A dark band under the dock's controls, with a hairline along its top. Without it the page
+    /// simply stopped above the name field, mid-frame, and read as cut off; over a band it reads
+    /// as passing under something that stays put. Behind the controls, so straight after the
+    /// scrim; built switched off, like the page.
+    /// </summary>
+    static void PortraitDock(Transform canvas)
+    {
+        bool fresh = canvas.Find("Dock") == null;
+        RectTransform dock = Place(canvas, "Dock", 0f, 0f, 0f, DockHeight, Vector2.zero, new Vector2(1f, 0f));
+        if (fresh) dock.gameObject.SetActive(false);
+
+        Transform scrim = canvas.Find("Scrim");
+        if (scrim != null) dock.SetSiblingIndex(scrim.GetSiblingIndex() + 1);
+
+        var band = Ensure<Image>(dock.gameObject);
+        band.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        band.color = new Color(0.07f, 0.07f, 0.09f, 0.82f);
+        band.raycastTarget = false;
+
+        Rule(dock, canvas, "Rule", 0f);
+    }
+
+    /// <summary>
+    /// The scrolling page the portrait lobby lives in, built switched off: it is the portrait
+    /// placement that turns it on, and the elements it holds are moved into it only then.
+    /// </summary>
+    static RectTransform PortraitPage(Transform canvas)
+    {
+        bool fresh = canvas.Find("PortraitPage") == null;
+        RectTransform page = Place(canvas, "PortraitPage", 0f, DockHeight * 0.5f, 0f, -DockHeight, Vector2.zero, Vector2.one);
+        if (fresh) page.gameObject.SetActive(false);
+        KeepOverlayOnTop(canvas);
+
+        return VerticalScroll(page, SheetTop + SheetRest + 16f);
+    }
+
+    /// <summary>
+    /// Makes a placed rect a vertical scroll: a clipping viewport filling it and a content rect
+    /// hung from the viewport's top, which is returned for whatever scrolls to be moved into.
+    /// LobbyUI sets the content's height at runtime from what it holds.
+    /// </summary>
+    static RectTransform VerticalScroll(RectTransform page, float contentHeight)
+    {
+        RectTransform viewport = Place(page, "Viewport", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+        Ensure<RectMask2D>(viewport.gameObject);
+
+        // Clear, but there: a drag that starts in a gap between the page's items has to land on
+        // something for the page to scroll at all.
+        Ensure<Image>(viewport.gameObject).color = Color.clear;
+
+        RectTransform content = Place(viewport, "Content", 0f, 0f, 0f, contentHeight,
+            new Vector2(0f, 1f), new Vector2(1f, 1f));
+
+        var scroll = Ensure<ScrollRect>(page.gameObject);
+        scroll.viewport = viewport;
+        scroll.content = content;
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        scroll.movementType = ScrollRect.MovementType.Elastic;
+
+        // In canvas units per wheel notch. The default of one is a pixel a notch.
+        scroll.scrollSensitivity = 40f;
+        return content;
+    }
+
     /// <summary>
     /// A button that only the portrait layout shows. Cloned from an existing one for its styling,
     /// and left switched off: it is the portrait placement that turns it on.
@@ -370,6 +715,14 @@ public static partial class UiBuilder
         /// </summary>
         readonly Dictionary<Transform, List<Transform>> childOrder = new Dictionary<Transform, List<Transform>>();
         readonly List<TilesSkirmish.LayoutVariants.Placement> placements = new List<TilesSkirmish.LayoutVariants.Placement>();
+        readonly List<Behaviour> switchedOff = new List<Behaviour>();
+
+        /// <summary>A component the portrait layout needs off - see LayoutVariants.portraitOff.</summary>
+        public void SwitchOff(Behaviour behaviour)
+        {
+            if (behaviour == null) { Debug.LogError("Portrait layout: nothing to switch off."); return; }
+            if (!switchedOff.Contains(behaviour)) switchedOff.Add(behaviour);
+        }
 
         public RectTransform Put(Transform parent, string name, float x, float y, float w, float h,
             Vector2 anchorMin, Vector2 anchorMax, Visibility visibility = Visibility.Keep, Transform into = null)
@@ -450,6 +803,7 @@ public static partial class UiBuilder
         public void Finish(TilesSkirmish.LayoutVariants variants)
         {
             variants.portrait = new List<TilesSkirmish.LayoutVariants.Placement>(placements);
+            variants.portraitOff = new List<Behaviour>(switchedOff);
 
             // Every element home first, then each parent's children back in their recorded order.
             foreach (KeyValuePair<RectTransform, Original> pair in originals)

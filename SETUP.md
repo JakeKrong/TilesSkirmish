@@ -27,9 +27,8 @@ The settings live in Player Settings, not in the menu item, so a build from the 
 window comes out the same: **IL2CPP and ARM64 only** (recent phones, Pixel 7 onward among them, no
 longer run 32-bit-only apps), **internet permission required** (Photon cannot connect without it,
 so it is not left to Unity's automatic detection), and **portrait only**: the phone game is the
-[portrait layout](#the-portrait-layout), and turning the phone does nothing. The lobby, the battle
-screen, the hall and the result screen have their portrait arrangements; How to Play is following,
-and until it does it shows its landscape layout squeezed onto the tall canvas.
+[portrait layout](#the-portrait-layout), and turning the phone does nothing. Every screen has its
+portrait arrangement: the lobby, How to Play, the battle screen, the hall and the result.
 
 ### Regenerating the art
 
@@ -1277,7 +1276,7 @@ Mouse works throughout; the keyboard covers everything too.
 | Planning | `Q` Move, `W` Attack, `E` / `R` skills, `Space` Hold |
 | Aiming | `←` `↑` `→` `↓` move the cursor, `Enter` commits, `Esc` backs out |
 | Result | `Enter` fight again, `Esc` leave |
-| How to Play | `←` `→` (or `↑` `↓`, `Page Up` `Page Down`) turn pages, `Home` / `End` jump to either end, `Esc` closes it and *only* it |
+| How to Play | `←` `→` (or `↑` `↓`, `Page Up` `Page Down`) turn pages, `Home` / `End` jump to either end, `Esc` closes it and *only* it; on a touch screen a sideways swipe turns pages too |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
 | Lobby | a **Quit** button sits in the bottom-left corner, and **How to Play** under the status line - in portrait both sit small above the title |
 | Battle, portrait | `L` opens and shuts the log drawer; `Esc` or any order key shuts it |
@@ -1301,7 +1300,8 @@ Every aimed order sits on one row - `Q` `W` `E` `R` - where it used to be `1` `2
 spreading one decision across two rows. Hold is on `Space` because it commits on the press and on `3`
 it sat one slip from Attack. For the same reason `Space` no longer commits an aim: pressed mid-aim it
 drops the aim and holds, so the key means one thing whether or not a cursor is up. The
-result screen's buttons and the guide's Controls page still show keys too.
+result screen's buttons and the guide's Controls page still show keys too - except on a phone,
+where the buttons drop them and the guide talks about taps instead.
 `TilesSkirmish/Rebuild Menu Buttons` owns those captions and colours: buttons that sit together never
 share a colour — green enters, blue opens a private room (gold once it would join one), slate
 explains, red leaves.
@@ -1349,6 +1349,15 @@ read from what the simulation reads, so a rules page cannot disagree with the ru
   whose kind is a way of moving, so the rule that moves resolve before any attack or skill lists
   exactly the skills it covers
 - seats and room-code length from `RoomCode`
+
+**On a phone the copy talks about taps** (`BattleHUD.TouchFirst`, the same test the battle HUD's
+wording uses). *Your Orders* says tap a tile to aim and tap it again to commit, and its cards drop
+their keys. *Terrain* says tap a tile to read it. *Controls* becomes a page of taps: orders on the
+bar, the two-tap aim, tapping to read, the log drawer, and swiping through the guide itself. A page
+of keys a phone does not have would be the one page with nothing in it for its reader. Wording
+follows the device and layout the shape, so the Device Simulator - which does not count as a phone -
+shows the portrait layout with the desktop copy. The one sentence that depended on layout, *the sheet
+beside it*, now says *its sheet* everywhere.
 
 The numbers that live on the **Match** object in the Game scene - the turn length, the heal for
 holding, how often the mist shrinks, what it costs and where it stops - cannot be read from the
@@ -2501,13 +2510,23 @@ captions - does it again. Only the portrait side is stored, so a landscape rebui
 stale copy behind to be restored over its work. The rule that comes with it: **an element a
 landscape routine adds has no portrait placement until Rebuild Portrait Layout gives it one.**
 
+Before raising `ShapeChanged` it runs `Canvas.ForceUpdateCanvases`. The canvas scaler only works out
+the new scale just before the next render, so without it a listener measuring text in a stretched
+rect measured it across the old shape's width - the guide's cards came back from a switch a line
+too short for their captions. That also runs the layout pass the render would have, which is why
+**a component that fights the portrait layout is switched by `LayoutVariants`, not by a listener**:
+the guide's card row has a `HorizontalLayoutGroup` that lays the cards across a wide screen, and left
+on until a listener got to it, it had already squeezed five cards across 450 and the stacking
+measured captions a few dozen units wide. Such components go in `portraitOff`, switched before any
+rect moves.
+
 Every element stays the same object in both shapes - reparented at most, as the skill tiles are - so
 `BattleHUD` and `LobbyUI` hold one set of references and their wiring checks see nothing different.
 Coming home from a portrait parent, an element goes back to its landscape sibling index: `SetParent`
 appends, uGUI draws siblings in order, and the lobby's title and sheet would otherwise have come back
 drawn over the How to Play overlay. What exists in one shape only - the log drawer's two buttons, the
-lobby's scrolling page and its dock band - is built switched off and turned on by its portrait
-placement.
+lobby's scrolling page and its dock band, the guide's Contents button, scroll and footer hairline -
+is built switched off and turned on by its portrait placement.
 
 ### The battle screen in portrait
 
@@ -2591,7 +2610,34 @@ phone that is well under a millimetre, so a thumb resting on a portrait wobbled 
 took the tap for the start of a scroll and the pick never arrived. `LobbyUI.Start` raises it to about
 a millimetre and a half from `Screen.dpi`.
 
-The How to Play overlay is still the wide-screen one; its portrait version is the next piece.
+### How to Play in portrait
+
+**The frame fills the screen** and the page scrolls between its title and a footer. The footer has
+*Previous*, the page count and *Next* in a row, with *Back* under them in thumb reach. A hairline
+marks where the page stops above the footer, so the last line showing reads as more below rather
+than as a rendering fault.
+
+**The contents open over the page.** A wide screen has them in a column beside the page; a tall one
+has no beside. So a **Contents** button in the header opens the ten titled chapters in the page's
+place, and turning to any page shuts them again - from a chapter, *Previous*, *Next* or a swipe. The
+button reads *Close* while they are open, and `Esc` (a phone's back gesture) shuts them before it
+shuts the guide. Titled rather than a strip of numbers, because a phone reader looking for one topic
+looks for it by name.
+
+**Each page is one column, fitted to its text.**
+- **Picture pages** read picture, caption, the *In short* box, then the text, all the width of the
+  page.
+- **Card pages** stack their cards as rows with the art at the left and the title and caption beside
+  it, read from the left, then the two text columns one under the other. Five cards across 450 left
+  each a column of one word a line.
+
+`LobbyUI.FitGuidePage` sizes every part to its own text and stacks them on each page turn, and the
+page scrolls by the total. A new page starts at its top.
+
+**A sideways swipe turns the page** on a touch screen, whatever its shape: left for the next, right
+for the one before. It has to run at least a centimetre and twice as far across as up or down, so
+scrolling the page never turns it. A swipe that starts on a button counts as a press of that button
+rather than a swipe; otherwise a short one along *Next* would turn two pages.
 
 ### The follow camera
 

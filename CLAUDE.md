@@ -53,7 +53,7 @@ always safe:
 | `Convert UI to TextMeshPro` | `UiBuilder.cs` | One-shot migration; a no-op now |
 | `Clear Font Atlases` | `FontMaintenance.cs` | Empties the TMP dynamic font cache — see below |
 | `Build Android APK` | `AndroidBuild.cs` | Sideloadable APK into `Build/Android`, named by version - about ten minutes of IL2CPP. `Unity_RunCommand` refuses `BuildPipeline` itself, so call `AndroidBuild.Build()` |
-| `Rebuild Portrait Layout` | `UiBuilderPortrait.cs` | Records each screen's portrait arrangement - battle, hall, result and lobby - into its canvas's `LayoutVariants`, then restores the landscape scenes - rerun after any routine adds an element |
+| `Rebuild Portrait Layout` | `UiBuilderPortrait.cs` | Records each screen's portrait arrangement - battle, hall, result, lobby and How to Play - into its canvas's `LayoutVariants`, then restores the landscape scenes - rerun after any routine adds an element |
 
 ## Invariants
 
@@ -81,7 +81,11 @@ hierarchy before and after; only new elements may appear). `LayoutVariants.IsPor
 test for which layout applies, and it is screen shape, never platform; `BattleHUD.TouchFirst` decides
 wording, and the one input a phone needs that a keyboard does not (the Warlock typed as a name), but
 never layout. Anything laid out at runtime on top of the builder's rects listens to
-`LayoutVariants.ShapeChanged`, because a shape switch resets those rects under it.
+`LayoutVariants.ShapeChanged`, because a shape switch resets those rects under it. A *component*
+that fights one shape - a layout group the portrait layout stacks by hand - goes in
+`LayoutVariants.portraitOff` through the recorder's `SwitchOff`, never toggled by a listener:
+`LayoutVariants` runs a layout pass before raising the event (so listeners measure at the new
+canvas scale), and a group still on by then has already undone the portrait rects.
 
 **New 9-sliced UI sprites must be authored at `pixelsPerUnit 100`.** A uGUI Image scales a sprite by
 `canvas.referencePixelsPerUnit / sprite.pixelsPerUnit`; the frames were drawn at 48px, displayed at

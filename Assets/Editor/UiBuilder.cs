@@ -814,6 +814,13 @@ public static partial class UiBuilder
         so.FindProperty("helpCardLayout").objectReferenceValue = FindObject(canvas, frame + "CardLayout");
         so.FindProperty("helpLeftText").objectReferenceValue = Label(canvas, frame + "CardLayout/LeftColumn");
         so.FindProperty("helpRightText").objectReferenceValue = Label(canvas, frame + "CardLayout/RightColumn");
+        so.FindProperty("helpCardRow").objectReferenceValue = Find<HorizontalLayoutGroup>(canvas, frame + "CardLayout/Row");
+        so.FindProperty("helpContents").objectReferenceValue = FindObject(canvas, frame + "Contents");
+
+        // Rebuild Portrait Layout's, and absent until that has run once.
+        so.FindProperty("helpScroll").objectReferenceValue = Find<ScrollRect>(canvas, frame + "GuideScroll");
+        so.FindProperty("helpContentsButton").objectReferenceValue = Find<Button>(canvas, frame + "Header/ContentsButton");
+        so.FindProperty("helpContentsLabel").objectReferenceValue = Label(canvas, frame + "Header/ContentsButton/Label");
 
         SerializedProperty cards = so.FindProperty("helpCards");
         cards.arraySize = TilesSkirmish.LobbyUI.GuideCardSlots;

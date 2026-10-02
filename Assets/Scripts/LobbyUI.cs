@@ -108,6 +108,19 @@ namespace TilesSkirmish
         public TMP_Text helpLeftText;
         public TMP_Text helpRightText;
 
+        [Tooltip("The row the cards sit in. Its layout group lays them across on a wide screen; on a " +
+                 "tall one LayoutVariants switches it off and FitGuidePage stacks them instead.")]
+        public HorizontalLayoutGroup helpCardRow;
+
+        [Tooltip("Portrait only: the page scrolls in this, between the title and the footer.")]
+        public ScrollRect helpScroll;
+
+        [Tooltip("The contents list. Beside the page on a wide screen; on a tall one it opens over the " +
+                 "page from helpContentsButton.")]
+        public GameObject helpContents;
+        public Button helpContentsButton;
+        public TMP_Text helpContentsLabel;
+
         /// <summary>One card in a row of them: a picture, a name, and a few lines under it.</summary>
         [System.Serializable]
         public class GuideCard
@@ -237,11 +250,15 @@ namespace TilesSkirmish
             base.OnDisable();
         }
 
-        /// <summary>A switch puts the portrait placements back under the fitted sheet, so it is fitted again.</summary>
+        /// <summary>A switch puts the portrait placements back under the fitted sheet and page, so both are fitted again.</summary>
         void OnShapeChanged()
         {
             sheetParts = null;
             FitSheet();
+
+            if (helpPanel == null || !helpPanel.activeSelf) return;
+            ShowContents();
+            FitGuidePage();
         }
 
         void Start()
@@ -305,6 +322,7 @@ namespace TilesSkirmish
             if (helpCloseButton != null) helpCloseButton.onClick.AddListener(delegate { ShowHelp(false); });
             if (helpPrevButton != null) helpPrevButton.onClick.AddListener(delegate { TurnPage(-1); });
             if (helpNextButton != null) helpNextButton.onClick.AddListener(delegate { TurnPage(1); });
+            if (helpContentsButton != null) helpContentsButton.onClick.AddListener(ToggleContents);
             if (helpChapterButtons != null)
                 for (int i = 0; i < helpChapterButtons.Length; i++)
                 {
@@ -368,6 +386,11 @@ namespace TilesSkirmish
             if (roomButtonLabel == null) missing.Add("roomButtonLabel");
             if (sheetPanel == null) missing.Add("sheetPanel");
             if (page == null) missing.Add("page");
+            if (helpCardRow == null) missing.Add("helpCardRow");
+            if (helpScroll == null) missing.Add("helpScroll");
+            if (helpContents == null) missing.Add("helpContents");
+            if (helpContentsButton == null) missing.Add("helpContentsButton");
+            if (helpContentsLabel == null) missing.Add("helpContentsLabel");
             if (missing.Count == 0) return;
 
             Debug.LogError("LobbyUI is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -546,12 +569,234 @@ namespace TilesSkirmish
                 if (helpChapterLabels != null && i < helpChapterLabels.Length && helpChapterLabels[i] != null)
                     helpChapterLabels[i].color = current ? selectedColor : new Color(0.82f, 0.80f, 0.76f);
             }
+
+            // Turning to a page is also how the contents shut, from a chapter or from either button.
+            contentsOpen = false;
+            ShowContents();
+            FitGuidePage();
+
+            // A new page starts at its top, not wherever the last one was scrolled to.
+            if (helpScroll != null && helpScroll.content != null)
+            {
+                helpScroll.StopMovement();
+                helpScroll.content.anchoredPosition = new Vector2(helpScroll.content.anchoredPosition.x, 0f);
+            }
+        }
+
+        // ---- the guide on a tall screen
+
+        /// <summary>Whether the contents are open over the page. Only means anything in portrait.</summary>
+        bool contentsOpen;
+
+        /// <summary>
+        /// The contents sit beside the page on a wide screen. On a tall one there is no beside, so
+        /// they open over the page from the header's button and shut again on any page turn - the
+        /// way a phone reader skims for a topic, by name, rather than paging through ten to find it.
+        /// </summary>
+        void ShowContents()
+        {
+            bool tall = LayoutVariants.IsPortrait;
+            bool open = tall && contentsOpen;
+
+            if (helpContents != null) helpContents.SetActive(!tall || open);
+
+            // Only in portrait: the scroll is the portrait layout's own, and LayoutVariants keeps it
+            // off on a wide screen.
+            if (helpScroll != null && tall) helpScroll.gameObject.SetActive(!open);
+            if (helpContentsLabel != null) helpContentsLabel.text = open ? "Close" : "Contents";
+            if (helpTitleText != null && open) helpTitleText.text = "Contents";
+        }
+
+        void ToggleContents()
+        {
+            // Shutting them is turning back to the page they were opened over.
+            if (contentsOpen)
+            {
+                ShowPage(helpPage, false);
+                return;
+            }
+
+            contentsOpen = true;
+            AudioBank.PlayUiMove();
+            ShowContents();
+        }
+
+        const float GuideFoot = 16f;
+        const float CardGap = 8f;
+        const float CardPad = 12f;
+
+        /// <summary>
+        /// The card title and caption alignments as the scene has them: centred under the art on a
+        /// wide screen. Taken the first time this runs, before anything here has changed them.
+        /// </summary>
+        TextAlignmentOptions[] cardAlignment;
+
+        /// <summary>
+        /// Lays the page out down a tall screen. On a wide one the frame is fixed and the text fits
+        /// it; across 450 the same text runs several times as tall, so every part takes the height
+        /// its own text needs, stacked in reading order, and the page scrolls by the total.
+        ///
+        /// A picture page reads picture, caption, the In Short box, then the text. A card page
+        /// stacks its cards as rows - five across 450 left each a column of one word a line - with
+        /// the art at the left of each, then the two columns one under the other.
+        ///
+        /// Only what the portrait layout placed is moved, so LayoutVariants putting those back is
+        /// all a switch to landscape needs. It also owns the card row's layout group, which has to
+        /// be off before any layout pass sees the stacked cards - see LayoutVariants.portraitOff.
+        /// </summary>
+        void FitGuidePage()
+        {
+            bool tall = LayoutVariants.IsPortrait;
+            AlignCards(tall);
+
+            if (!tall || guide == null || helpScroll == null || helpScroll.content == null) return;
+
+            float bottom = guide[helpPage].Cards != null ? StackCards() : StackPicture();
+            RectTransform content = helpScroll.content;
+            content.sizeDelta = new Vector2(content.sizeDelta.x, bottom + GuideFoot);
+        }
+
+        float StackPicture()
+        {
+            if (helpPicture == null || helpCaptionText == null || helpBesideText == null) return 0f;
+
+            // The picture stays where the layout hung it; its rim runs two past it.
+            RectTransform picture = helpPicture.rectTransform;
+            float y = -picture.anchoredPosition.y + picture.rect.height + 2f + 10f;
+
+            y = Stack(helpCaptionText.rectTransform, y, Preferred(helpCaptionText)) + 12f;
+
+            if (helpTip != null && helpTip.activeSelf && helpTipText != null)
+            {
+                RectTransform tipText = helpTipText.rectTransform;
+                float tip = -tipText.anchoredPosition.y + Preferred(helpTipText) + 14f;
+                y = Stack((RectTransform)helpTip.transform, y, tip) + 20f;
+            }
+
+            return Stack(helpBesideText.rectTransform, y, Preferred(helpBesideText));
+        }
+
+        float StackCards()
+        {
+            float y = 0f;
+            for (int i = 0; helpCards != null && i < helpCards.Length; i++)
+            {
+                GuideCard slot = helpCards[i];
+                if (slot == null || slot.root == null || !slot.root.activeSelf) continue;
+
+                // As tall as the caption runs or the art stands, whichever reaches further down.
+                float height = 0f;
+                if (slot.captionText != null)
+                    height = -slot.captionText.rectTransform.anchoredPosition.y + Preferred(slot.captionText);
+                if (slot.icon != null)
+                    height = Mathf.Max(height, -slot.icon.rectTransform.anchoredPosition.y + slot.icon.rectTransform.rect.height);
+
+                y = Stack((RectTransform)slot.root.transform, y, height + CardPad) + CardGap;
+            }
+
+            if (helpCardRow != null) Stack((RectTransform)helpCardRow.transform, 0f, Mathf.Max(0f, y - CardGap));
+            y += 12f;
+
+            if (helpLeftText != null) y = Stack(helpLeftText.rectTransform, y, Preferred(helpLeftText)) + 18f;
+            if (helpRightText != null) y = Stack(helpRightText.rectTransform, y, Preferred(helpRightText));
+            return y;
+        }
+
+        /// <summary>Centred under the art across a wide screen; beside it, read from the left, down a tall one.</summary>
+        void AlignCards(bool tall)
+        {
+            if (helpCards == null) return;
+
+            if (cardAlignment == null)
+            {
+                cardAlignment = new TextAlignmentOptions[helpCards.Length * 2];
+                for (int i = 0; i < helpCards.Length; i++)
+                {
+                    if (helpCards[i] == null) continue;
+                    if (helpCards[i].titleText != null) cardAlignment[i * 2] = helpCards[i].titleText.alignment;
+                    if (helpCards[i].captionText != null) cardAlignment[i * 2 + 1] = helpCards[i].captionText.alignment;
+                }
+            }
+
+            for (int i = 0; i < helpCards.Length; i++)
+            {
+                if (helpCards[i] == null) continue;
+                if (helpCards[i].titleText != null)
+                    helpCards[i].titleText.alignment = tall ? TextAlignmentOptions.TopLeft : cardAlignment[i * 2];
+                if (helpCards[i].captionText != null)
+                    helpCards[i].captionText.alignment = tall ? TextAlignmentOptions.TopLeft : cardAlignment[i * 2 + 1];
+            }
+        }
+
+        /// <summary>
+        /// Hangs a rect from its parent's top at the given depth and gives it the given height,
+        /// returning where it ends. Everything the portrait guide stacks is pivoted at its top edge,
+        /// which is what Place makes of a rect anchored there.
+        /// </summary>
+        static float Stack(RectTransform rect, float top, float height)
+        {
+            rect.anchoredPosition = new Vector2(rect.anchoredPosition.x, -top);
+            rect.sizeDelta = new Vector2(rect.sizeDelta.x, height);
+            return top + height;
+        }
+
+        static float Preferred(TMP_Text text)
+        {
+            return text.GetPreferredValues(text.text, text.rectTransform.rect.width, 0f).y;
+        }
+
+        Vector2 swipeFrom;
+        bool swiping;
+
+        /// <summary>
+        /// A sideways swipe turns the page on a touch screen: left for the next, right for the one
+        /// before. Up and down stay the page's own scroll, so only a swipe at least a centimetre
+        /// long and twice as wide as it is tall counts. One that starts on a button is a press of
+        /// that button, not a swipe - a short one along Next would otherwise turn two pages.
+        /// </summary>
+        void HandleGuideSwipe()
+        {
+            if (Input.touchCount == 0) return;
+
+            Touch touch = Input.GetTouch(0);
+            if (touch.phase == TouchPhase.Began)
+            {
+                swipeFrom = touch.position;
+                swiping = !OverButton(touch.position);
+                return;
+            }
+
+            if (touch.phase == TouchPhase.Canceled) swiping = false;
+            if (touch.phase != TouchPhase.Ended || !swiping) return;
+            swiping = false;
+
+            Vector2 travel = touch.position - swipeFrom;
+            float least = Screen.dpi > 0f ? Screen.dpi * 0.4f : Screen.width * 0.12f;
+            if (Mathf.Abs(travel.x) < least || Mathf.Abs(travel.x) < Mathf.Abs(travel.y) * 2f) return;
+
+            TurnPage(travel.x < 0f ? 1 : -1);
+        }
+
+        static readonly List<RaycastResult> swipeHits = new List<RaycastResult>();
+
+        static bool OverButton(Vector2 screen)
+        {
+            if (EventSystem.current == null) return false;
+
+            swipeHits.Clear();
+            EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = screen }, swipeHits);
+            return swipeHits.Count > 0 && swipeHits[0].gameObject.GetComponentInParent<Selectable>() != null;
         }
 
         /// <summary>Keys while the guide is up. It owns the keyboard - see <see cref="Update"/>.</summary>
         void HandleGuideKeys()
         {
-            if (Input.GetKeyDown(KeyCode.Escape)) ShowHelp(false);
+            // Escape - a phone's back gesture, too - shuts the contents before the guide itself.
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                if (contentsOpen && LayoutVariants.IsPortrait) ShowPage(helpPage, false);
+                else ShowHelp(false);
+            }
             else if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.UpArrow)
                      || Input.GetKeyDown(KeyCode.PageUp))
                 TurnPage(-1);
@@ -570,6 +815,12 @@ namespace TilesSkirmish
         static string Key(string key)
         {
             return Ink.Loud(Ink.Keys, "[" + key + "]");
+        }
+
+        /// <summary>A card's key line, or nothing on a phone, which has no keys to name.</summary>
+        static string KeyLine(bool touch, string keys)
+        {
+            return touch ? string.Empty : keys + "\n";
         }
 
         static GuideCardData Card(Sprite icon, bool glyph, string title, string caption)
@@ -685,7 +936,8 @@ namespace TilesSkirmish
         {
             var sb = new StringBuilder();
             sb.Append(Heading("PICK A FIGHTER"));
-            sb.AppendLine("Choose a class on the main page. The sheet beside it lists its health, strength and "
+            // "Its sheet", not "the sheet beside it": on a tall screen the sheet is under the picker.
+            sb.AppendLine("Choose a class on the main page. Its sheet lists its health, strength and "
                           + "sight, and every ability with its real numbers.");
             sb.AppendLine();
             sb.Append(Heading("ENTER THE HALL"));
@@ -761,15 +1013,26 @@ namespace TilesSkirmish
                 ? "Step " + Count(step) + (step == 1 ? " tile" : " tiles") + ", in any of the eight directions."
                 : "Walk, in any of the eight directions. How far is on your class's sheet.";
 
+            // On a phone the page talks about taps, and the cards lose the keys a phone does not have.
+            // Wording follows the device, as BattleHUD's does; the layout follows the screen's shape.
+            bool touch = BattleHUD.TouchFirst;
+
             var left = new StringBuilder();
             left.Append(Heading("AIMING"));
-            left.AppendLine("Pick an order, then its tile: click the tile, or steer the cursor with the arrow "
-                            + "keys and press " + Key("Enter") + ". The tiles you may choose light up, and a "
-                            + "dotted line runs to the one you are pointing at.");
+            left.AppendLine(touch
+                ? "Pick an order, then tap a tile to aim at it. The tiles you may choose light up, a dotted "
+                  + "line runs to the one you are aiming at, and the inspector shows what is there. Tap the "
+                  + "same tile again to commit."
+                : "Pick an order, then its tile: click the tile, or steer the cursor with the arrow "
+                  + "keys and press " + Key("Enter") + ". The tiles you may choose light up, and a "
+                  + "dotted line runs to the one you are pointing at.");
             left.AppendLine();
             left.Append(Heading("CHANGING YOUR MIND"));
-            left.Append(Key("Esc") + " drops an aim you have not committed. A committed order stays in until "
-                        + "you pick a different one.");
+            left.Append(touch
+                ? "Until that second tap the aim is only a look - tap another tile to move it. A committed "
+                  + "order stays in until you pick a different one."
+                : Key("Esc") + " drops an aim you have not committed. A committed order stays in until "
+                  + "you pick a different one.");
 
             var right = new StringBuilder();
             right.Append(Heading("RANGE"));
@@ -777,7 +1040,9 @@ namespace TilesSkirmish
                              + "reach is a rough circle rather than a square.");
             right.AppendLine();
             right.Append(Heading("SKILLS"));
-            right.Append("Point at a skill in your panel to see its reach, damage and area before you use it. A "
+            right.Append((touch
+                             ? "Tap a skill and the inspector shows its reach, damage and area before you aim it. A "
+                             : "Point at a skill in your panel to see its reach, damage and area before you use it. A ")
                          + "number over its picture counts the turns until it is ready again.");
 
             return new GuidePage
@@ -785,12 +1050,12 @@ namespace TilesSkirmish
                 Title = "Your Orders",
                 Cards = new[]
                 {
-                    Card(guideArt.move, true, "Move", Key("Q") + "\n" + walk
+                    Card(guideArt.move, true, "Move", KeyLine(touch, Key("Q")) + walk
                          + Ink.Tint(Ink.Mute, " Always before any attack.")),
-                    Card(guideArt.attack, true, "Attack", Key("W") + "\nStrike a tile within reach of your weapon."),
-                    Card(guideArt.skill, true, "Skills", Key("E") + " " + Key("R")
-                         + "\nYour class's own abilities. Each needs turns to recover after use."),
-                    Card(guideArt.hold, true, "Hold", Key("Space") + "\nStand fast and recover "
+                    Card(guideArt.attack, true, "Attack", KeyLine(touch, Key("W")) + "Strike a tile within reach of your weapon."),
+                    Card(guideArt.skill, true, "Skills", KeyLine(touch, Key("E") + " " + Key("R"))
+                         + "Your class's own abilities. Each needs turns to recover after use."),
+                    Card(guideArt.hold, true, "Hold", KeyLine(touch, Key("Space")) + "Stand fast and recover "
                          + Ink.Loud(Ink.Good, guideRules.holdHeal.ToString()) + " health, if nothing hits you."),
                 },
                 Left = left.ToString(),
@@ -864,8 +1129,10 @@ namespace TilesSkirmish
 
             var right = new StringBuilder();
             right.Append(Heading("READ THE TILE FIRST"));
-            right.Append("Point at any tile - or move the cursor onto it - and the tile inspector beside your "
-                         + "fighter names the ground, lists these rules, and says who is standing there and "
+            right.Append((BattleHUD.TouchFirst
+                             ? "Tap any tile and the tile inspector "
+                             : "Point at any tile - or move the cursor onto it - and the tile inspector ")
+                         + "names the ground, lists these rules, and says who is standing there and "
                          + "how many tiles away it is.");
 
             return new GuidePage
@@ -1003,6 +1270,8 @@ namespace TilesSkirmish
 
         GuidePage ControlsPage()
         {
+            if (BattleHUD.TouchFirst) return TouchControlsPage();
+
             string lobby = Key("1") + Ink.Tint(Ink.Mute, " to ") + Key(ClassLibrary.PublicCount.ToString())
                            + Ink.Tint(Ink.Mute, " pick a class\n") + Key("Enter") + Ink.Tint(Ink.Mute, " enter the hall");
             // Only where quitting is possible - a browser tab cannot close itself. See AppExit.
@@ -1041,6 +1310,43 @@ namespace TilesSkirmish
             };
         }
 
+        /// <summary>
+        /// The Controls page on a phone. A page of keys a phone does not have would be the one page
+        /// of the guide with nothing in it for the reader, so it teaches the taps instead - the two
+        /// that aim above all, since one tap that only looks is the thing no other game taught them.
+        /// </summary>
+        GuidePage TouchControlsPage()
+        {
+            var left = new StringBuilder();
+            left.Append(Heading("NO KEYBOARD NEEDED"));
+            left.Append("Everything is a tap. A " + Ink.Bold("Leave") + " button stays in the top-right corner "
+                        + "throughout a battle, and when a match ends, fighting again and leaving are buttons too.");
+
+            var right = new StringBuilder();
+            right.Append(Heading("THIS GUIDE"));
+            right.Append("Swipe sideways, or use " + Ink.Bold("Previous") + " and " + Ink.Bold("Next")
+                         + ", to turn its pages, and " + Ink.Bold("Contents") + " to jump straight to one. "
+                         + Ink.Bold("Back") + " closes it, and so does your phone's own back.");
+
+            return new GuidePage
+            {
+                Title = "Controls",
+                Cards = new[]
+                {
+                    Card(guideArt.attack, true, "Orders",
+                        "Tap Move, Attack, a skill or Hold on the bar along the bottom."),
+                    Card(guideArt.range, true, "Aiming",
+                        "Tap a tile to aim at it, and " + Ink.Bold("tap it again") + " to commit. Tap another to move the aim."),
+                    Card(guideArt.skill, true, "Reading",
+                        "Tap a tile, a skill or your passive and the inspector describes it."),
+                    Card(guideArt.clock, true, "The Log",
+                        "Log opens the battle log over the board. Close, or Log again, shuts it."),
+                },
+                Left = left.ToString(),
+                Right = right.ToString(),
+            };
+        }
+
         /// <summary>Remembered as it is typed, so a name survives a crash or an alt-F4.</summary>
         void OnNameTyped(string value)
         {
@@ -1064,6 +1370,7 @@ namespace TilesSkirmish
             // the sort of thing you only do to a player once.
             if (helpPanel != null && helpPanel.activeSelf)
             {
+                HandleGuideSwipe();
                 HandleGuideKeys();
                 return;
             }

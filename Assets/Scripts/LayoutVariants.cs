@@ -53,6 +53,16 @@ namespace TilesSkirmish
         [Tooltip("Written by TilesSkirmish/Rebuild Portrait Layout. Edit the builder, not this list.")]
         public List<Placement> portrait = new List<Placement>();
 
+        /// <summary>
+        /// Components on in landscape and off in portrait: the guide's card row lays its cards
+        /// across a wide screen, and on a tall one LobbyUI stacks them, which a live layout group
+        /// would undo. Switched here rather than by whoever stacks, because it has to be off
+        /// before anything can run a layout pass over the portrait rects - this script runs one
+        /// itself on a switch, before telling anyone.
+        /// </summary>
+        [Tooltip("Written by TilesSkirmish/Rebuild Portrait Layout. Edit the builder, not this list.")]
+        public List<Behaviour> portraitOff = new List<Behaviour>();
+
         [Tooltip("The canvas scaler in portrait. Matched on width, because a phone's height varies " +
                  "from 16:9 to 20:9 and it is the width every row has to fit across.")]
         public Vector2 portraitReference = new Vector2(450f, 975f);
@@ -124,6 +134,13 @@ namespace TilesSkirmish
             if ((tall ? 1 : 0) == applied) return;
 
             Apply(tall);
+
+            // The scaler works out the canvas's new scale only just before the next render. Until
+            // then the canvas is still as wide as the old shape made it, so a listener measuring
+            // text in a stretched rect measured it across the wrong width - the guide's cards came
+            // back from a switch a line too short for their captions. This runs that step now,
+            // along with the layout pass the render would have run anyway.
+            Canvas.ForceUpdateCanvases();
             if (ShapeChanged != null) ShapeChanged();
         }
 
@@ -131,6 +148,9 @@ namespace TilesSkirmish
         {
             applied = tall ? 1 : 0;
             bool cameHome = false;
+
+            for (int i = 0; i < portraitOff.Count; i++)
+                if (portraitOff[i] != null) portraitOff[i].enabled = !tall;
 
             for (int i = 0; i < portrait.Count; i++)
             {

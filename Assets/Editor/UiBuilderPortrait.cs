@@ -235,10 +235,10 @@ public static partial class UiBuilder
         followSo.FindProperty("view").objectReferenceValue = view;
         followSo.FindProperty("boardArea").objectReferenceValue = battle.Find("BoardArea");
         followSo.ApplyModifiedPropertiesWithoutUndo();
+        FitButtonLabels(scene);
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-        FitButtonLabels(scene);
         Debug.Log("Rebuilt the portrait layout: " + variants.portrait.Count + " placements in " + GameScene + ".");
     }
 

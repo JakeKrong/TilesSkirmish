@@ -1304,10 +1304,10 @@ public static partial class UiBuilder
         // [Spc], not [Space]: the full word auto-sized the caption to 14.6 against its neighbours'
         // 17-19 and still met the frame. The prompt line under the bar spells it out.
         SeedButtonCaption(bar, "WaitButton", "Hold  [Spc]");
+        FitButtonLabels(scene);
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-        FitButtonLabels(scene);
         Debug.Log("Rebuilt the order bar with " + order.Length + " buttons.");
     }
 
@@ -1898,6 +1898,13 @@ public static partial class UiBuilder
     ///
     /// Deliberately limited to button captions. Body copy is meant to wrap, and letting it pick its
     /// own size would leave the same information at three different sizes across one panel.
+    ///
+    /// Once a caption auto-sizes, its <c>fontSize</c> is the size it last shrank to, not the one it
+    /// was given - so a caption already fitted keeps its max, and only a caption fitted for the
+    /// first time reads its size. Reading it every time made each run a ratchet: the room button,
+    /// fitted at 21 and shrunk to 17.5 for its text, came out of the next run capped at 17.5. It
+    /// also means an auto-sized caption is resized through <c>fontSizeMax</c>; writing its
+    /// <c>fontSize</c> does nothing that survives the next layout.
     /// </summary>
     static void FitButtonLabels(Scene scene)
     {
@@ -1906,12 +1913,15 @@ public static partial class UiBuilder
             foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>(true))
             {
                 if (label.name != "Label") continue;
-                if (label.GetComponentInParent<Button>() == null) continue;
+                // Inactive too: by default this only finds a Button on an active object, which left
+                // whatever panel was shut at edit time - the whole guide - unfitted.
+                if (label.GetComponentInParent<Button>(true) == null) continue;
 
+                float size = label.enableAutoSizing ? label.fontSizeMax : label.fontSize;
                 label.textWrappingMode = TextWrappingModes.NoWrap;
                 label.enableAutoSizing = true;
-                label.fontSizeMax = label.fontSize;
-                label.fontSizeMin = Mathf.Max(8f, label.fontSize * 0.62f);
+                label.fontSizeMax = size;
+                label.fontSizeMin = Mathf.Max(8f, size * 0.62f);
             }
         }
     }

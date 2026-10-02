@@ -105,9 +105,11 @@ description table.
 A finger has no hover state, so the cursor path (first input inspects, second commits) is the only
 model that ports to a phone, and mobile is a real target. Hover already carries two whole surfaces —
 the tile inspector via `UpdateHover`, the skill inspector via `HoveredSkill` — and each new
-hover-only affordance is a HUD rewrite deferred rather than avoided. Touch now runs on it: a first tap
-on a tile shows the cursor there and a second on the same tile commits (`MatchController.HandleClick`),
-and the skill and passive tiles are found by pointer position, so a tap leaves them described.
+hover-only affordance is a HUD rewrite deferred rather than avoided. Touch now runs on it
+(`MatchController.HandleTouchAim`): a first tap on a tile shows the cursor there and a second on the
+same tile commits, a drag moves the cursor under the finger and lifting commits it, and the skill and
+passive tiles are found by pointer position, so a tap leaves them described. Whatever touch adds
+must keep the cursor showing exactly what lifting will do.
 
 **Anything the fog hides, hiding hides too — effects included.** A vanished unit must be invisible on
 the board *and* indistinguishable from an empty tile in the inspector — `IsHiddenFrom` is the one

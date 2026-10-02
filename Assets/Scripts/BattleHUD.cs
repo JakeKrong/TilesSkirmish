@@ -690,7 +690,7 @@ namespace TilesSkirmish
 
                 // The portrait hint shares its row with the log button, a third of the width the
                 // landscape line has, so it says only what the moment needs. A finger is told about
-                // the second tap, which nothing else on screen would teach it.
+                // the second tap and the drag, which nothing else on screen would teach it.
                 bool compact = LayoutVariants.IsPortrait;
 
                 if (resolving)
@@ -704,8 +704,12 @@ namespace TilesSkirmish
                 else if (match.HighlightCells.Count > 0)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Aiming ")
                                          + Ink.Loud(Ink.Warn, OrderName(def, match.PendingType))
-                                         + (TouchFirst
-                                             ? Ink.Tint(Ink.Mute, " - tap a tile, then again to commit.")
+                                         // Off the board mid-drag the aim is hidden, and this is the
+                                         // one place left to say what lifting will do.
+                                         + (match.DragCancelling
+                                             ? Ink.Tint(Ink.Mute, " - lift to ") + Ink.Loud(Ink.Bad, "cancel") + Ink.Tint(Ink.Mute, ".")
+                                         : TouchFirst
+                                             ? Ink.Tint(Ink.Mute, " - tap twice, or drag and lift.")
                                              : compact
                                                  ? Ink.Tint(Ink.Mute, " - click a tile.")
                                                  : Ink.Tint(Ink.Mute, " - click a tile, or ") + Key("arrows")

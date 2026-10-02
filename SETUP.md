@@ -1287,7 +1287,7 @@ Mouse works throughout; the keyboard covers everything too.
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
 | Lobby | a **Quit** button sits in the bottom-left corner (not on a phone, whose back button quits), and **How to Play** under the status line - in portrait both sit small above the title |
 | Battle, portrait | `L` opens and shuts the log drawer; `Esc` or any order key shuts it |
-| Touch | tap an order or skill; **tap a tile to aim, tap the same tile again to commit**; tap a skill or the passive to read it; in the lobby, tap a stat to explain it |
+| Touch | tap an order or skill; **tap a tile to aim, tap the same tile again to commit** - or **press, drag the aim and lift**, lifting off the board to cancel; tap a skill or the passive to read it; in the lobby, tap a stat to explain it |
 
 **A finger aims in two taps.** A mouse previews by hovering - the aim line, the cover figure, the
 inspector - and commits on the click. A finger has no hover, and with one tap doing both a phone
@@ -1297,6 +1297,24 @@ tile commits; a tap elsewhere moves the aim instead. It is the cursor's own path
 then Enter - which is the touch contract CLAUDE.md keeps the cursor for, so there is no third aiming
 code path. Tapping a skill tile or the passive leaves the pointer resting on it, so the inspector
 describes it until the next tap, the way hovering does.
+
+**Or it drags.** Press, drag the aim where you want it, and lift to commit
+(`MatchController.HandleTouchAim`, the same cursor again). Two taps read a shot well but are slow
+under a five-second clock, and a finger already on the glass wants to slide rather than lift and
+press twice. The rules are what keep it honest:
+- **The line always shows what lifting does.** The aim follows the finger over tiles the order can
+  reach and waits on the last of them over ones it cannot - it never jumps to a tile you did not
+  point at.
+- **Off the board is the way out.** Dragged over a panel or past the board's edge, the aim hides,
+  the hint reads *lift to cancel*, and lifting drops the order as `Esc` does. Back on the board,
+  the aim comes back.
+- **Holding counts.** A press held still for 0.4s is a drag, so lifting it commits the tile under
+  it. A quick tap stays a tap, so the two-tap preview still works for anyone who wants to read a
+  shot first.
+- **A drag is a real movement.** About a millimetre and a half from `Screen.dpi`, since a thumb
+  resting on a tile wobbles further than the ten pixels a mouse is allowed.
+
+A mouse is unchanged: hover previews, click commits.
 
 The lobby and the hall show **no key hints at all** — not on the buttons, not in the status line or
 the line under the muster. The keys above still work there; the menus just read as buttons rather
@@ -1360,7 +1378,7 @@ read from what the simulation reads, so a rules page cannot disagree with the ru
 **On a phone the copy talks about taps** (`BattleHUD.TouchFirst`, the same test the battle HUD's
 wording uses). *Your Orders* says tap a tile to aim and tap it again to commit, and its cards drop
 their keys. *Terrain* says tap a tile to read it. *Controls* becomes a page of taps: orders on the
-bar, the two-tap aim, tapping to read, the log drawer, and swiping through the guide itself. A page
+bar, the two-tap and drag aim, tapping to read, the log drawer, and swiping through the guide itself. A page
 of keys a phone does not have would be the one page with nothing in it for its reader. Wording
 follows the device and layout the shape, so the Device Simulator - which does not count as a phone -
 shows the portrait layout with the desktop copy. The one sentence that depended on layout, *the sheet

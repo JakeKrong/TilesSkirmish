@@ -1018,15 +1018,16 @@ namespace TilesSkirmish
             left.AppendLine(touch
                 ? "Pick an order, then tap a tile to aim at it. The tiles you may choose light up, a dotted "
                   + "line runs to the one you are aiming at, and the inspector shows what is there. Tap the "
-                  + "same tile again to commit."
+                  + "same tile again to commit - or press, drag the aim where you want it, and lift."
                 : "Pick an order, then its tile: click the tile, or steer the cursor with the arrow "
                   + "keys and press " + Key("Enter") + ". The tiles you may choose light up, and a "
                   + "dotted line runs to the one you are pointing at.");
             left.AppendLine();
             left.Append(Heading("CHANGING YOUR MIND"));
             left.Append(touch
-                ? "Until that second tap the aim is only a look - tap another tile to move it. A committed "
-                  + "order stays in until you pick a different one."
+                ? "Until that second tap the aim is only a look - tap another tile to move it. Mid-drag, "
+                  + "drag off the board and lift to drop the order. A committed order stays in until you "
+                  + "pick a different one."
                 : Key("Esc") + " drops an aim you have not committed. A committed order stays in until "
                   + "you pick a different one.");
 
@@ -1332,7 +1333,8 @@ namespace TilesSkirmish
                     Card(guideArt.attack, true, "Orders",
                         "Tap Move, Attack, a skill or Hold on the bar along the bottom."),
                     Card(guideArt.range, true, "Aiming",
-                        "Tap a tile to aim at it, and " + Ink.Bold("tap it again") + " to commit. Tap another to move the aim."),
+                        "Tap a tile to aim, and " + Ink.Bold("tap it again") + " to commit. Or "
+                        + Ink.Bold("drag") + " the aim and lift to commit - lift off the board to cancel."),
                     Card(guideArt.skill, true, "Reading",
                         "Tap a tile, a skill or your passive and the inspector describes it."),
                     Card(guideArt.clock, true, "The Log",

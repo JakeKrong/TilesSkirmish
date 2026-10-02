@@ -216,6 +216,9 @@ public static partial class UiBuilder
         rec.Put(log, "CloseButton", -8f, -4f, 76f, 26f, topRight, topRight, Visibility.Shown);
         rec.Put(log.Find("CloseButton"), "Label", 0f, 0f, -12f, -4f, Vector2.zero, Vector2.one);
 
+        PortraitHall(rec, canvas);
+        PortraitResult(rec, canvas);
+
         // ---- write it down, then put the scene back as the desktop layout
         var variants = Ensure<TilesSkirmish.LayoutVariants>(canvas.gameObject);
         variants.portraitReference = PortraitReference;
@@ -236,6 +239,76 @@ public static partial class UiBuilder
         EditorSceneManager.SaveScene(scene);
         FitButtonLabels(scene);
         Debug.Log("Rebuilt the portrait layout: " + variants.portrait.Count + " placements in " + GameScene + ".");
+    }
+
+    // ================================================================ the hall and the result
+
+    /// <summary>
+    /// The Great Hall in one column: the roster under the heading, the bot buttons side by side
+    /// under the roster instead of beside it, and the muster at the bottom in thumb reach. The top
+    /// half hangs from the top edge and the buttons from the bottom one, so a taller phone opens a
+    /// gap in the middle rather than pushing the muster off the screen.
+    /// </summary>
+    static void PortraitHall(PortraitRecorder rec, Transform canvas)
+    {
+        Transform hall = canvas.Find("WaitingPanel");
+        if (hall == null) { Debug.LogError("No WaitingPanel."); return; }
+
+        var top = new Vector2(0f, 1f);
+        var topCentre = new Vector2(0.5f, 1f);
+        var topRight = new Vector2(1f, 1f);
+        var bottomCentre = new Vector2(0.5f, 0f);
+        const float rosterTop = 106f;
+        const float rosterHeight = 330f;
+
+        rec.Put(hall, "Heading", 0f, -32f, PortraitReference.x - Gutter * 2f, 56f, topCentre, topCentre);
+
+        Transform roster = hall.Find("RosterPanel");
+        rec.Put(hall, "RosterPanel", 0f, -rosterTop, -Gutter * 2f, rosterHeight, top, topRight);
+        rec.Put(roster, "Roster", 22f, -43f, PortraitReference.x - Gutter * 2f - 44f, rosterHeight - 56f, top, top);
+
+        float half = (PortraitReference.x - Gutter * 3f) * 0.5f;
+        float botsY = -(rosterTop + rosterHeight + 12f);
+        rec.Put(hall, "AddBotButton", Gutter, botsY, half, 46f, top, top);
+        rec.Put(hall, "RemoveBotButton", -Gutter, botsY, half, 46f, topRight, topRight);
+        rec.Put(hall.Find("AddBotButton"), "Label", 0f, 0f, -16f, -6f, Vector2.zero, Vector2.one);
+        rec.Put(hall.Find("RemoveBotButton"), "Label", 0f, 0f, -16f, -6f, Vector2.zero, Vector2.one);
+
+        rec.Put(hall, "StartButton", 0f, 150f, 340f, 60f, bottomCentre, bottomCentre);
+        rec.Put(hall, "LeaveHallButton", 0f, 88f, 260f, 46f, bottomCentre, bottomCentre);
+        rec.Put(hall, "StartHint", 0f, 24f, PortraitReference.x - Gutter * 2f, 50f, bottomCentre, bottomCentre);
+    }
+
+    /// <summary>
+    /// The result screen in one column: the card and its two buttons a little above the middle,
+    /// as on a wide screen, and the match record and your own numbers keeping their bottom
+    /// corners. Both corners are bottom-aligned text, so they still line up along their last rows
+    /// however many lines the record wraps to across the narrower width. Hung from the top
+    /// instead, the card left the lower half of a tall phone empty above two lines of small print.
+    /// </summary>
+    static void PortraitResult(PortraitRecorder rec, Transform canvas)
+    {
+        Transform result = canvas.Find("ResultPanel");
+        if (result == null) { Debug.LogError("No ResultPanel."); return; }
+
+        var middleLeft = new Vector2(0f, 0.5f);
+        var middleRight = new Vector2(1f, 0.5f);
+        var centre = new Vector2(0.5f, 0.5f);
+        var bottomLeft = new Vector2(0f, 0f);
+        var bottomRight = new Vector2(1f, 0f);
+        const float cardHeight = 260f;
+        const float cardMiddle = 120f;
+
+        Transform card = result.Find("ResultCard");
+        rec.Put(result, "ResultCard", 0f, cardMiddle, -Gutter * 2f, cardHeight, middleLeft, middleRight);
+        rec.Put(card, "ResultText", 0f, -14f, PortraitReference.x - Gutter * 2f - 52f, 190f, centre, centre);
+
+        float below = cardMiddle - cardHeight * 0.5f;
+        rec.Put(result, "RematchButton", 0f, below - 50f, 300f, 58f, centre, centre);
+        rec.Put(result, "LeaveButton", 0f, below - 120f, 300f, 50f, centre, centre);
+
+        rec.Put(result, "MatchSummary", 24f, 28f, 240f, 170f, bottomLeft, bottomLeft);
+        rec.Put(result, "MatchStats", -24f, 28f, 150f, 170f, bottomRight, bottomRight);
     }
 
     /// <summary>

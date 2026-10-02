@@ -937,16 +937,16 @@ namespace TilesSkirmish
         /// </summary>
         bool aimHidden;
 
+        /// <summary>
+        /// Follows one finger from press to lift. A frame with no touches in it is not a lift: a
+        /// phone reports a resting finger every frame, but the Device Simulator only reports one in
+        /// frames where it moved or changed, and treating the gaps as lifts dropped every aim
+        /// before its real lift arrived - so nothing a finger did there ever committed. Only an
+        /// Ended or Canceled phase ends a touch; a new press starts over; the turn's end lets go
+        /// of whatever is left (see <see cref="ForgetAimTouch"/>).
+        /// </summary>
         void HandleTouchAim()
         {
-            if (Input.touchCount == 0)
-            {
-                // Lifted in a frame this never saw - the turn ended under it, say. Let it go
-                // rather than leave the next press thinking a drag is still on.
-                if (aimFinger >= 0) ForgetAimTouch();
-                return;
-            }
-
             for (int i = 0; i < Input.touchCount; i++)
             {
                 Touch touch = Input.GetTouch(i);
@@ -955,6 +955,15 @@ namespace TilesSkirmish
                 {
                     if (aimFinger >= 0) ForgetAimTouch();
                     BeginAimTouch(touch);
+                    continue;
+                }
+
+                // A tap short enough to start and end between two frames arrives as a lift with no
+                // press before it. It is still a tap.
+                if (touch.phase == TouchPhase.Ended && aimFinger < 0)
+                {
+                    BeginAimTouch(touch);
+                    if (aimFinger == touch.fingerId) EndAimTouch(true);
                     continue;
                 }
 
@@ -1011,7 +1020,9 @@ namespace TilesSkirmish
 
         void EndAimTouch(bool lifted)
         {
-            bool dragged = aimDragging;
+            // A hold is timed here as well as while it rests, because a finger that never moves
+            // may never be reported between its press and its lift (see HandleTouchAim).
+            bool dragged = aimDragging || Time.unscaledTime - aimSince >= HoldToDrag;
             bool cancelling = DragCancelling;
             bool armed = aimArmed;
             ForgetAimTouch();

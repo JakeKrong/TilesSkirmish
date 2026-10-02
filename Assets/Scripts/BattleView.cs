@@ -59,6 +59,11 @@ namespace TilesSkirmish
 
         [Header("Fog and zone")]
         public Color fogUnseen = new Color(0.05f, 0.06f, 0.09f);
+
+        [Tooltip("The rim drawn round the world's edge. Unscouted ground is all but the colour of the " +
+                 "void past the board, so without it the last row of fog ran into nothing and there " +
+                 "was no telling where the world stopped.")]
+        public Color worldRimColor = new Color(0.62f, 0.65f, 0.75f, 0.55f);
         public Color exploredTint = new Color(0.42f, 0.44f, 0.50f);
         public Color outsideZoneTint = new Color(0.85f, 0.35f, 0.38f);
 
@@ -300,6 +305,52 @@ namespace TilesSkirmish
 
             overlayRoot = EnsureChild("Overlays");
             unitRoot = EnsureChild("Units");
+            DrawWorldRim();
+        }
+
+        // In tiles: the rim's thickness, and the gap it keeps from the outermost tiles - about the
+        // gap the tiles keep from each other, so it reads as the board's edge, not one more tile.
+        const float RimThickness = 0.06f;
+        const float RimGap = 0.06f;
+
+        static Sprite rimSprite;
+
+        /// <summary>
+        /// A thin line round the whole board. The board's size is no secret, so unlike almost
+        /// everything else drawn here it does not ask the fog.
+        /// </summary>
+        void DrawWorldRim()
+        {
+            if (rimSprite == null)
+                rimSprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 4f, 4f), new Vector2(0.5f, 0.5f), 4f);
+
+            Transform rim = EnsureChild("WorldRim");
+            float thick = RimThickness * tileSize;
+            float halfW = width * tileSize * 0.5f + RimGap * tileSize + thick * 0.5f;
+            float halfH = height * tileSize * 0.5f + RimGap * tileSize + thick * 0.5f;
+
+            RimBar(rim, "Top", new Vector3(0f, halfH), new Vector2(halfW * 2f + thick, thick));
+            RimBar(rim, "Bottom", new Vector3(0f, -halfH), new Vector2(halfW * 2f + thick, thick));
+            RimBar(rim, "Left", new Vector3(-halfW, 0f), new Vector2(thick, halfH * 2f - thick));
+            RimBar(rim, "Right", new Vector3(halfW, 0f), new Vector2(thick, halfH * 2f - thick));
+        }
+
+        void RimBar(Transform rim, string name, Vector3 at, Vector2 size)
+        {
+            Transform bar = rim.Find(name);
+            if (bar == null)
+            {
+                bar = new GameObject(name).transform;
+                bar.SetParent(rim, false);
+                bar.gameObject.AddComponent<SpriteRenderer>();
+            }
+
+            var sr = bar.GetComponent<SpriteRenderer>();
+            sr.sprite = rimSprite;
+            sr.color = worldRimColor;
+            sr.sortingOrder = 1;
+            bar.localPosition = at;
+            bar.localScale = new Vector3(size.x, size.y, 1f);
         }
 
         SpriteRenderer NewTile(Transform tileRoot, int cell)

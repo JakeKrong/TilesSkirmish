@@ -5224,8 +5224,8 @@ MonoBehaviour:
     anchorMin: {x: 0, y: 1}
     anchorMax: {x: 1, y: 1}
     pivot: {x: 0.5, y: 0.5}
-    anchoredPosition: {x: 0, y: -226}
-    sizeDelta: {x: -24, y: 132}
+    anchoredPosition: {x: 0, y: -245}
+    sizeDelta: {x: -24, y: 170}
     visibility: 0
   - target: {fileID: 108837676}
     parent: {fileID: 0}
@@ -5241,7 +5241,7 @@ MonoBehaviour:
     anchorMax: {x: 0, y: 1}
     pivot: {x: 0, y: 1}
     anchoredPosition: {x: 56, y: -44}
-    sizeDelta: {x: 130, y: 24}
+    sizeDelta: {x: 156, y: 24}
     visibility: 0
   - target: {fileID: 1325836933}
     parent: {fileID: 0}
@@ -5249,7 +5249,7 @@ MonoBehaviour:
     anchorMax: {x: 0, y: 1}
     pivot: {x: 0, y: 1}
     anchoredPosition: {x: 16, y: -80}
-    sizeDelta: {x: 170, y: 96}
+    sizeDelta: {x: 196, y: 74}
     visibility: 0
   - target: {fileID: 2011557120}
     parent: {fileID: 0}
@@ -5264,7 +5264,7 @@ MonoBehaviour:
     anchorMin: {x: 0, y: 1}
     anchorMax: {x: 0, y: 1}
     pivot: {x: 0, y: 1}
-    anchoredPosition: {x: 200, y: -42}
+    anchoredPosition: {x: 222, y: -42}
     sizeDelta: {x: 32, y: 32}
     visibility: 0
   - target: {fileID: 509528963}
@@ -5272,15 +5272,15 @@ MonoBehaviour:
     anchorMin: {x: 0, y: 1}
     anchorMax: {x: 0, y: 1}
     pivot: {x: 0, y: 1}
-    anchoredPosition: {x: 240, y: -40}
-    sizeDelta: {x: 172, y: 72}
+    anchoredPosition: {x: 256, y: -40}
+    sizeDelta: {x: 156, y: 114}
     visibility: 0
   - target: {fileID: 1120212967}
     parent: {fileID: 0}
     anchorMin: {x: 0, y: 1}
     anchorMax: {x: 0, y: 1}
     pivot: {x: 0, y: 1}
-    anchoredPosition: {x: 200, y: -110}
+    anchoredPosition: {x: 222, y: -110}
     sizeDelta: {x: 188, y: 22}
     visibility: 0
   - target: {fileID: 1299560992}
@@ -5352,15 +5352,15 @@ MonoBehaviour:
     anchorMin: {x: 0, y: 0}
     anchorMax: {x: 1, y: 1}
     pivot: {x: 0.5, y: 0.5}
-    anchoredPosition: {x: 0, y: -86}
-    sizeDelta: {x: 0, y: -428}
+    anchoredPosition: {x: 0, y: -105}
+    sizeDelta: {x: 0, y: -466}
     visibility: 0
   - target: {fileID: 1837747390}
     parent: {fileID: 0}
     anchorMin: {x: 0.5, y: 1}
     anchorMax: {x: 0.5, y: 1}
     pivot: {x: 0.5, y: 1}
-    anchoredPosition: {x: 0, y: -306}
+    anchoredPosition: {x: 0, y: -344}
     sizeDelta: {x: 400, y: 26}
     visibility: 0
   - target: {fileID: 2031966793}
@@ -11713,6 +11713,7 @@ MonoBehaviour:
   tilesAcross: 11
   followTime: 0.3
   wholeBoardMargin: 0.3
+  edgeMargin: 0.35
 --- !u!1 &1717703327
 GameObject:
   m_ObjectHideFlags: 0
@@ -12732,6 +12733,7 @@ MonoBehaviour:
   birdFlapRate: 2.2
   birdAltitude: 0.34
   fogUnseen: {r: 0.05, g: 0.06, b: 0.09, a: 1}
+  worldRimColor: {r: 0.62, g: 0.65, b: 0.75, a: 0.55}
   exploredTint: {r: 0.42, g: 0.44, b: 0.5, a: 1}
   outsideZoneTint: {r: 0.85, g: 0.35, b: 0.38, a: 1}
   outsideZoneStrength: 0.85

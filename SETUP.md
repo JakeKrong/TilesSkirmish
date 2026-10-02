@@ -1313,6 +1313,11 @@ press twice. The rules are what keep it honest:
   shot first.
 - **A drag is a real movement.** About a millimetre and a half from `Screen.dpi`, since a thumb
   resting on a tile wobbles further than the ten pixels a mouse is allowed.
+- **Only a lift ends a touch.** A frame with no touches in it is not one. A phone reports a resting
+  finger every frame, but the Device Simulator only in frames where it moved or changed, and the
+  first version took those gaps for lifts - it dropped every aim before the real lift arrived, so in
+  the Simulator no tap ever committed. A hold is timed at the lift as well for the same reason, and
+  a tap short enough to arrive as a lift with no press before it is still a tap.
 
 A mouse is unchanged: hover previews, click commits.
 
@@ -2584,16 +2589,30 @@ every phone.
 | 0 | 64 | Top bar, in two rows: turn and Leave, then the alive count and the safe radius |
 | 64 | 6 | Timer rail |
 | 76 | 76 | Your fighter, as one strip: art, name, and health, strength, damage and sight on a row |
-| 160 | 132+ | The inspector, in two columns - the tile on the left, the occupant or a skill's description on the right |
-| 300 | the rest | **The board's gap** (`BoardArea`) |
+| 160 | 170 | The inspector, in two columns - the tile on the left, the occupant or a skill's description on the right |
+| 338 | the rest | **The board's gap** (`BoardArea`) |
 | 128 from the bottom | 128 | The order bar: the hint and the Log button, then Move, Attack, Hold, both skills and the passive in one row of 66px squares |
 
 **The inspector sits side by side** because a phone has width to spare and no height; stacked, the
-occupant pushed the panel two rows down the board. `BattleHUD.LayOutInspectorColumns` grows it to
-whichever column ends lower. With a long trait list - woods in the mist run to five lines - it covers
-the board's top row or so until you look elsewhere. The board's gap is not moved to make room: a
-viewport that jumped with every tile inspected would be worse than a row briefly under a panel.
-`BattleHUD.PortraitInspectRest` is the resting height, read by both the panel and the builder.
+occupant pushed the panel two rows down the board.
+
+**It has a fixed height, and never covers the board.** It used to rest at 132 and grow to whichever
+column ended lower - and since even open ground needed 152, every tile spilled it over the board's
+top rows, a crag in the mist by most of three. Now it is `BattleHUD.PortraitInspectRest` (170) tall
+whatever it shows, read by both the panel and the builder, and the board's gap starts under it.
+Three things make the content fit:
+- **The tile column is wide enough** (196) that *In the mists - takes damage* and *Blocks all
+  passing projectiles* each fit on one line.
+- **How far away a tile is rides in the header** beside its coordinates (*13,12 · 7 away*), one line
+  fewer under the tile, in both shapes.
+- **What still does not fit shrinks** (`BattleHUD.ShrinkInspectorText`): on a tall screen the trait
+  list and the right-hand column auto-size within their boxes, down to 11, and the heading line - a
+  tile's name, or a skill's name and whether it is ready - shrinks onto one line instead of wrapping
+  onto the list under it. The worst cases are a crag in the mist (14.4) and Wayward Bolt (about 14).
+  On a wide screen none of it applies and the panel grows as before.
+
+The board's gap does not move with what is inspected: a viewport that jumped with every tile would
+be worse than any of this.
 
 **The skills and the passive leave the unit panel for the order bar**, because on a phone the thumb
 is at the bottom and these are buttons. They move together: `ShowPassiveTile` slides the passive
@@ -2695,8 +2714,21 @@ between the panels and never under them, and follows your fighter **eleven tiles
 canvas units a tile instead of the 27 that fitting all fourteen would give, which is what a finger
 needs, and still five tiles either side - the longest attack range any class has. Sight runs one
 further and Wayward Bolt reaches the whole map; both wait on scrolling, which is its own piece of
-work. The view is clamped to the board's edges, so near a corner your fighter drifts off centre
-rather than the view showing a band of nothing.
+work. The view is clamped to just past the board's edges (`edgeMargin`), so near a corner your
+fighter drifts off centre and the world's rim comes into view, rather than a wide band of nothing.
+
+**The world has a rim.** Unscouted ground is tinted almost exactly the colour of the void past the
+board, so at the edge the last row of fog simply ran on into nothing and there was no telling where
+the world stopped. `BattleView.DrawWorldRim` draws a thin light line round the whole board, a tile-gap
+outside the outermost tiles. The board's size is no secret, so unlike nearly everything else on the
+board it does not ask the fog. It is drawn in both shapes; on a wide screen the whole rim is always in
+view.
+
+**The rest of the screen is cleared.** A camera clears only its own viewport, so with the board's
+narrowed to the gap, nothing cleared the strips between and around the panels - they kept showing
+the last full-screen frame, which was the Great Hall: its heading and backdrop ghosted behind the
+battle HUD all match. On a tall screen `BoardCamera` keeps a second camera behind the board's that
+draws nothing and clears the whole screen to the board's background colour.
 
 With no living fighter of your own - fallen, or spectating - it fits the whole board into the gap
 instead, as the fog already shows you all of it.

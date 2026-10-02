@@ -69,6 +69,13 @@ namespace TilesSkirmish
         public static event Action ShapeChanged;
 
         Placement[] landscape;
+
+        /// <summary>
+        /// Each target's place among its landscape siblings. uGUI draws siblings in order, and
+        /// SetParent appends, so an element coming home from a portrait parent would otherwise
+        /// land last - over the How to Play overlay, in the lobby's case.
+        /// </summary>
+        int[] landscapeSibling;
         CanvasScaler scaler;
         Vector2 landscapeReference;
         float landscapeMatch;
@@ -84,10 +91,13 @@ namespace TilesSkirmish
             }
 
             landscape = new Placement[portrait.Count];
+            landscapeSibling = new int[portrait.Count];
             for (int i = 0; i < portrait.Count; i++)
             {
                 RectTransform t = portrait[i].target;
                 if (t == null) continue;
+
+                landscapeSibling[i] = t.GetSiblingIndex();
 
                 landscape[i] = new Placement
                 {
@@ -120,6 +130,7 @@ namespace TilesSkirmish
         void Apply(bool tall)
         {
             applied = tall ? 1 : 0;
+            bool cameHome = false;
 
             for (int i = 0; i < portrait.Count; i++)
             {
@@ -127,7 +138,11 @@ namespace TilesSkirmish
                 RectTransform t = portrait[i].target;
                 if (p == null || t == null) continue;
 
-                if (p.parent != null && t.parent != p.parent) t.SetParent(p.parent, false);
+                if (p.parent != null && t.parent != p.parent)
+                {
+                    t.SetParent(p.parent, false);
+                    cameHome |= !tall;
+                }
 
                 t.anchorMin = p.anchorMin;
                 t.anchorMax = p.anchorMax;
@@ -138,11 +153,29 @@ namespace TilesSkirmish
                 if (p.visibility != Visibility.Keep) t.gameObject.SetActive(p.visibility == Visibility.Shown);
             }
 
+            if (cameHome) RestoreSiblingOrder();
+
             if (scaler != null)
             {
                 scaler.referenceResolution = tall ? portraitReference : landscapeReference;
                 scaler.matchWidthOrHeight = tall ? portraitMatch : landscapeMatch;
             }
+        }
+
+        /// <summary>
+        /// Puts every element that was reparented in portrait back at its landscape index. Lowest
+        /// first: each is then inserted among siblings that already stand where they did, so the
+        /// index it was taken at means the same thing again.
+        /// </summary>
+        void RestoreSiblingOrder()
+        {
+            var order = new List<int>();
+            for (int i = 0; i < portrait.Count; i++)
+                if (portrait[i].parent != null && portrait[i].target != null) order.Add(i);
+
+            order.Sort(delegate(int a, int b) { return landscapeSibling[a].CompareTo(landscapeSibling[b]); });
+            for (int k = 0; k < order.Count; k++)
+                portrait[order[k]].target.SetSiblingIndex(landscapeSibling[order[k]]);
         }
     }
 }

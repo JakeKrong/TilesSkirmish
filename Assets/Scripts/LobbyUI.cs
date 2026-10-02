@@ -188,6 +188,13 @@ namespace TilesSkirmish
         /// </summary>
         public AbilityRow[] abilityRows;
 
+        [Tooltip("The sheet's frame. On a tall screen it is sized to the class in it - see FitSheet.")]
+        public RectTransform sheetPanel;
+
+        [Tooltip("The portrait lobby's scrolling page, switched off on a wide screen. Everything " +
+                 "but the name, the joins and the status line scrolls in it.")]
+        public ScrollRect page;
+
         [Tooltip("Stands in for the basic attack, which has no art of its own.")]
         public Sprite attackIcon;
 
@@ -218,10 +225,37 @@ namespace TilesSkirmish
         /// <summary>Which Great Hall the public join is currently trying. Starts at 1 on every attempt.</summary>
         int hallNumber = 1;
 
+        public override void OnEnable()
+        {
+            base.OnEnable();
+            LayoutVariants.ShapeChanged += OnShapeChanged;
+        }
+
+        public override void OnDisable()
+        {
+            LayoutVariants.ShapeChanged -= OnShapeChanged;
+            base.OnDisable();
+        }
+
+        /// <summary>A switch puts the portrait placements back under the fitted sheet, so it is fitted again.</summary>
+        void OnShapeChanged()
+        {
+            sheetParts = null;
+            FitSheet();
+        }
+
         void Start()
         {
             PhotonNetwork.AutomaticallySyncScene = true;
             ValidateWiring();
+
+            // Ten pixels is EventSystem's default, chosen for mice. On a phone that is well under a
+            // millimetre, so a thumb resting on a portrait to pick it wobbles further, the page takes
+            // the tap for the start of a scroll and the pick never arrives. About a millimetre and a
+            // half instead, wherever the screen says how dense it is.
+            if (EventSystem.current != null && Screen.dpi > 0f)
+                EventSystem.current.pixelDragThreshold = Mathf.Max(EventSystem.current.pixelDragThreshold,
+                    Mathf.RoundToInt(Screen.dpi * 0.06f));
 
             // Clamped to the *public* classes, not to every class. Joining writes the pick to
             // PlayerPrefs - the Game scene reads the class from there, so it has to - which means
@@ -332,6 +366,8 @@ namespace TilesSkirmish
             if (codeInput == null) missing.Add("codeInput");
             if (roomButton == null) missing.Add("roomButton");
             if (roomButtonLabel == null) missing.Add("roomButtonLabel");
+            if (sheetPanel == null) missing.Add("sheetPanel");
+            if (page == null) missing.Add("page");
             if (missing.Count == 0) return;
 
             Debug.LogError("LobbyUI is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -1009,6 +1045,12 @@ namespace TilesSkirmish
         void OnNameTyped(string value)
         {
             CharacterChoice.PlayerName = CharacterChoice.Sanitise(value);
+
+            // A phone has no keyboard outside a text field, so the word also works as a name. On
+            // every platform, so there is one secret to pass around rather than a phone one and a
+            // desktop one. Only as it is typed: a name remembered from last time is not a summons.
+            if (string.Equals(value.Trim(), SecretWord, System.StringComparison.OrdinalIgnoreCase))
+                RevealSecret();
         }
 
         void Update()
@@ -1087,16 +1129,8 @@ namespace TilesSkirmish
         {
             if (statTip == null || statTipText == null) return;
 
-            int over = -1;
-            for (int i = 0; i < statHitboxes.Length && i < StatNames.Length; i++)
-            {
-                if (statHitboxes[i] == null) continue;
-                if (!RectTransformUtility.RectangleContainsScreenPoint(
-                        statHitboxes[i], Input.mousePosition, null)) continue;
-
-                over = i;
-                break;
-            }
+            if (Input.touchCount > 0) touched = true;
+            int over = touched ? TappedStat() : StatAt(Input.mousePosition);
 
             statTip.SetActive(over >= 0);
             if (over < 0) return;
@@ -1120,6 +1154,42 @@ namespace TilesSkirmish
                 local.x = Mathf.Max(local.x, sheet.rect.xMin + margin - tip.rect.xMin);
                 tip.localPosition = local;
             }
+        }
+
+        int StatAt(Vector2 screen)
+        {
+            for (int i = 0; i < statHitboxes.Length && i < StatNames.Length; i++)
+                if (statHitboxes[i] != null
+                    && RectTransformUtility.RectangleContainsScreenPoint(statHitboxes[i], screen, null))
+                    return i;
+            return -1;
+        }
+
+        /// <summary>Set by the first touch. From then on the tip answers taps, not the pointer.</summary>
+        bool touched;
+
+        /// <summary>The stat a finger last tapped, or -1 once it tapped anything else.</summary>
+        int tappedStat = -1;
+        Vector2 touchFrom;
+
+        /// <summary>
+        /// A finger has no hover, and the pointer a touch screen reports is wherever the last finger
+        /// lifted - after a scroll that is any old stat, which then explained itself unasked. So on
+        /// a touch screen a tap on a stat raises its tip and keeps it up, the next tap anywhere
+        /// else puts it away, and a drag is the page scrolling rather than a question.
+        /// </summary>
+        int TappedStat()
+        {
+            if (Input.touchCount == 0) return tappedStat;
+
+            Touch touch = Input.GetTouch(0);
+            float slop = EventSystem.current != null ? EventSystem.current.pixelDragThreshold : 10f;
+            bool dragged = (touch.position - touchFrom).sqrMagnitude > slop * slop;
+
+            if (touch.phase == TouchPhase.Began) touchFrom = touch.position;
+            else if (touch.phase == TouchPhase.Moved && dragged) tappedStat = -1;
+            else if (touch.phase == TouchPhase.Ended) tappedStat = dragged ? -1 : StatAt(touch.position);
+            return tappedStat;
         }
 
         static readonly string[] StatNames = { "Health", "Strength", "Sight" };
@@ -1232,6 +1302,105 @@ namespace TilesSkirmish
             if (blurbText != null) blurbText.text = def.Blurb;
 
             FillAbilities(def);
+            FitSheet();
+        }
+
+        // ---- the sheet on a tall screen
+
+        /// <summary>
+        /// The sheet's parts and where the portrait layout placed each, taken at the first fit after
+        /// a switch. Every fit starts from these, so fitting a second class does not pile its
+        /// offsets on top of the first's.
+        /// </summary>
+        RectTransform[] sheetParts;
+        Vector2[] sheetPlaced;
+
+        const float AbilityGap = 12f;
+        /// <summary>Clear of the frame's bottom border, which is drawn inside the rect and is about this thick.</summary>
+        const float SheetFoot = 24f;
+        const float PageFoot = 16f;
+
+        /// <summary>
+        /// On a tall screen the sheet is sized to the class in it. Beside the picker on a wide
+        /// screen a fixed frame reads fine; on a phone the sheet is most of a scrolling page, and
+        /// rows sized for the wordiest skill spread the Knight's three one-liners down a screen
+        /// and a half, then ended on a row of nothing. So the blurb takes the lines it needs,
+        /// everything under it moves down by as much, each ability takes its own text's height,
+        /// and the frame and the page end under the last of them.
+        ///
+        /// Only what the portrait layout placed is moved - Rebuild Portrait Layout places every
+        /// part this touches - because LayoutVariants putting those back is what undoes this on a
+        /// switch to landscape.
+        /// </summary>
+        void FitSheet()
+        {
+            if (!LayoutVariants.IsPortrait || sheetPanel == null || blurbText == null || abilityRows == null) return;
+
+            if (sheetParts == null)
+            {
+                sheetParts = new RectTransform[sheetPanel.childCount];
+                sheetPlaced = new Vector2[sheetParts.Length];
+                for (int i = 0; i < sheetParts.Length; i++)
+                {
+                    sheetParts[i] = (RectTransform)sheetPanel.GetChild(i);
+                    sheetPlaced[i] = sheetParts[i].anchoredPosition;
+                }
+            }
+
+            RectTransform blurb = blurbText.rectTransform;
+            float extra = Mathf.Max(0f,
+                blurbText.GetPreferredValues(blurbText.text, blurb.rect.width, 0f).y - blurb.rect.height);
+
+            // Everything hung from the sheet's top below the blurb's own top: the stats, the rules,
+            // the ability heading and rows. The tip places itself over whichever stat it explains.
+            float firstRow = 0f;
+            for (int i = 0; i < sheetParts.Length; i++)
+            {
+                RectTransform part = sheetParts[i];
+                if (part == blurb || part.gameObject == statTip || part.anchorMin.y < 1f) continue;
+                if (sheetPlaced[i].y >= PlacedY(blurb)) continue;
+
+                part.anchoredPosition = sheetPlaced[i] - new Vector2(0f, extra);
+                if (abilityRows.Length > 0 && abilityRows[0] != null && abilityRows[0].root == part.gameObject)
+                    firstRow = sheetPlaced[i].y - extra;
+            }
+
+            float top = -firstRow;
+            for (int i = 0; i < abilityRows.Length; i++)
+            {
+                AbilityRow row = abilityRows[i];
+                if (row == null || row.root == null || !row.root.activeSelf) continue;
+
+                var rect = (RectTransform)row.root.transform;
+                rect.anchoredPosition = new Vector2(rect.anchoredPosition.x, -top);
+
+                // The detail hangs from the row's top under the name; the row is as tall as the
+                // detail is long, or as the icon if that is longer.
+                float height = 0f;
+                if (row.detailText != null)
+                {
+                    RectTransform detail = row.detailText.rectTransform;
+                    height = -detail.anchoredPosition.y
+                             + row.detailText.GetPreferredValues(row.detailText.text, detail.rect.width, 0f).y;
+                }
+                if (row.icon != null)
+                    height = Mathf.Max(height, -row.icon.rectTransform.anchoredPosition.y + row.icon.rectTransform.rect.height);
+
+                top += height + AbilityGap;
+            }
+
+            sheetPanel.sizeDelta = new Vector2(sheetPanel.sizeDelta.x, top - AbilityGap + SheetFoot);
+
+            if (page != null && page.content != null)
+                page.content.sizeDelta = new Vector2(page.content.sizeDelta.x,
+                    -sheetPanel.anchoredPosition.y + sheetPanel.sizeDelta.y + PageFoot);
+        }
+
+        float PlacedY(RectTransform part)
+        {
+            for (int i = 0; i < sheetParts.Length; i++)
+                if (sheetParts[i] == part) return sheetPlaced[i].y;
+            return part.anchoredPosition.y;
         }
 
         /// <summary>

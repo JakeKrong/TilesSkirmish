@@ -27,9 +27,9 @@ The settings live in Player Settings, not in the menu item, so a build from the 
 window comes out the same: **IL2CPP and ARM64 only** (recent phones, Pixel 7 onward among them, no
 longer run 32-bit-only apps), **internet permission required** (Photon cannot connect without it,
 so it is not left to Unity's automatic detection), and **portrait only**: the phone game is the
-[portrait layout](#the-portrait-layout), and turning the phone does nothing. The battle screen, the
-hall and the result screen have their portrait arrangements; the lobby and How to Play are following
-in turn, and until each does it shows its landscape layout squeezed onto the tall canvas.
+[portrait layout](#the-portrait-layout), and turning the phone does nothing. The lobby, the battle
+screen, the hall and the result screen have their portrait arrangements; How to Play is following,
+and until it does it shows its landscape layout squeezed onto the tall canvas.
 
 ### Regenerating the art
 
@@ -119,9 +119,15 @@ moved off it.
 
 ### The Warlock is not on the roster
 
-He is the fifth class and the lobby shows four. Type `warlock` anywhere on the main page and the
-character sheet turns to him; click any of the four portraits and he is gone again. There is no
-button of his own, so the sheet changing under four unlit portraits is the whole reveal.
+He is the fifth class and the lobby shows four. Type `warlock` anywhere on the main page - or as
+your name, in the name field - and the character sheet turns to him; click any of the four portraits
+and he is gone again. There is no button of his own, so the sheet changing under four unlit
+portraits is the whole reveal.
+
+The name field is for phones, which have no keyboard outside a text field, but it works on every
+platform so there is one secret to pass around rather than a phone one and a desktop one. It fires
+only as the word is typed (`LobbyUI.OnNameTyped`): a name remembered from last time is not a summons,
+and the name stays `warlock` until you change it.
 
 The mechanism is a gap rather than a flag. `ClassLibrary.PublicCount` is 4 and `Count` is 5, and
 everything that *offers* a class — the lobby picker, and the hall filling seats with bots — counts
@@ -1273,9 +1279,9 @@ Mouse works throughout; the keyboard covers everything too.
 | Result | `Enter` fight again, `Esc` leave |
 | How to Play | `←` `→` (or `↑` `↓`, `Page Up` `Page Down`) turn pages, `Home` / `End` jump to either end, `Esc` closes it and *only* it |
 | Anywhere in a room | a **Leave** button is always on screen - top-right in battle, under the muster in the hall |
-| Lobby | a **Quit** button sits in the bottom-left corner, and **How to Play** under the status line |
+| Lobby | a **Quit** button sits in the bottom-left corner, and **How to Play** under the status line - in portrait both sit small above the title |
 | Battle, portrait | `L` opens and shuts the log drawer; `Esc` or any order key shuts it |
-| Touch | tap an order or skill; **tap a tile to aim, tap the same tile again to commit**; tap a skill or the passive to read it |
+| Touch | tap an order or skill; **tap a tile to aim, tap the same tile again to commit**; tap a skill or the passive to read it; in the lobby, tap a stat to explain it |
 
 **A finger aims in two taps.** A mouse previews by hovering - the aim line, the cover figure, the
 inspector - and commits on the click. A finger has no hover, and with one tap doing both a phone
@@ -2497,8 +2503,11 @@ landscape routine adds has no portrait placement until Rebuild Portrait Layout g
 
 Every element stays the same object in both shapes - reparented at most, as the skill tiles are - so
 `BattleHUD` and `LobbyUI` hold one set of references and their wiring checks see nothing different.
-What exists in one shape only, the log drawer's two buttons, is built switched off and turned on by
-its portrait placement.
+Coming home from a portrait parent, an element goes back to its landscape sibling index: `SetParent`
+appends, uGUI draws siblings in order, and the lobby's title and sheet would otherwise have come back
+drawn over the How to Play overlay. What exists in one shape only - the log drawer's two buttons, the
+lobby's scrolling page and its dock band - is built switched off and turned on by its portrait
+placement.
 
 ### The battle screen in portrait
 
@@ -2546,6 +2555,43 @@ middle, the match record and your own numbers in the bottom corners. Hung from t
 card left the lower half of a tall phone empty above two lines of small print. In portrait the
 *"[Enter] fight again [Esc] leave"* line under the result goes - it wrapped to two lines across the
 narrow card and only repeated what the buttons say - and on a phone the buttons drop their keys too.
+
+### The lobby in portrait
+
+**One scrolling page over a pinned dock.** The dock along the bottom holds the name, *Enter the
+Hall*, the room code and its button, and the status line: the one act of getting into a match, in
+thumb reach, with the status line in sight of the button whose progress it reports. Everything else
+scrolls above it in the order the wide screen reads left to right - *Quit* and *How to Play* small
+above the title, the four portraits, then the character sheet. A dark band with a hairline sits
+behind the dock, so the page reads as passing under it rather than stopping mid-frame above the name
+field. The page (`PortraitPage`, a `ScrollRect`) and the band (`Dock`) exist in portrait only; the
+title, the portraits and the sheet move into the page and back out.
+
+**One row of four portraits**, 92 across, rather than a two-by-two grid of bigger ones, so the sheet
+starts straight under them and a tap on a portrait changes something already on screen. The chosen
+one still lifts by scaling about its centre, so its pivot is put back to the middle after `Place`
+hangs it from the top.
+
+**The sheet fits its class.** Beside the picker on a wide screen a fixed frame reads fine. On a phone
+the sheet is most of a scrolling page, and rows sized for the wordiest skill spread the Knight's
+three one-liners down a screen and a half before ending on a row of nothing. So `LobbyUI.FitSheet`,
+after every pick and every shape switch, lets the blurb take the lines it needs - three for the
+Warlock, one for everyone else - moves everything under it down by as much, makes each ability row
+as tall as its own text, and ends the frame and the page under the last row. It works from where the
+portrait layout placed each part, and moves only parts that layout placed, so `LayoutVariants`
+putting them back is all a switch to landscape needs.
+
+**A tap explains a stat.** The stat tip follows the mouse on a desktop. A touch screen reports the
+pointer wherever the last finger lifted - after a scroll, any stat at all - so once a touch is seen
+the tip answers taps instead: a tap on a stat raises it and keeps it up, the next tap anywhere puts
+it away, and a drag is the page scrolling rather than a question.
+
+**A tap is not a scroll.** EventSystem's default drag threshold is ten pixels, chosen for mice. On a
+phone that is well under a millimetre, so a thumb resting on a portrait wobbled past it, the page
+took the tap for the start of a scroll and the pick never arrived. `LobbyUI.Start` raises it to about
+a millimetre and a half from `Screen.dpi`.
+
+The How to Play overlay is still the wide-screen one; its portrait version is the next piece.
 
 ### The follow camera
 

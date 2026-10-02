@@ -1344,6 +1344,10 @@ public static partial class UiBuilder
         so.FindProperty("roomButton").objectReferenceValue = Find<Button>(canvas, "RoomButton");
         so.FindProperty("roomButtonLabel").objectReferenceValue = Label(canvas, "RoomButton/Label");
 
+        // The page is Rebuild Portrait Layout's, and absent until that has run once.
+        so.FindProperty("sheetPanel").objectReferenceValue = canvas.Find("SheetPanel");
+        so.FindProperty("page").objectReferenceValue = Find<ScrollRect>(canvas, "PortraitPage");
+
         SerializedProperty rows = so.FindProperty("abilityRows");
         rows.arraySize = AbilityRows;
         for (int i = 0; i < AbilityRows; i++)

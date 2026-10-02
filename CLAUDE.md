@@ -53,7 +53,7 @@ always safe:
 | `Convert UI to TextMeshPro` | `UiBuilder.cs` | One-shot migration; a no-op now |
 | `Clear Font Atlases` | `FontMaintenance.cs` | Empties the TMP dynamic font cache — see below |
 | `Build Android APK` | `AndroidBuild.cs` | Sideloadable APK into `Build/Android`, named by version - about ten minutes of IL2CPP. `Unity_RunCommand` refuses `BuildPipeline` itself, so call `AndroidBuild.Build()` |
-| `Rebuild Portrait Layout` | `UiBuilderPortrait.cs` | Records each screen's portrait arrangement into its canvas's `LayoutVariants`, then restores the landscape scene - rerun after any routine adds an element |
+| `Rebuild Portrait Layout` | `UiBuilderPortrait.cs` | Records each screen's portrait arrangement - battle, hall, result and lobby - into its canvas's `LayoutVariants`, then restores the landscape scenes - rerun after any routine adds an element |
 
 ## Invariants
 

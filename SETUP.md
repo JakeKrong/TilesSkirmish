@@ -27,9 +27,9 @@ The settings live in Player Settings, not in the menu item, so a build from the 
 window comes out the same: **IL2CPP and ARM64 only** (recent phones, Pixel 7 onward among them, no
 longer run 32-bit-only apps), **internet permission required** (Photon cannot connect without it,
 so it is not left to Unity's automatic detection), and **portrait only**: the phone game is the
-[portrait layout](#the-portrait-layout), and turning the phone does nothing. The battle screen has
-its portrait arrangement; the hall, the result screen, the lobby and How to Play are following it in
-turn, and until each does it shows its landscape layout squeezed onto the tall canvas.
+[portrait layout](#the-portrait-layout), and turning the phone does nothing. The battle screen, the
+hall and the result screen have their portrait arrangements; the lobby and How to Play are following
+in turn, and until each does it shows its landscape layout squeezed onto the tall canvas.
 
 ### Regenerating the art
 
@@ -2312,6 +2312,11 @@ step put three illustration styles in one scene and was rightly thrown out.
 Note that `hall.png` is 888x500 and already blocky at 1:1 - it will look blocky on screen whatever
 the import settings say. Only a better source fixes that.
 
+A backdrop **covers the screen at its own proportions** and crops what overhangs (an
+`AspectRatioFitter` in envelope mode, set by `Build Backdrops`). It used to stretch to the screen,
+which on a 16:9 monitor was close enough to go unnoticed - `menu.png` is 16:10 and was 11% too wide -
+and on a phone held upright squashed the art to under a quarter of its width.
+
 Separation comes from four consistent devices rather than from spacing alone:
 
 | Device | Use |
@@ -2497,7 +2502,7 @@ its portrait placement.
 
 ### The battle screen in portrait
 
-Units are the portrait canvas's: **450 across, matched on width**, and anything from about 800 to
+Units here and in the sections after are the portrait canvas's: **450 across, matched on width**, and anything from about 800 to
 1000 tall depending on the phone. Everything hangs off the top or the bottom edge and only the
 board's gap stretches, because a fixed position in the middle would land somewhere different on
 every phone.
@@ -2528,6 +2533,19 @@ caption in portrait - `Move` rather than `Move  [Q]`.
 button opens it, over the board above the order bar. It shuts from its own Close button, the Log
 button again, `Esc`, or by picking any order - the board under it is what you are about to aim at,
 and a drawer left open over it costs a turn to the five-second clock.
+
+### The hall and the result in portrait
+
+**The Great Hall** is one column: the heading, the roster under it, *Add a Bot* and *Remove a Bot*
+side by side under the roster instead of beside it, and *Call the Muster*, *Leave the Hall* and the
+hint at the bottom in thumb reach. The top half hangs from the top edge and the buttons from the
+bottom one, so a taller phone opens a gap in the middle rather than pushing the muster off screen.
+
+**The result** keeps its landscape shape, narrowed: the card and its two buttons a little above the
+middle, the match record and your own numbers in the bottom corners. Hung from the top instead, the
+card left the lower half of a tall phone empty above two lines of small print. In portrait the
+*"[Enter] fight again [Esc] leave"* line under the result goes - it wrapped to two lines across the
+narrow card and only repeated what the buttons say - and on a phone the buttons drop their keys too.
 
 ### The follow camera
 

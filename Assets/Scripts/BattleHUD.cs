@@ -200,6 +200,15 @@ namespace TilesSkirmish
             if (logCloseButton != null) logCloseButton.onClick.AddListener(CloseLog);
 
             CaptionOrders();
+
+            // The result screen's buttons name their keys as the order bar's do, and a phone has
+            // neither an Enter nor an Esc to press.
+            if (TouchFirst)
+            {
+                DropKey(rematchButton);
+                DropKey(leaveButton);
+            }
+
             Refresh();
         }
 
@@ -1278,8 +1287,7 @@ namespace TilesSkirmish
 
             if (match.WinnerActor < 0)
             {
-                resultText.text = Ink.Loud(Ink.Mute, "No one is left standing.")
-                                  + "\n\n" + ResultKeys();
+                resultText.text = Ink.Loud(Ink.Mute, "No one is left standing.") + ResultKeys();
                 ShowSummary();
                 return;
             }
@@ -1294,7 +1302,7 @@ namespace TilesSkirmish
             resultText.text = (isLocal
                                   ? Ink.Tint(Ink.Good, "You hold the field.\n") + Ink.Loud(Ink.Good, "Victory.")
                                   : name + Ink.Tint(Ink.Mute, " holds the field."))
-                              + "\n\n" + ResultKeys();
+                              + ResultKeys();
             ShowSummary();
         }
 
@@ -1316,10 +1324,27 @@ namespace TilesSkirmish
             if (matchStatsText != null) matchStatsText.text = Ink.Tint(Ink.Mute, match.YourTallies());
         }
 
+        /// <summary>
+        /// The keys under the result, with the gap above them. Nothing on a phone, which has neither
+        /// key, nor in portrait, where the line wraps to two across the narrow card and only repeats
+        /// what the two buttons under it already say.
+        /// </summary>
         static string ResultKeys()
         {
-            return Key("Enter") + Ink.Tint(Ink.Mute, " fight again        ")
+            if (TouchFirst || LayoutVariants.IsPortrait) return string.Empty;
+
+            return "\n\n" + Key("Enter") + Ink.Tint(Ink.Mute, " fight again        ")
                    + Key("Esc") + Ink.Tint(Ink.Mute, " leave");
+        }
+
+        /// <summary>"Again  [Enter]" to "Again": the caption up to its bracketed key.</summary>
+        static void DropKey(Button button)
+        {
+            TMP_Text label = CaptionOf(button);
+            if (label == null) return;
+
+            int key = label.text.IndexOf('[');
+            if (key > 0) label.text = label.text.Substring(0, key).TrimEnd();
         }
     }
 }

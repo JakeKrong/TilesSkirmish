@@ -1528,6 +1528,13 @@ public static partial class UiBuilder
         backdrop.preserveAspect = false;   // full bleed: letterboxing a menu backdrop looks broken
         backdrop.raycastTarget = false;
 
+        // Full bleed at the art's own proportions, cropping whatever overhangs. Stretched to the
+        // screen instead, it was near enough on a 16:9 monitor and squashed to under a quarter of
+        // its width on a phone held upright.
+        var fitter = Ensure<AspectRatioFitter>(backdrop.gameObject);
+        fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        fitter.aspectRatio = art.rect.width / art.rect.height;
+
         Image scrim = FullBleed(parent, "Scrim", 1);
         scrim.sprite = scrimSprite;
         scrim.color = ScrimTint;

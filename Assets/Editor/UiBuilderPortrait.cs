@@ -321,25 +321,23 @@ public static partial class UiBuilder
     /// </summary>
     const float DockHeight = 224f;
 
-    // Down the scrolling page, from its top edge.
+    // Down the screen from its top edge.
     const float PicksTop = 146f;
     const float PickSize = 92f;
     const float PickPitch = 104f;
     const float SheetTop = PicksTop + PickSize + 6f + 24f + 14f;
-    const float AbilityTop = 234f;
+
+    // Down the sheet's scrolling body from its top edge, which is the header's bottom.
+    const float AbilityTop = 194f;
     const float AbilityPitch = 104f;
 
     /// <summary>
-    /// The sheet's height as built. LobbyUI.FitSheet sizes it to the class at runtime; this is
-    /// only what the editor shows, room for four of the wordiest rows.
-    /// </summary>
-    const float SheetRest = AbilityTop + AbilityRows * AbilityPitch + 8f;
-
-    /// <summary>
-    /// The lobby as one scrolling page over a pinned dock. The page reads the way the landscape
-    /// screen does left to right: the title, the four portraits, then the sheet for whichever is
-    /// picked. How to Play and Quit sit small above the title - the guide is the first thing a
-    /// new player looks for, and neither is worth a place in the dock.
+    /// The lobby over a pinned dock. The screen reads the way the landscape one does left to
+    /// right: the title, the four portraits, then the sheet for whichever is picked, stretched
+    /// down to the dock and scrolling inside its own frame. The picker stays put above it, so
+    /// trying class after class never scrolls the portraits away, and whatever the sheet grows to
+    /// hold only makes its body longer. How to Play (and Quit, where there is one - not on a phone)
+    /// sits small above the title: the guide is the first thing a new player looks for.
     ///
     /// One row of four portraits rather than a grid, so the sheet starts straight under them and
     /// a tap on one changes something already on screen.
@@ -350,13 +348,17 @@ public static partial class UiBuilder
         Transform canvas = FindCanvas(scene);
         var lobby = FindBehaviour<TilesSkirmish.LobbyUI>(scene);
         Transform sheet = canvas != null ? canvas.Find("SheetPanel") : null;
+        Transform body = canvas != null ? canvas.Find(SheetBodyPath.TrimEnd('/')) : null;
         if (sheet == null || lobby == null) { Debug.LogError("Lobby scene is not as expected."); return; }
+        if (body == null) { Debug.LogError("The sheet has no scrolling body - run Rebuild Lobby Layout first."); return; }
 
         Transform quit = canvas.Find("QuitButton");
         Transform help = canvas.Find("HelpButton");
         if (quit == null || help == null) { Debug.LogError("No QuitButton / HelpButton - run Rebuild How To Play first."); return; }
 
-        RectTransform content = PortraitPage(canvas);
+        // The whole-page scroll the sheet's own scroll replaced. Empty in the scene - the page's
+        // parts were only ever moved into it at runtime - so nothing goes with it.
+        Remove(canvas, "PortraitPage");
         PortraitDock(canvas);
 
         var rec = new PortraitRecorder();
@@ -369,23 +371,20 @@ public static partial class UiBuilder
         var bottomRight = new Vector2(1f, 0f);
         float column = PortraitReference.x - Gutter * 2f;
 
-        rec.Put(canvas, "PortraitPage", 0f, DockHeight * 0.5f, 0f, -DockHeight, Vector2.zero, Vector2.one, Visibility.Shown);
-
-        // ---- the page, in reading order, which is also the order they draw in. Captions are
-        // inset past the frame's border, which a tighter label let them run onto.
-        rec.Put(canvas, "QuitButton", Gutter, -Gutter, 100f, 38f, top, top, Visibility.Keep, content);
+        // ---- the top, in reading order. Captions are inset past the frame's border, which a
+        // tighter label let them run onto.
+        rec.Put(canvas, "QuitButton", Gutter, -Gutter, 100f, 38f, top, top);
         rec.Put(quit, "Label", 0f, 0f, -28f, -6f, Vector2.zero, Vector2.one);
-        rec.Put(canvas, "HelpButton", -Gutter, -Gutter, 176f, 38f, topRight, topRight, Visibility.Keep, content);
+        rec.Put(canvas, "HelpButton", -Gutter, -Gutter, 176f, 38f, topRight, topRight);
         rec.Put(help, "Label", 0f, 0f, -28f, -6f, Vector2.zero, Vector2.one);
 
-        rec.Put(canvas, "Title", 0f, -54f, column, 58f, topCentre, topCentre, Visibility.Keep, content);
-        rec.Put(canvas, "Subtitle", 0f, -112f, column, 24f, topCentre, topCentre, Visibility.Keep, content);
+        rec.Put(canvas, "Title", 0f, -54f, column, 58f, topCentre, topCentre);
+        rec.Put(canvas, "Subtitle", 0f, -112f, column, 24f, topCentre, topCentre);
 
         for (int i = 0; i < 4; i++)
         {
             float x = (i - 1.5f) * PickPitch;
-            RectTransform pick = rec.Put(canvas, "Class" + i, x, -PicksTop, PickSize, PickSize,
-                topCentre, topCentre, Visibility.Keep, content);
+            RectTransform pick = rec.Put(canvas, "Class" + i, x, -PicksTop, PickSize, PickSize, topCentre, topCentre);
 
             // LobbyUI lifts the chosen portrait by scaling it, which grows a rect about its pivot.
             // Centred, as on the wide screen; hung from its top edge, the lift slid it down onto
@@ -394,16 +393,18 @@ public static partial class UiBuilder
             {
                 pick.pivot = new Vector2(0.5f, 0.5f);
                 pick.anchoredPosition = new Vector2(x, -PicksTop - PickSize * 0.5f);
-                rec.Record(pick, content, Visibility.Keep);
+                rec.Record(pick, null, Visibility.Keep);
                 rec.Put(pick, "Icon", 0f, 0f, PickSize - 14f, PickSize - 14f, centre, centre);
             }
 
-            rec.Put(canvas, "ClassLabel" + i, x, -(PicksTop + PickSize + 6f), PickPitch, 24f,
-                topCentre, topCentre, Visibility.Keep, content);
+            rec.Put(canvas, "ClassLabel" + i, x, -(PicksTop + PickSize + 6f), PickPitch, 24f, topCentre, topCentre);
         }
 
-        rec.Put(canvas, "SheetPanel", 0f, -SheetTop, -Gutter * 2f, SheetRest, top, topRight, Visibility.Keep, content);
-        PortraitSheet(rec, sheet, column);
+        // ---- the sheet, from under the portraits to just over the dock, whatever the phone's height
+        float sheetFoot = DockHeight + 8f;
+        rec.Put(canvas, "SheetPanel", 0f, (sheetFoot - SheetTop) * 0.5f, -Gutter * 2f, -(SheetTop + sheetFoot),
+            Vector2.zero, Vector2.one);
+        PortraitSheet(rec, body, column);
 
         // ---- the dock
         rec.Put(canvas, "Dock", 0f, 0f, 0f, DockHeight, bottomLeft, bottomRight, Visibility.Shown);
@@ -433,38 +434,41 @@ public static partial class UiBuilder
 
     /// <summary>
     /// The character sheet across a phone: the three stats closer together, and the ability rows
-    /// with a smaller icon so their text keeps 340 of the 426. These are the resting places;
-    /// LobbyUI.FitSheet moves everything under the blurb down by however many lines the blurb
-    /// takes and stacks the rows by their own text, which is why every part is placed here -
+    /// with a smaller icon so their text keeps 340 of the 426. Every y is from the top of the
+    /// sheet's scrolling body. These are the resting places; LobbyUI.FitSheet moves everything
+    /// under the blurb down by however many lines the blurb takes, stacks the rows by their own
+    /// text and sizes the body to match, which is why every part - the body too - is placed here:
     /// LayoutVariants putting them back is what undoes that on a wide screen.
     /// </summary>
-    static void PortraitSheet(PortraitRecorder rec, Transform sheet, float column)
+    static void PortraitSheet(PortraitRecorder rec, Transform body, float column)
     {
         var top = new Vector2(0f, 1f);
         var topRight = new Vector2(1f, 1f);
         float inner = column - 40f;
 
-        rec.Put(sheet, "SheetName", 20f, -44f, inner, 38f, top, top);
-        rec.Put(sheet, "SheetBlurb", 20f, -84f, inner, 26f, top, top);
-        rec.Put(sheet, "StatRule", 0f, -120f, -36f, 1f, top, topRight);
+        rec.Put(body.parent, "Content", 0f, 0f, 0f, AbilityTop + AbilityRows * AbilityPitch, top, topRight);
+
+        rec.Put(body, "SheetName", 20f, -4f, inner, 38f, top, top);
+        rec.Put(body, "SheetBlurb", 20f, -44f, inner, 26f, top, top);
+        rec.Put(body, "StatRule", 0f, -80f, -36f, 1f, top, topRight);
 
         for (int i = 0; i < 3; i++)
         {
             float x = 22f + i * 128f;
-            rec.Put(sheet, "StatIcon" + i, x, -134f, 24f, 24f, top, top);
-            rec.Put(sheet, "StatName" + i, x + 30f, -132f, 92f, 20f, top, top);
-            rec.Put(sheet, "StatValue" + i, x + 30f, -152f, 92f, 30f, top, top);
-            rec.Put(sheet, "StatHover" + i, x - 4f, -128f, 124f, 58f, top, top);
+            rec.Put(body, "StatIcon" + i, x, -94f, 24f, 24f, top, top);
+            rec.Put(body, "StatName" + i, x + 30f, -92f, 92f, 20f, top, top);
+            rec.Put(body, "StatValue" + i, x + 30f, -112f, 92f, 30f, top, top);
+            rec.Put(body, "StatHover" + i, x - 4f, -88f, 124f, 58f, top, top);
         }
 
-        rec.Put(sheet, "AbilityRule", 0f, -196f, -36f, 1f, top, topRight);
-        rec.Put(sheet, "AbilityHeading", 20f, -208f, 300f, 20f, top, top);
+        rec.Put(body, "AbilityRule", 0f, -156f, -36f, 1f, top, topRight);
+        rec.Put(body, "AbilityHeading", 20f, -168f, 300f, 20f, top, top);
 
         float text = column - 28f - 58f;
         for (int i = 0; i < AbilityRows; i++)
         {
-            Transform row = sheet.Find("Ability" + i);
-            rec.Put(sheet, "Ability" + i, 0f, -(AbilityTop + i * AbilityPitch), -28f, AbilityPitch - 4f, top, topRight);
+            Transform row = body.Find("Ability" + i);
+            rec.Put(body, "Ability" + i, 0f, -(AbilityTop + i * AbilityPitch), -28f, AbilityPitch - 4f, top, topRight);
             rec.Put(row, "Icon", 6f, -4f, 38f, 38f, top, top);
             rec.Put(row, "Name", 52f, -2f, text, 26f, top, top);
             rec.Put(row, "Detail", 52f, -26f, text, 78f, top, top);
@@ -611,20 +615,6 @@ public static partial class UiBuilder
         band.raycastTarget = false;
 
         Rule(dock, canvas, "Rule", 0f);
-    }
-
-    /// <summary>
-    /// The scrolling page the portrait lobby lives in, built switched off: it is the portrait
-    /// placement that turns it on, and the elements it holds are moved into it only then.
-    /// </summary>
-    static RectTransform PortraitPage(Transform canvas)
-    {
-        bool fresh = canvas.Find("PortraitPage") == null;
-        RectTransform page = Place(canvas, "PortraitPage", 0f, DockHeight * 0.5f, 0f, -DockHeight, Vector2.zero, Vector2.one);
-        if (fresh) page.gameObject.SetActive(false);
-        KeepOverlayOnTop(canvas);
-
-        return VerticalScroll(page, SheetTop + SheetRest + 16f);
     }
 
     /// <summary>

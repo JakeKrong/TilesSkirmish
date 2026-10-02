@@ -201,12 +201,9 @@ namespace TilesSkirmish
         /// </summary>
         public AbilityRow[] abilityRows;
 
-        [Tooltip("The sheet's frame. On a tall screen it is sized to the class in it - see FitSheet.")]
-        public RectTransform sheetPanel;
-
-        [Tooltip("The portrait lobby's scrolling page, switched off on a wide screen. Everything " +
-                 "but the name, the joins and the status line scrolls in it.")]
-        public ScrollRect page;
+        [Tooltip("The sheet's body, which scrolls inside its frame under the header. On a tall screen " +
+                 "it is sized to the class in it - see FitSheet.")]
+        public ScrollRect sheetScroll;
 
         [Tooltip("Stands in for the basic attack, which has no art of its own.")]
         public Sprite attackIcon;
@@ -250,7 +247,7 @@ namespace TilesSkirmish
             base.OnDisable();
         }
 
-        /// <summary>A switch puts the portrait placements back under the fitted sheet and page, so both are fitted again.</summary>
+        /// <summary>A switch puts the portrait placements back under the fitted sheet and guide, so both are fitted again.</summary>
         void OnShapeChanged()
         {
             sheetParts = null;
@@ -313,8 +310,8 @@ namespace TilesSkirmish
 
             if (quitButton != null)
             {
-                // Offered at all only where it does something. See AppExit.Supported.
-                quitButton.gameObject.SetActive(AppExit.Supported);
+                // Not where it does nothing, and not on a phone, whose back button quits. See AppExit.
+                quitButton.gameObject.SetActive(AppExit.Offered);
                 quitButton.onClick.AddListener(Quit);
             }
 
@@ -384,8 +381,7 @@ namespace TilesSkirmish
             if (codeInput == null) missing.Add("codeInput");
             if (roomButton == null) missing.Add("roomButton");
             if (roomButtonLabel == null) missing.Add("roomButtonLabel");
-            if (sheetPanel == null) missing.Add("sheetPanel");
-            if (page == null) missing.Add("page");
+            if (sheetScroll == null || sheetScroll.content == null) missing.Add("sheetScroll");
             if (helpCardRow == null) missing.Add("helpCardRow");
             if (helpScroll == null) missing.Add("helpScroll");
             if (helpContents == null) missing.Add("helpContents");
@@ -1467,6 +1463,12 @@ namespace TilesSkirmish
 
         int StatAt(Vector2 screen)
         {
+            // A stat scrolled out of the sheet's body is still there to hit-test, under the header
+            // or past the frame's foot. Only what can be seen can be asked about.
+            if (sheetScroll != null && sheetScroll.viewport != null
+                && !RectTransformUtility.RectangleContainsScreenPoint(sheetScroll.viewport, screen, null))
+                return -1;
+
             for (int i = 0; i < statHitboxes.Length && i < StatNames.Length; i++)
                 if (statHitboxes[i] != null
                     && RectTransformUtility.RectangleContainsScreenPoint(statHitboxes[i], screen, null))
@@ -1612,6 +1614,13 @@ namespace TilesSkirmish
 
             FillAbilities(def);
             FitSheet();
+
+            // A new class is read from its name down, not from wherever the last one was scrolled to.
+            if (sheetScroll != null && sheetScroll.content != null)
+            {
+                sheetScroll.StopMovement();
+                sheetScroll.content.anchoredPosition = new Vector2(sheetScroll.content.anchoredPosition.x, 0f);
+            }
         }
 
         // ---- the sheet on a tall screen
@@ -1625,33 +1634,33 @@ namespace TilesSkirmish
         Vector2[] sheetPlaced;
 
         const float AbilityGap = 12f;
-        /// <summary>Clear of the frame's bottom border, which is drawn inside the rect and is about this thick.</summary>
-        const float SheetFoot = 24f;
-        const float PageFoot = 16f;
+        const float SheetFoot = 12f;
 
         /// <summary>
-        /// On a tall screen the sheet is sized to the class in it. Beside the picker on a wide
-        /// screen a fixed frame reads fine; on a phone the sheet is most of a scrolling page, and
-        /// rows sized for the wordiest skill spread the Knight's three one-liners down a screen
-        /// and a half, then ended on a row of nothing. So the blurb takes the lines it needs,
-        /// everything under it moves down by as much, each ability takes its own text's height,
-        /// and the frame and the page end under the last of them.
+        /// On a tall screen the sheet's body is sized to the class in it, and scrolls in the frame
+        /// by that. Rows sized for the wordiest skill spread the Knight's three one-liners down a
+        /// screen and a half, then ended on a row of nothing. So the blurb takes the lines it
+        /// needs, everything under it moves down by as much, each ability takes its own text's
+        /// height, and the body ends under the last of them. A wide screen keeps its fixed rows.
         ///
         /// Only what the portrait layout placed is moved - Rebuild Portrait Layout places every
-        /// part this touches - because LayoutVariants putting those back is what undoes this on a
-        /// switch to landscape.
+        /// part this touches, the body included - because LayoutVariants putting those back is what
+        /// undoes this on a switch to landscape.
         /// </summary>
         void FitSheet()
         {
-            if (!LayoutVariants.IsPortrait || sheetPanel == null || blurbText == null || abilityRows == null) return;
+            if (!LayoutVariants.IsPortrait || sheetScroll == null || blurbText == null || abilityRows == null) return;
+
+            RectTransform body = sheetScroll.content;
+            if (body == null) return;
 
             if (sheetParts == null)
             {
-                sheetParts = new RectTransform[sheetPanel.childCount];
+                sheetParts = new RectTransform[body.childCount];
                 sheetPlaced = new Vector2[sheetParts.Length];
                 for (int i = 0; i < sheetParts.Length; i++)
                 {
-                    sheetParts[i] = (RectTransform)sheetPanel.GetChild(i);
+                    sheetParts[i] = (RectTransform)body.GetChild(i);
                     sheetPlaced[i] = sheetParts[i].anchoredPosition;
                 }
             }
@@ -1698,11 +1707,7 @@ namespace TilesSkirmish
                 top += height + AbilityGap;
             }
 
-            sheetPanel.sizeDelta = new Vector2(sheetPanel.sizeDelta.x, top - AbilityGap + SheetFoot);
-
-            if (page != null && page.content != null)
-                page.content.sizeDelta = new Vector2(page.content.sizeDelta.x,
-                    -sheetPanel.anchoredPosition.y + sheetPanel.sizeDelta.y + PageFoot);
+            body.sizeDelta = new Vector2(body.sizeDelta.x, top - AbilityGap + SheetFoot);
         }
 
         float PlacedY(RectTransform part)

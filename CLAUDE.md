@@ -39,7 +39,7 @@ always safe:
 | `Regenerate Art and Audio` | `TilesSkirmishSetup.cs`, `SoundDesign.cs` | Repaints every sprite in `Assets/Art`, re-synthesises the WAVs in `Assets/Audio` |
 | `Wire Audio Bank` | `SoundDesign.cs` | Points `AudioBank` in both scenes at every clip - run after adding one |
 | `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
-| `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet |
+| `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet, whose parts live in a body that scrolls inside its frame - add new sheet rows there, then rerun `Rebuild Portrait Layout` |
 | `Rebuild Order Bar` | `UiBuilder.cs` | The five order buttons |
 | `Rebuild Unit Panel` | `UiBuilder.cs` | The in-battle unit panel, its skill and passive tiles, the tile inspector's stat row, and the bots-only notice |
 | `Rebuild How To Play` | `UiBuilder.cs` | The ten-page guide and the lobby button that raises it; copies the Match object's turn, heal and mist figures into the lobby - rerun after changing them |

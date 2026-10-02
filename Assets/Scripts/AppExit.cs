@@ -9,9 +9,9 @@ namespace TilesSkirmish
     public static class AppExit
     {
         /// <summary>
-        /// False where quitting has no meaning and the button should simply not be offered. A WebGL
-        /// player cannot close its own browser tab - Application.Quit there only stops the player
-        /// loop and leaves the viewer staring at a dead canvas, which is worse than no button.
+        /// False where quitting has no meaning. A WebGL player cannot close its own browser tab -
+        /// Application.Quit there only stops the player loop and leaves the viewer staring at a
+        /// dead canvas, which is worse than doing nothing.
         /// </summary>
         public static bool Supported
         {
@@ -21,6 +21,25 @@ namespace TilesSkirmish
                 return false;
 #else
                 return true;
+#endif
+            }
+        }
+
+        /// <summary>
+        /// Whether to show a Quit button. Not on a phone, though quitting works there: its back
+        /// button already does it - it arrives as Escape, which the lobby quits on - and a Quit
+        /// button is not something phone apps carry. On a portrait screen it only took a corner.
+        /// Kept apart from <see cref="Supported"/> because hiding the button must not also stop
+        /// the back button working.
+        /// </summary>
+        public static bool Offered
+        {
+            get
+            {
+#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+                return false;
+#else
+                return Supported;
 #endif
             }
         }

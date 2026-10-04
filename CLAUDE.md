@@ -91,6 +91,13 @@ canvas scale), and a group still on by then has already undone the portrait rect
 `canvas.referencePixelsPerUnit / sprite.pixelsPerUnit`; the frames were drawn at 48px, displayed at
 ×2.083, and looked blurry until they were redrawn at the size they are shown.
 
+**What is inside a frame's rect belongs to its content.** The frame is a cut-corner plate with one
+2px rim, clear of content 4px in from the rect, with 12px slices so anything 24px or taller keeps
+its corners. The frame before it carried a second rule and corner studs 16px into every edge and
+29px slices that Unity squashed on every button - captions and icons sat on the trim everywhere.
+Ornament goes outside the rect (an overhanging child), never back inside it, and the slice stays
+small: two of them have to fit in the shortest button.
+
 **Anything that appears in text goes through `Ink`** (`GameTypes.cs`) — one palette shared by the
 battle log and the HUD, so a colour means the same thing everywhere.
 

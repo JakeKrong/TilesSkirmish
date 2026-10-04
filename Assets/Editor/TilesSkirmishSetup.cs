@@ -226,6 +226,17 @@ public static class TilesSkirmishSetup
             return sign * Mathf.Sqrt(d);
         }
 
+        /// <summary>
+        /// A band just inside a polygon's edge: everything within <paramref name="thickness"/> of
+        /// the boundary, on the inside only. Measured from the one field rather than drawn as a
+        /// second, smaller polygon, so the band is the same width along a cut corner as along a
+        /// side - a scaled-down twin is thinner on the diagonals.
+        /// </summary>
+        public void PolygonRim(Vector2[] points, float thickness, Color color)
+        {
+            Draw(p => Mathf.Abs(PolygonDistance(p, points) + thickness * 0.5f) - thickness * 0.5f, color);
+        }
+
         /// <summary>Rounded-rect outline, drawn as the annulus of the box distance field.</summary>
         public void BoxOutline(float cx, float cy, float hw, float hh, float round, float thickness, Color color)
         {
@@ -2334,8 +2345,16 @@ public static class TilesSkirmishSetup
     }
 
     /// <summary>
-    /// The 9-sliced frame pair every panel and button is built from: a rounded fill and a matching
-    /// outline, kept separate so each can be tinted independently.
+    /// The 9-sliced frame pair every panel and button is built from: a cut-corner plate and a
+    /// matching rim, kept separate so each can be tinted independently.
+    ///
+    /// One rim and nothing else, on purpose. The frame this replaced had a second rule set in from
+    /// the first and a stud in each corner, which read as riveted plate and cost 16px of every
+    /// edge - on a 34px button that left 15px of clear height for a caption that wanted 21, and
+    /// every label and icon in the game ended up sitting on the decoration. Its corner blocks were
+    /// 29px too, taller than half of any button, so Unity squashed them to fit and no two buttons
+    /// had quite the same corners. Whatever dresses a frame up from here goes outside its rect,
+    /// never inside: what is inside belongs to the content.
     /// </summary>
     static void PaintFrames()
     {
@@ -2344,58 +2363,81 @@ public static class TilesSkirmishSetup
         // A uGUI Image scales a sprite by canvas.referencePixelsPerUnit / sprite.pixelsPerUnit. The
         // canvas uses Unity's default 100, so the old 48px frames at 48ppu were blown up x2.083 and
         // filtered on the way - a 14px corner smeared across 29 screen pixels, which is exactly how
-        // blurry they looked. Authoring at the size they are actually drawn makes that ratio 1.
-        //
-        // Everything below is in normalised -1..1 coordinates, so the shapes are unchanged; only the
-        // resolution they are rasterised at goes up. The slice is scaled by the same 100/48 so the
-        // corners stay the same size on screen.
+        // blurry they looked. Authoring at the size they are actually drawn makes that ratio 1, and
+        // makes one canvas pixel a round 0.02 in the normalised -1..1 coordinates below.
         const int size = 100;
-        const float slice = 29f;
+        const float px = 2f / size;
+
+        // The plate stops 2px short of its rect, which is about where the old frame's edge fell on
+        // a button, so nothing laid out against the old frames has moved. The rim is the next 2px:
+        // content is clear of the frame 4px in from the rect, on every side, at every size.
+        const float inset = 2f * px;
+        const float rim = 2f * px;
+
+        // Corners cut at 45 degrees, like plate with its points knocked off. A cut takes only the
+        // corner triangle, which a caption or an icon never reaches - a round corner of the same
+        // presence needs a radius that eats into the row beside it.
+        const float cut = 7f * px;
+
+        // Everything a corner holds ends 10px in, so 12 keeps the 9-slice stretching flat spans
+        // only - and two of them fit in anything 24px or taller, which is every button there is.
+        const float slice = 12f;
+
+        Vector2[] plate = CutCornerBox(0f, 0f, 1f - inset, 1f - inset, cut, cut);
 
         // Lit from above, like everything else in the game. The panel reads as a carved slab rather
         // than a flat chip - but only within the border bands, see BevelBands.
         var fill = new Canvas2D(size);
-        fill.Box(0f, 0f, 0.94f, 0.94f, 0.40f, Color.white);
+        fill.Polygon(plate, Color.white);
         Encode("ui_frame_fill", size, BevelBands(fill.Pixels, size, (int)slice, 0.11f, 0.13f), size, slice);
 
-        // Outer stroke, a lighter inner rule set in from it, and a stud at each corner. The two
-        // parallel rules are what read as banded metal at a glance; a single hairline reads as a
-        // wireframe. Both the inner rule and the studs sit inside the 14px corner block, so the
-        // 9-slice stretches the flat spans between them and never the detail itself.
+        // The rim takes the same light, harder: a single rule of one flat colour reads as a
+        // wireframe drawn round the panel, and a bright top over a dark foot reads as its edge.
         var edge = new Canvas2D(size);
-        edge.BoxOutline(0f, 0f, 0.94f, 0.94f, 0.40f, 0.085f, Color.white);
-        edge.BoxOutline(0f, 0f, 0.74f, 0.74f, 0.30f, 0.040f, new Color(1f, 1f, 1f, 0.55f));
+        edge.PolygonRim(plate, rim, Color.white);
+        Encode("ui_frame_edge", size, BevelBands(edge.Pixels, size, (int)slice, 0.10f, 0.24f), size, slice);
 
-        for (int sx = -1; sx <= 1; sx += 2)
-        {
-            for (int sy = -1; sy <= 1; sy += 2)
-            {
-                edge.Ellipse(sx * 0.79f, sy * 0.79f, 0.115f, 0.115f, Color.white);
-                // A dab of shadow on the lower right of each stud, so it sits proud of the rail
-                // instead of reading as a hole punched through it.
-                edge.Ellipse(sx * 0.79f + 0.025f, sy * 0.79f - 0.025f, 0.055f, 0.055f,
-                    new Color(0.55f, 0.55f, 0.55f, 0.9f));
-            }
-        }
-
-        Encode("ui_frame_edge", size, edge.Pixels, size, slice);
-
-        // The title strip sits 3px inside the panel, so at the top it has to follow the panel's own
-        // corner - one radius tighter - while its bottom edge stays square where the divider meets
-        // it. A square strip in a rounded panel is what made the corners look broken. Drawn as a
-        // tall rounded box whose lower corners fall below the canvas, leaving only the top pair
-        // curved, and sliced with almost no bottom border since that edge is flat.
-        const float headerRound = 0.275f;   // (panel radius - inset) / half-canvas; a ratio, so size-independent
+        // The title strip's rect sits 3px inside the panel's, and the strip has to meet the inside
+        // of the rim exactly: 1px in from its own rect, with its top corners cut along the rim's
+        // inner edge. That edge is the plate's cut moved the rim's width along the diagonal, which
+        // measured from the strip's own corner is a shorter cut, by the rim's width times
+        // (2 - sqrt 2). Its bottom edge stays square where the divider meets it, so the strip runs
+        // off the foot of the canvas and is sliced with almost no bottom border.
+        const float headerInset = inset + rim - 3f * px;
+        float headerCut = cut - rim * (2f - Mathf.Sqrt(2f));
 
         var header = new Canvas2D(size);
-        header.Box(0f, -1f, 0.94f, 1.90f, headerRound, Color.white);
+        header.Polygon(CutCornerBox(0f, -1f, 1f - headerInset, 2f - headerInset, headerCut, 0f), Color.white);
+        Encode("ui_frame_header", size, header.Pixels, size, new Vector4(slice, 4f, slice, slice));
+    }
 
-        // A brighter line along the top of the strip, matching the panel's own lit edge, so the
-        // title bar reads as a raised band rather than as a differently coloured rectangle. Kept
-        // inside the 25px top border so the 9-slice never stretches it.
-        header.Box(0f, 0.86f, 0.94f, 0.030f, 0.02f, new Color(1f, 1f, 1f, 0.42f));
+    /// <summary>
+    /// A box with its corners cut at 45 degrees, as a polygon. The top pair and the bottom pair
+    /// are cut separately, because the title strip is cut along its top and square along its foot.
+    /// </summary>
+    static Vector2[] CutCornerBox(float cx, float cy, float hw, float hh, float topCut, float bottomCut)
+    {
+        float left = cx - hw, right = cx + hw, top = cy + hh, bottom = cy - hh;
 
-        Encode("ui_frame_header", size, header.Pixels, size, new Vector4(25f, 4f, 25f, 25f));
+        // A square corner is one point, not two sharing a spot: the distance field divides by the
+        // length of every edge, and an edge of no length turns the whole sprite into NaN.
+        if (bottomCut <= 0f)
+        {
+            return new[]
+            {
+                new Vector2(left + topCut, top), new Vector2(right - topCut, top),
+                new Vector2(right, top - topCut), new Vector2(right, bottom),
+                new Vector2(left, bottom), new Vector2(left, top - topCut),
+            };
+        }
+
+        return new[]
+        {
+            new Vector2(left + topCut, top), new Vector2(right - topCut, top),
+            new Vector2(right, top - topCut), new Vector2(right, bottom + bottomCut),
+            new Vector2(right - bottomCut, bottom), new Vector2(left + bottomCut, bottom),
+            new Vector2(left, bottom + bottomCut), new Vector2(left, top - topCut),
+        };
     }
 
     /// <summary>

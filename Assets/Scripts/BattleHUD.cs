@@ -200,6 +200,7 @@ namespace TilesSkirmish
             if (logCloseButton != null) logCloseButton.onClick.AddListener(CloseLog);
 
             CaptionOrders();
+            ShrinkInspectorText(LayoutVariants.IsPortrait);
 
             // The result screen's buttons name their keys as the order bar's do, and a phone has
             // neither an Enter nor an Esc to press.
@@ -223,6 +224,11 @@ namespace TilesSkirmish
         void OnShapeChanged()
         {
             CaptionOrders();
+            ShrinkInspectorText(LayoutVariants.IsPortrait);
+
+            // The inspector lays itself out only when what it shows changes, so it is told to
+            // forget what it last showed - otherwise it kept the other shape's height.
+            lastInspected = -2;
             Refresh();
         }
 
@@ -890,8 +896,8 @@ namespace TilesSkirmish
         /// The portrait inspector: the tile on the left and the occupant - or a skill's description
         /// - on the right, both from the top, which Rebuild Portrait Layout placed. A phone has width
         /// to spare and no height, and stacked the two pushed the panel two rows down the board.
-        /// Only the stat row moves, to sit under however many lines the occupant came to, and the
-        /// panel grows to whichever column ends lower.
+        /// Only the stat row moves, to sit under however many lines the occupant came to; the panel
+        /// keeps its height and the text fits itself to it.
         /// </summary>
         void LayOutInspectorColumns(float traitsBottom, float bottomPad)
         {
@@ -910,30 +916,74 @@ namespace TilesSkirmish
                 const float statGap = 4f;
                 inspectStatRow.anchoredPosition =
                     new Vector2(inspectStatRow.anchoredPosition.x, rightBottom - statGap);
-                rightBottom -= statGap + inspectStatRow.rect.height;
             }
 
-            FitInspectPanel(Mathf.Min(traitsBottom, rightBottom), bottomPad, PortraitInspectRest);
+            // A fixed height, never grown. It used to grow to the longer column, and the board's
+            // gap starts under the panel at rest, so every tile but the plainest - and every long
+            // skill - spilled the panel over the top rows of the board. The texts shrink to fit
+            // their boxes instead (ShrinkInspectorText), which the builder sized for this height.
+            SetInspectHeight(PortraitInspectRest);
         }
 
         /// <summary>
-        /// The portrait inspector's height with a short trait list. Rebuild Portrait Layout leaves
-        /// exactly this much room above the board's viewport, so the two read it from here.
+        /// The portrait inspector's height. Rebuild Portrait Layout leaves exactly this much room
+        /// above the board's viewport and sizes the inspector's text boxes to it, so the two read it
+        /// from here. Tall enough for woods' three traits beside a fighter's name and numbers at
+        /// full size; a crag in the mist, or the wordiest skill, shrinks its text a little.
         /// </summary>
-        public const float PortraitInspectRest = 132f;
+        public const float PortraitInspectRest = 170f;
 
         void FitInspectPanel(float contentBottom, float bottomPad, float least)
+        {
+            SetInspectHeight(Mathf.Max(least, -contentBottom + bottomPad));
+        }
+
+        void SetInspectHeight(float height)
         {
             if (inspectPanel == null) return;
 
             // Pivot is centred, so the panel has to be moved by half of whatever it grows by for
             // its top edge to stay where it is.
             float top = inspectPanel.anchoredPosition.y + inspectPanel.sizeDelta.y * 0.5f;
-            float height = Mathf.Max(least, -contentBottom + bottomPad);
-
             inspectPanel.sizeDelta = new Vector2(inspectPanel.sizeDelta.x, height);
             inspectPanel.anchoredPosition =
                 new Vector2(inspectPanel.anchoredPosition.x, top - height * 0.5f);
+        }
+
+        // The inspector texts' sizes as the scene has them, taken before anything here changes
+        // them; -1 until then.
+        float traitsFontSize = -1f;
+        float unitFontSize = -1f;
+        float terrainFontSize = -1f;
+        TextWrappingModes terrainWrapping;
+
+        /// <summary>
+        /// On a tall screen the inspector's texts shrink to fit their boxes rather than run out of
+        /// the panel, which has a fixed height there. The heading line - a tile's name, or a skill's
+        /// name and whether it is ready - also keeps to one line: across the narrow tile column
+        /// "Wayward Bolt   ready" wrapped onto the trait list under it. A wide screen grows the
+        /// panel to whatever they need instead, at their own size.
+        /// </summary>
+        void ShrinkInspectorText(bool tall)
+        {
+            ShrinkToFit(inspectTraitsText, ref traitsFontSize, tall);
+            ShrinkToFit(inspectUnitText, ref unitFontSize, tall);
+
+            if (inspectTerrainText == null) return;
+            if (terrainFontSize < 0f) terrainWrapping = inspectTerrainText.textWrappingMode;
+            ShrinkToFit(inspectTerrainText, ref terrainFontSize, tall);
+            inspectTerrainText.textWrappingMode = tall ? TextWrappingModes.NoWrap : terrainWrapping;
+        }
+
+        static void ShrinkToFit(TMP_Text text, ref float size, bool on)
+        {
+            if (text == null) return;
+            if (size < 0f) size = text.fontSize;
+
+            text.enableAutoSizing = on;
+            text.fontSizeMax = size;
+            text.fontSizeMin = Mathf.Min(size, 11f);
+            if (!on) text.fontSize = size;
         }
 
         void RebuildInspector(int cell)
@@ -944,7 +994,7 @@ namespace TilesSkirmish
                 SetInspectHeader("INSPECT");
                 inspectTitleText.text = string.Empty;
                 inspectTerrainIcon.enabled = false;
-                inspectTerrainText.text = Ink.Tint(Ink.Mute, "Hover a tile or skill");
+                inspectTerrainText.text = Ink.Tint(Ink.Mute, TouchFirst ? "Tap a tile or skill" : "Hover a tile or skill");
                 inspectTraitsText.text = string.Empty;
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
@@ -954,7 +1004,17 @@ namespace TilesSkirmish
 
             TerrainType terrain = match.Map.At(cell);
             SetInspectHeader("TILE");
-            inspectTitleText.text = Ink.Bold(match.Map.X(cell) + "," + match.Map.Y(cell));
+
+            // How far away it is rides in the header beside the coordinates, rather than as the
+            // last line of the trait list - one line fewer under the tile, which on a phone is the
+            // line that pushed the list past its panel.
+            UnitState me = match.LocalUnit();
+            inspectTitleText.text = Ink.Bold(match.Map.X(cell) + "," + match.Map.Y(cell))
+                                    + (me != null
+                                        ? Ink.Tint(Ink.Mute, "  ·  ")
+                                          + Ink.Loud(Ink.Cool, match.Map.Distance(me.Cell, cell).ToString())
+                                          + Ink.Tint(Ink.Mute, " away")
+                                        : string.Empty);
 
             bool known = match.Fog == null || match.Fog.IsExplored(cell);
             if (!known)
@@ -964,6 +1024,9 @@ namespace TilesSkirmish
                 inspectTraitsText.text = Ink.Tint(Ink.Mute, "You have not seen this ground.");
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
+
+                // Left on, the last fighter inspected kept their numbers under ground nobody has seen.
+                ShowStatRow(false);
                 return;
             }
 
@@ -983,14 +1046,6 @@ namespace TilesSkirmish
             {
                 builder.AppendLine();
                 builder.Append(Ink.Loud(Ink.Bad, "In the mists - takes damage"));
-            }
-
-            UnitState me = match.LocalUnit();
-            if (me != null)
-            {
-                builder.AppendLine();
-                builder.Append(Ink.Loud(Ink.Cool, match.Map.Distance(me.Cell, cell).ToString())
-                               + Ink.Tint(Ink.Mute, " tiles away"));
             }
             inspectTraitsText.text = builder.ToString();
 

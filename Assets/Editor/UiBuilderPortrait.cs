@@ -49,18 +49,27 @@ public static partial class UiBuilder
     const float InspectTop = SelfTop + SelfHeight + 8f;
 
     /// <summary>
-    /// The inspector's height with a short trait list. It grows past this for a long one - woods in
-    /// the mist run to five lines - and then covers the board's top row or so until the pointer
-    /// moves on. The board's gap is not moved to make room: a viewport that jumped with every tile
-    /// inspected would be worse than a row briefly under a panel.
+    /// The inspector's fixed height on a phone. It used to rest at 132 and grow past it, and since
+    /// the board's gap starts under it, it covered the board's top rows on every tile but open
+    /// ground. Now it never grows: its text boxes are sized to it and BattleHUD shrinks text that
+    /// would not fit. The board's gap is not moved either way - a viewport that jumped with every
+    /// tile inspected would be worse than either.
     /// </summary>
     const float InspectRest = TilesSkirmish.BattleHUD.PortraitInspectRest;
 
     /// <summary>
     /// Where the inspector's second column starts. On a wide screen the occupant sits under the
     /// terrain; a phone has width to spare and no height, so in portrait they sit side by side.
+    /// Far enough across that "In the mists - takes damage" fits the tile's column on one line:
+    /// at 200 it wrapped, and that one line was the difference between fitting and not.
     /// </summary>
-    const float InspectRightX = 200f;
+    const float InspectRightX = 222f;
+
+    /// <summary>
+    /// Where the inspector's two text columns stop: clear of the frame's border, which is drawn
+    /// inside the panel's rect. At 10 the text that just fitted its box sat on the border.
+    /// </summary>
+    const float InspectTextFoot = 16f;
     const float BoardTop = InspectTop + InspectRest + 8f;
     const float OrderBarHeight = 128f;
 
@@ -152,15 +161,16 @@ public static partial class UiBuilder
         }
 
         // Two columns: the tile on the left, whoever is on it - or a skill's description - on the
-        // right. BattleHUD.LayOutInspector knows this shape and grows the panel to the longer one.
-        float leftWidth = InspectRightX - 16f - 14f;
-        float rightWidth = PortraitReference.x - Gutter * 2f - InspectRightX - 40f - 14f;
+        // right, each box running down to the panel's foot. BattleHUD keeps the panel at
+        // InspectRest and shrinks whatever text would not fit its box.
+        float leftWidth = InspectRightX - 16f - 10f;
+        float rightWidth = PortraitReference.x - Gutter * 2f - InspectRightX - 34f - 14f;
         rec.Put(inspect, "TerrainIcon", 16f, -42f, 32f, 32f, top, top);
         rec.Put(inspect, "Terrain", 56f, -44f, leftWidth - 40f, 24f, top, top);
-        rec.Put(inspect, "Traits", 16f, -80f, leftWidth, 96f, top, top);
+        rec.Put(inspect, "Traits", 16f, -80f, leftWidth, InspectRest - 80f - InspectTextFoot, top, top);
         rec.Hide(inspect, "UnitRule");
         rec.Put(inspect, "UnitIcon", InspectRightX, -42f, 32f, 32f, top, top);
-        rec.Put(inspect, "Unit", InspectRightX + 40f, -40f, rightWidth, 72f, top, top);
+        rec.Put(inspect, "Unit", InspectRightX + 34f, -40f, rightWidth, InspectRest - 40f - InspectTextFoot, top, top);
 
         // The occupant's four numbers, pulled closer so the row fits the right column.
         Transform stats = inspect.Find("UnitStats");

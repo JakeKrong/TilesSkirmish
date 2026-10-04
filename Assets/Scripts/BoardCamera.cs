@@ -21,8 +21,8 @@ namespace TilesSkirmish
     /// **The fallen and spectators see everything**, as the fog already lets them, so with no
     /// living fighter of your own to follow the whole board is fitted into the gap instead.
     ///
-    /// The view is clamped to the board's edges, so nearing a corner moves your fighter off centre
-    /// rather than showing a band of nothing past the last row.
+    /// The view is clamped to just past the board's edges, so nearing a corner moves your fighter
+    /// off centre and shows the world's rim, rather than a wide band of nothing past the last row.
     /// </summary>
     [RequireComponent(typeof(Camera))]
     public class BoardCamera : MonoBehaviour
@@ -44,6 +44,10 @@ namespace TilesSkirmish
         [Tooltip("Board units of margin around the whole board when there is no fighter to follow.")]
         public float wholeBoardMargin = 0.3f;
 
+        [Tooltip("Board units the follow may show past the board's edge, so the rim BattleView draws " +
+                 "round the world is in view when you stand by it.")]
+        public float edgeMargin = 0.35f;
+
         Camera cam;
         Rect landscapeRect;
         float landscapeSize;
@@ -61,6 +65,36 @@ namespace TilesSkirmish
             landscapePosition = transform.position;
         }
 
+        /// <summary>
+        /// Clears the whole screen behind the board camera on a tall one. A camera clears only its
+        /// own viewport, so with the board's narrowed to the gap between the panels nothing cleared
+        /// the strips between and around them, and they went on showing the last full-screen frame
+        /// drawn there - the Great Hall's heading and backdrop, ghosting behind the battle HUD.
+        /// </summary>
+        Camera backdrop;
+
+        void ShowBackdrop(bool on)
+        {
+            if (backdrop == null)
+            {
+                if (!on) return;
+
+                var go = new GameObject("Backdrop Camera");
+                go.transform.SetParent(transform, false);
+                backdrop = go.AddComponent<Camera>();
+                backdrop.clearFlags = CameraClearFlags.SolidColor;
+                backdrop.backgroundColor = cam.backgroundColor;
+                backdrop.cullingMask = 0;
+                backdrop.orthographic = true;
+                backdrop.rect = new Rect(0f, 0f, 1f, 1f);
+
+                // Before the board camera, which then draws its viewport over the cleared screen.
+                backdrop.depth = cam.depth - 1f;
+            }
+
+            backdrop.enabled = on;
+        }
+
         void LateUpdate()
         {
             if (!LayoutVariants.IsPortrait || boardArea == null || match == null || view == null || match.Map == null)
@@ -69,8 +103,11 @@ namespace TilesSkirmish
                 cam.orthographicSize = landscapeSize;
                 transform.position = landscapePosition;
                 following = false;
+                ShowBackdrop(false);
                 return;
             }
+
+            ShowBackdrop(true);
 
             // The overlay canvas puts its world corners in screen pixels.
             boardArea.GetWorldCorners(corners);
@@ -99,9 +136,13 @@ namespace TilesSkirmish
                 target = centre;
             }
 
+            // Clamped a little past the board's edge rather than at it: at the edge itself, the last
+            // row of unscouted ground ran into the viewport's border and there was no telling the
+            // end of the world from fog. The margin brings the world's rim into view.
             float halfW = cam.orthographicSize * aspect, halfH = cam.orthographicSize;
-            target.x = halfW >= boardHalfW ? centre.x : Mathf.Clamp(target.x, centre.x - boardHalfW + halfW, centre.x + boardHalfW - halfW);
-            target.y = halfH >= boardHalfH ? centre.y : Mathf.Clamp(target.y, centre.y - boardHalfH + halfH, centre.y + boardHalfH - halfH);
+            float reachW = boardHalfW + edgeMargin, reachH = boardHalfH + edgeMargin;
+            target.x = halfW >= reachW ? centre.x : Mathf.Clamp(target.x, centre.x - reachW + halfW, centre.x + reachW - halfW);
+            target.y = halfH >= reachH ? centre.y : Mathf.Clamp(target.y, centre.y - reachH + halfH, centre.y + reachH - halfH);
             target.z = landscapePosition.z;
 
             // Snap on the first frame and whenever following starts or stops, so a new match or a

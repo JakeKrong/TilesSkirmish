@@ -69,6 +69,32 @@ namespace TilesSkirmish
         /// </summary>
         const float MistHiding = 0.2f;
 
+        /// <summary>
+        /// What keeping a relic out of someone else's hands is worth, on top of what it gives the
+        /// bot itself. Without it a bot at full health with its skills ready saw nothing in a
+        /// relic at all, and let the fighter it was about to duel walk off with eight health.
+        /// </summary>
+        const float RelicDenial = 2f;
+
+        /// <summary>
+        /// Chance an enemy in sight who can step onto a ripening relic does, and that one already
+        /// standing on it stays. Its tile and its turn are public, so this is the one step in the
+        /// game a bot may expect of somebody for a reason other than being shot at.
+        /// </summary>
+        const float RelicLureStep = 0.55f;
+        const float RelicLureStay = 0.75f;
+
+        /// <summary>
+        /// Chance, per enemy the bot cannot account for, that one of them is on the relic's tile
+        /// as it ripens - what makes a blow thrown blind at that tile worth weighing - and the
+        /// most it will believe however many are unaccounted for.
+        /// </summary>
+        const float RelicGuessEach = 0.18f;
+        const float RelicGuessMost = 0.45f;
+
+        /// <summary>How likely a guard that is ready goes up against a blow from the next tile. See <see cref="RiposteRisk"/>.</summary>
+        const float GuardGuess = 0.3f;
+
         class Sighting
         {
             public int Cell;
@@ -146,6 +172,13 @@ namespace TilesSkirmish
         /// </summary>
         float unseenBlow;
 
+        /// <summary>
+        /// Enemies alive that the bot cannot see right now. The alive count is on everyone's top
+        /// bar, so this is something a player in the seat knows too: how many people are out
+        /// there that it has no line on.
+        /// </summary>
+        int unaccounted;
+
         Order best;
         float bestScore;
 
@@ -184,6 +217,7 @@ namespace TilesSkirmish
             unseenBlow = UnseenBlow(index);
             PickWander();
             MapSafety();
+            MapRelic();
             cornered = Cornered();
 
             best = new Order(OrderType.Wait, me.Cell);
@@ -229,6 +263,7 @@ namespace TilesSkirmish
             if (me.RevealTurns > 0) memory.Fog.RevealAround(map, me.RevealCell, 0);
 
             foes.Clear();
+            unaccounted = 0;
             for (int i = 0; i < match.Units.Count; i++)
             {
                 UnitState other = match.Units[i];
@@ -244,6 +279,8 @@ namespace TilesSkirmish
                 bool inSight = !hiddenNow && memory.Fog.IsVisible(other.Cell);
                 bool hidden = false;
                 Sighting seen;
+
+                if (!inSight) unaccounted++;
 
                 if (inSight)
                 {
@@ -486,10 +523,114 @@ namespace TilesSkirmish
             return least >= me.Hp;
         }
 
-        /// <summary>What ending the turn on <paramref name="cell"/> is expected to cost: the blows and the mist.</summary>
+        /// <summary>What ending the turn on <paramref name="cell"/> is expected to cost: the blows, the mist and any fire.</summary>
         float Peril(int cell, bool hidden)
         {
-            return ThreatAt(cell, hidden) + MistAt(cell);
+            return ThreatAt(cell, hidden) + MistAt(cell) + FireCost(cell, me.ActorNumber);
+        }
+
+        /// <summary>
+        /// What burning ground on <paramref name="cell"/> costs whoever <paramref name="actor"/>
+        /// is for ending this turn in it - nothing for its owner, nothing where the bot cannot see
+        /// the tile. A fire it has not seen it learns of as a person would, by walking into it.
+        /// </summary>
+        float FireCost(int cell, int actor)
+        {
+            if (match.Fires.Count == 0 || !memory.Fog.IsVisible(cell)) return 0f;
+
+            FireState fire = match.FireAt(cell);
+            if (fire == null || MatchController.IsFriendly(fire.OwnerActor, actor)) return 0f;
+            return fire.Damage;
+        }
+
+        int[] stepsToRelic = new int[0];
+
+        /// <summary>
+        /// Walking steps from every tile to the relic, or -1 where there is none or no path. The
+        /// same sweep as <see cref="MapSafety"/>, from one tile instead of many. Its tile and its
+        /// turn are announced to the whole room, so this is nothing the fog owes anyone.
+        /// </summary>
+        void MapRelic()
+        {
+            BattleMap map = match.Map;
+            if (stepsToRelic.Length != map.CellCount) stepsToRelic = new int[map.CellCount];
+            for (int cell = 0; cell < stepsToRelic.Length; cell++) stepsToRelic[cell] = -1;
+
+            if (!match.Relic.Present) return;
+
+            frontier.Clear();
+            stepsToRelic[match.Relic.Cell] = 0;
+            frontier.Enqueue(match.Relic.Cell);
+
+            while (frontier.Count > 0)
+            {
+                int cell = frontier.Dequeue();
+                int cx = map.X(cell), cy = map.Y(cell);
+
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int nx = cx + dx, ny = cy + dy;
+                        if ((dx == 0 && dy == 0) || !map.InBounds(nx, ny)) continue;
+
+                        int next = map.Index(nx, ny);
+                        if (stepsToRelic[next] >= 0 || !map.IsPassable(next)) continue;
+
+                        stepsToRelic[next] = stepsToRelic[cell] + 1;
+                        frontier.Enqueue(next);
+                    }
+            }
+        }
+
+        /// <summary>
+        /// What lifting the relic would be worth to this bot, in hit points: the health it would
+        /// actually gain, the turns of cooldown it would get back, and keeping both from whoever
+        /// else was going to have them.
+        /// </summary>
+        float RelicWorth()
+        {
+            float gain = Mathf.Max(0, Mathf.Min(match.relicHeal, def.MaxHp + match.relicHeal - me.Hp));
+
+            float skills = 0f;
+            for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
+            {
+                SkillDef skill = def.SkillAt(slot);
+                if (skill != null) skills += me.Cooldowns[slot] * (skill.Damage > 0 ? 1f : 0.5f);
+            }
+            return gain + skills + RelicDenial;
+        }
+
+        /// <summary>
+        /// What ending the turn on <paramref name="cell"/> does for the bot's chances at the relic.
+        ///
+        /// While it is still rising the only thing that matters is being able to arrive on time,
+        /// so every tile from which the bot still can is worth the same - it does not have to walk
+        /// straight at a tile the whole room is watching, only stay within reach of it. On the
+        /// turn it ripens, and after, the tile itself is worth the relic less what standing on a
+        /// publicly announced square is expected to cost.
+        /// </summary>
+        float RelicPull(int cell)
+        {
+            int left = match.RelicTurnsLeft;
+            if (left < 0) return 0f;
+
+            int steps = stepsToRelic[cell];
+            if (steps < 0) return 0f;
+
+            float worth = RelicWorth();
+
+            if (left <= 1)
+            {
+                if (steps > 0) return worth * 0.3f / steps;
+
+                // The heat: every enemy with no better target knows this tile and this turn.
+                float heat = 1.5f + unaccounted * 1.2f;
+                return worth - heat * (0.5f + (1f - hpFrac) * 1.2f);
+            }
+
+            // Orders left after this one, against steps still to walk.
+            int late = steps - (left - 1);
+            return late <= 0 ? worth * 0.45f : worth * 0.45f / (1 + late);
         }
 
         /// <summary>
@@ -526,7 +667,10 @@ namespace TilesSkirmish
             // to a bot that is cornered. That little could be the whole difference once a Volley was
             // ready: every tile one step away is still inside its square, so moving looked no safer
             // than standing, the heal tipped it, and a hurt bot held still to be shot.
-            float heal = cornered ? 0f : Mathf.Min(match.waitHeal, def.MaxHp - me.Hp);
+            //
+            // Never below nothing: a relic can carry a bot past its maximum, and "recover minus
+            // three" would have made holding look like a wound.
+            float heal = cornered ? 0f : Mathf.Max(0, Mathf.Min(match.waitHeal, def.MaxHp - me.Hp));
             float threat = ThreatAt(me.Cell, false);
             float score = Position(me.Cell, 1f, false) + heal * (threat > 0f ? 0.3f : 1.1f - hpFrac * 0.5f);
             Offer(OrderType.Wait, me.Cell, score);
@@ -546,11 +690,15 @@ namespace TilesSkirmish
             float stay = Position(me.Cell, 1f, false) + AmbushBonus();
             float chance = me.Hidden ? AmbushHitChance : HitChance;
 
+            // What the blow is actually worth out of hiding - the resolver's own rounding, so a
+            // bot never expects a kill the ambush falls a point short of.
+            int blow = me.Hidden ? def.AmbushDamage : def.AttackDamage;
+
             match.CellsForOrder(me, OrderType.Attack, candidates);
             for (int i = 0; i < candidates.Count; i++)
             {
                 int target = candidates[i];
-                float value = StrikeValue(target, def.AttackDamage, CoverRule.AlongTheLine, chance);
+                float value = StrikeValue(target, blow, CoverRule.AlongTheLine, chance) - RiposteRisk(target);
 
                 // Sword Cleave: the two flanking tiles take the same blow. Asked of the ring the
                 // resolver walks, so a bot never counts a flank the swing will not reach.
@@ -566,9 +714,47 @@ namespace TilesSkirmish
                         }
                 }
 
+                // Only a blow with somebody to land on. A blade that finds its tile empty carries
+                // the bot onto it, so priced for the press alone an attack on bare ground was a
+                // slower way to walk - and bots "attacked" empty tiles all match to get about.
                 if (value <= 0f) continue;
-                Offer(OrderType.Attack, target, stay + value);
+
+                // With someone to swing at, the press is the other half of the same order:
+                // swinging at a foe who is likely to step away is also how to stay on them.
+                Offer(OrderType.Attack, target, stay + value + PressValue(target, stay - AmbushBonus()));
             }
+        }
+
+        /// <summary>
+        /// What being carried onto <paramref name="target"/> is worth, at the chance the blow finds
+        /// it empty: the difference between ending the turn there and ending it here, which is
+        /// <paramref name="here"/>. Negative when the tile is a worse place to stand - the press is
+        /// not a choice, so a blow that would drag the bot somewhere bad is a worse blow.
+        ///
+        /// Asked of the resolver's own <see cref="MatchController.HarmAt"/>, so a bot never counts
+        /// on a press the turn refuses.
+        /// </summary>
+        float PressValue(int target, float here)
+        {
+            BattleMap map = match.Map;
+            if (!def.Presses || map.Distance(me.Cell, target) > 1 || !map.IsPassable(target)) return 0f;
+            if (match.HarmAt(target, me.ActorNumber) && !match.HarmAt(me.Cell, me.ActorNumber)) return 0f;
+
+            float held = 0f;
+            for (int i = 0; i < foes.Count; i++) held += Whereabouts(foes[i], target);
+
+            float empty = Mathf.Clamp01(1f - held);
+            if (empty <= 0f) return 0f;
+
+            float there = Position(target, 1f, false);
+
+            // Pressed onto a ripening relic's tile, the bot holds it but arrived after the blows,
+            // which is too late to lift it this turn - so most of what the tile is worth to a
+            // walker is not on offer to a presser.
+            if (match.Relic.Present && target == match.Relic.Cell && match.RelicTurnsLeft <= 1)
+                there -= Mathf.Max(0f, RelicPull(target)) * 0.6f;
+
+            return empty * (there - here);
         }
 
         void ConsiderSkill(int slot)
@@ -593,7 +779,7 @@ namespace TilesSkirmish
                 {
                     float threat = ThreatAt(me.Cell, false);
                     if (threat <= 0f) return;
-                    Offer(order, me.Cell, Position(me.Cell, 0.5f, false) - cost);
+                    Offer(order, me.Cell, Position(me.Cell, 0.5f, false) - cost + RiposteHope(skill));
                     return;
                 }
 
@@ -616,6 +802,12 @@ namespace TilesSkirmish
                         float value = 0f;
                         for (int c = 0; c < area.Count; c++)
                             value += StrikeValue(area[c], skill.Damage, skill.Cover, BlastHitChance);
+
+                        // Ground left burning is worth a little past the blast itself: whoever it
+                        // caught has to leave or pay again, and whoever it missed has fewer tiles
+                        // to step to. Scaled off the blast's own value, so a fire on nobody is
+                        // still worth nothing.
+                        if (skill.Burns) value *= 1f + 0.08f * skill.Linger;
 
                         if (value > 0f) Offer(order, centre, stay + value);
                     }
@@ -743,9 +935,91 @@ namespace TilesSkirmish
                 if (dealt <= 0) continue;
 
                 value += odds * Mathf.Min(dealt, foes[i].Unit.Hp);
-                if (dealt >= foes[i].Unit.Hp) value += odds * KillBonus;
+
+                // A kill is worth the kill and the heart taken from it.
+                if (dealt >= foes[i].Unit.Hp)
+                    value += odds * (KillBonus + Mathf.Max(0, Mathf.Min(match.killHeal, def.MaxHp - me.Hp)));
             }
+
+            // And the one tile worth a blow at nobody: the relic's, on the turn it ripens.
+            float guess = RelicGuess(cell);
+            if (guess > 0f) value += guess * match.DamageAfterCover(damage, me.Cell, cell, cover, false);
+
             return cornered ? value * CorneredStrike : value;
+        }
+
+        /// <summary>
+        /// The chance somebody the bot cannot see is standing on <paramref name="cell"/> when the
+        /// blows land, for the one reason it may suppose so: the cell is the relic's and this is
+        /// the turn it can be lifted. Nothing where the bot can see the tile and every tile beside
+        /// it - nobody out of its sight can then reach it in a step.
+        ///
+        /// This is the blind shot a relic exists to invite, taken on the same knowledge a player
+        /// has: where the relic is, when it ripens, and how many fighters are still unaccounted for.
+        /// </summary>
+        float RelicGuess(int cell)
+        {
+            if (unaccounted <= 0 || !match.Relic.Present || cell != match.Relic.Cell) return 0f;
+
+            int left = match.RelicTurnsLeft;
+            if (left > 1) return 0f;
+
+            BattleMap map = match.Map;
+            int cx = map.X(cell), cy = map.Y(cell);
+            bool watched = true;
+
+            for (int dy = -1; dy <= 1 && watched; dy++)
+                for (int dx = -1; dx <= 1 && watched; dx++)
+                {
+                    int nx = cx + dx, ny = cy + dy;
+                    if (map.InBounds(nx, ny) && !memory.Fog.IsVisible(map.Index(nx, ny))) watched = false;
+                }
+
+            return watched ? 0f : Mathf.Min(RelicGuessMost, RelicGuessEach * unaccounted);
+        }
+
+        /// <summary>
+        /// What striking <paramref name="target"/> from the next tile risks having turned back on
+        /// the bot: a foe it can see there, whose guard is ready and answers blows. Weighed at a
+        /// guess, because the guard is given the same instant as the blow.
+        /// </summary>
+        float RiposteRisk(int target)
+        {
+            if (match.Map.Distance(me.Cell, target) > 1) return 0f;
+
+            for (int i = 0; i < foes.Count; i++)
+            {
+                if (foes[i].Age != 0 || foes[i].Hidden || foes[i].Cell != target) continue;
+
+                int riposte = foes[i].Def.RiposteDamage;
+                if (riposte <= 0) return 0f;
+
+                for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
+                {
+                    SkillDef skill = foes[i].Def.SkillAt(slot);
+                    if (skill != null && skill.Kind == SkillKind.SelfGuard
+                        && MatchController.SkillReady(foes[i].Unit, slot))
+                        return GuardGuess * riposte;
+                }
+            }
+            return 0f;
+        }
+
+        /// <summary>
+        /// What the bot's guard may turn back this turn: every enemy in sight on a neighbouring
+        /// tile that fights at arm's length, at the chance it swings. Small beside the halving
+        /// itself, and the reason a Knight with someone at its elbow braces a turn sooner.
+        /// </summary>
+        float RiposteHope(SkillDef guard)
+        {
+            if (guard.Riposte <= 0) return 0f;
+
+            float hope = 0f;
+            for (int i = 0; i < foes.Count; i++)
+                if (foes[i].Age == 0 && !foes[i].Hidden && foes[i].Def.AttackRange <= 1
+                    && match.Map.Distance(foes[i].Cell, me.Cell) <= 1)
+                    hope += HitChance * 0.5f * guard.Riposte;
+            return hope;
         }
 
         /// <summary>
@@ -760,6 +1034,35 @@ namespace TilesSkirmish
         /// a player leading a shot is reasoning.
         /// </summary>
         float Whereabouts(Foe foe, int cell)
+        {
+            // A relic ripening within its step is a reason to be on that tile that has nothing to
+            // do with the bot, so it is weighed first and everything else shares what is left.
+            float lure = RelicLure(foe);
+            if (lure <= 0f) return Drift(foe, cell);
+
+            float rest = (1f - lure) * Drift(foe, cell);
+            return cell == match.Relic.Cell ? lure + rest : rest;
+        }
+
+        /// <summary>
+        /// The chance <paramref name="foe"/> ends this turn on the relic's tile because it is the
+        /// relic's tile: in sight, on it or a step from it, on the turn it can be lifted or after.
+        /// </summary>
+        float RelicLure(Foe foe)
+        {
+            if (foe.Hidden || foe.Age > 0 || !match.Relic.Present) return 0f;
+
+            int left = match.RelicTurnsLeft;
+            if (left > 1) return 0f;
+
+            int relic = match.Relic.Cell;
+            if (foe.Cell == relic) return RelicLureStay;
+            if (match.Map.Distance(foe.Cell, relic) > foe.Def.MoveRange) return 0f;
+            return CouldStepTo(foe, relic, false) ? RelicLureStep : 0f;
+        }
+
+        /// <summary>Where a foe is likely to be with no relic to draw it - see <see cref="Whereabouts"/>.</summary>
+        float Drift(Foe foe, int cell)
         {
             BattleMap map = match.Map;
 
@@ -824,6 +1127,11 @@ namespace TilesSkirmish
         {
             if (!match.Map.IsPassable(cell)) return false;
             if (keepsSafe && MistAt(cell) > 0f) return false;
+
+            // Nor into somebody else's fire, for the reason it does not dodge into the mist: that
+            // trades a blow that might land for one that will. This is the whole use of burning
+            // ground - fewer tiles to step to is a fighter who can be read.
+            if (keepsSafe && FireCost(cell, foe.Unit.ActorNumber) > 0f) return false;
             int occupant = match.UnitAt(cell);
             return occupant < 0 || match.Units[occupant] == foe.Unit;
         }
@@ -881,6 +1189,17 @@ namespace TilesSkirmish
                 if (margin < wanted) score -= (wanted - margin) * 1.5f;
             }
 
+            // ---- burning ground: certain, like the mist, and it is gone in a turn or two
+            float fire = FireCost(cell, me.ActorNumber);
+            if (fire > 0f)
+            {
+                score -= fire * 1.6f;
+                if (fire >= me.Hp) score -= 25f;
+            }
+
+            // ---- the relic, if one is rising or lying
+            score += RelicPull(cell);
+
             // ---- danger: fear grows as health drops
             float threat = ThreatAt(cell, hidden) * threatScale;
             score -= threat * (0.5f + (1f - hpFrac) * 1.2f);
@@ -920,7 +1239,8 @@ namespace TilesSkirmish
                 // closed on them.
                 if (distance <= def.AttackRange)
                 {
-                    int dealt = match.DamageAfterCover(def.AttackDamage, cell, foe.Cell, CoverRule.AlongTheLine, false);
+                    int blow = hidden ? def.AmbushDamage : def.AttackDamage;
+                    int dealt = match.DamageAfterCover(blow, cell, foe.Cell, CoverRule.AlongTheLine, false);
                     float nerve = hidden || cornered ? 1.2f : 0.4f + hpFrac * 0.6f;
                     score += dealt * 0.6f * nerve * (foe.Age == 0 ? 1f : 0.5f);
                 }

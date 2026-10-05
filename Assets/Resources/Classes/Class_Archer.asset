@@ -15,7 +15,7 @@ MonoBehaviour:
   Id: 1
   Name: Archer
   Blurb: Long sight, longer reach.
-  MaxHp: 22
+  MaxHp: 24
   MoveRange: 1
   AttackRange: 5
   AttackDamage: 8
@@ -31,6 +31,13 @@ MonoBehaviour:
     Damage: 7
     Cover: 1
     Cooldown: 3
+    Shove: 0
+    Linger: 0
+    LingerDamage: 0
+    Ambush: 0
+    Riposte: 0
+    PoseAs: 0
+    Look: 0
     Icon: {fileID: 21300000, guid: 4cabc61f508919b4bba482f46a375f6b, type: 3}
     Sound: 5
   - Name: Scouting Bird
@@ -43,6 +50,13 @@ MonoBehaviour:
     Damage: 0
     Cover: 0
     Cooldown: 3
+    Shove: 0
+    Linger: 0
+    LingerDamage: 0
+    Ambush: 0
+    Riposte: 0
+    PoseAs: 0
+    Look: 0
     Icon: {fileID: 21300000, guid: 37ef43a9ba6ff1b499e0e55625f15b0b, type: 3}
     Sound: 0
   Passive: 0
@@ -52,6 +66,7 @@ MonoBehaviour:
   IdlePose: {fileID: 21300000, guid: 2f9250124a19b74479dc27a7fb61dd0a, type: 3}
   AttackPose: {fileID: 21300000, guid: 5bf2a5f6835802747899016c2011fc2d, type: 3}
   GuardPose: {fileID: 21300000, guid: 8844d0387582afd40bc31c455d683a35, type: 3}
+  CastPose: {fileID: 0}
   Projectile: {fileID: 0}
   ProjectileTint: {r: 1, g: 1, b: 1, a: 1}
   AttackSound: 0

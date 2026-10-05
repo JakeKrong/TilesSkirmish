@@ -173,6 +173,10 @@ namespace TilesSkirmish
             public int mistEveryTurns = 3;
             public int mistDamage = 5;
             public int finalMistRadius = 0;
+            public int relicEveryTurns = 5;
+            public int relicWarmTurns = 3;
+            public int relicHeal = 8;
+            public int killHeal = 5;
         }
 
         [Tooltip("Copied from the Match object by TilesSkirmish/Rebuild How To Play. Re-run it after " +
@@ -864,6 +868,17 @@ namespace TilesSkirmish
             return string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " and " + names[names.Count - 1];
         }
 
+        /// <summary>The public classes passing <paramref name="test"/>, named and joined as a sentence wants them.</summary>
+        static string ClassesWhere(System.Func<ClassDef, bool> test)
+        {
+            var names = new List<string>();
+            foreach (ClassDef def in PublicClasses())
+                if (test(def)) names.Add(Ink.Loud(Ink.Cool, def.Name));
+
+            if (names.Count <= 1) return names.Count == 1 ? names[0] : string.Empty;
+            return string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " or " + names[names.Count - 1];
+        }
+
         /// <summary>The first public skill of a kind, with the class holding it, or null.</summary>
         static SkillDef FindSkill(SkillKind kind, out ClassDef owner)
         {
@@ -905,17 +920,32 @@ namespace TilesSkirmish
                           + Count(ClassLibrary.PublicCount) + " classes with its own weapon and skills. There "
                           + "are no teams: everyone else on the board is an enemy.");
             sb.AppendLine();
+            // Kept to three lines: this column holds about four sections of this length and no
+            // more, and a fifth ran on under the page buttons. What a kill gives back is said
+            // here rather than under a heading of its own for that reason.
             sb.Append(Heading("LAST ONE STANDING"));
-            sb.AppendLine("The match ends when a single fighter is left alive. Outfight the others, outlast "
-                          + "them, or simply be the one still standing when the mist has taken the rest.");
+            sb.AppendLine("The match ends when a single fighter is left alive"
+                          + (guideRules.killHeal > 0
+                              ? ", and felling one gives you back " + Ink.Loud(Ink.Good, guideRules.killHeal.ToString()) + " health"
+                              : string.Empty)
+                          + ". If the last blows fell everyone at once, whoever was hurt least is left standing.");
             sb.AppendLine();
             sb.Append(Heading("THE MIST CLOSES IN"));
             sb.AppendLine("Safe ground shrinks as the match goes on, and standing outside it costs health every "
                           + "turn - so everyone is driven toward the middle, and toward each other.");
-            sb.AppendLine();
-            sb.Append(Heading("NOBODY WAITS THEIR TURN"));
-            sb.Append("Every player gives an order in the same " + Seconds(guideRules.turnSeconds)
-                      + "-second window, and all of them resolve at " + Ink.Bold("the same instant") + ".");
+
+            // Only while the Match object fields them: with relics switched off, the page must not
+            // promise one.
+            if (guideRules.relicEveryTurns > 0)
+            {
+                sb.AppendLine();
+                sb.Append(Heading("RELICS"));
+                sb.Append("Every " + Count(guideRules.relicEveryTurns) + " turns a relic rises on a tile "
+                          + Ink.Bold("everyone is told about") + ", " + Count(guideRules.relicWarmTurns)
+                          + " turns ahead. Stand on it as it ripens for "
+                          + Ink.Loud(Ink.Good, "+" + guideRules.relicHeal) + " health, past your limit, and every "
+                          + "skill ready - with the whole field knowing where to aim.");
+            }
 
             return new GuidePage
             {
@@ -967,20 +997,31 @@ namespace TilesSkirmish
                                              || s.Kind == SkillKind.Vanish);
 
             var sb = new StringBuilder();
-            sb.Append(Heading("ONE ORDER, THEN A TILE"));
+            // Four sections, and this column holds no more: the first two used to be separate and
+            // were folded together to make room for the blade's, which ran on under the page
+            // buttons as a fifth. Look at the page after editing it - the text does not shrink.
+            sb.Append(Heading("ONE ORDER, THEN EVERYONE AT ONCE"));
             sb.AppendLine("Each turn you have " + Seconds(guideRules.turnSeconds) + " seconds to pick an order and "
-                          + "the tile to aim it at. Give no order and your fighter holds.");
-            sb.AppendLine();
-            sb.Append(Heading("EVERYONE AT ONCE"));
-            sb.AppendLine("When the clock runs out, every order resolves together, always in the same "
-                          + "sequence: guards go up, fighters move, attacks and skills land, the mist bites.");
+                          + "the tile to aim it at; give none and your fighter holds. Then every order resolves "
+                          + "together: guards go up, fighters move, attacks and skills land, the mist bites.");
             sb.AppendLine();
             sb.Append(Heading("MOVES ALWAYS COME FIRST"));
             sb.AppendLine("Every fighter finishes moving before " + Ink.Bold("any attack or skill lands")
                           + (travel.Length > 0 ? " - " + travel + " included" : string.Empty)
-                          + ". A blow strikes whoever stands on its tile once the moving is done: step off "
-                          + "and it hits empty ground, step on and it hits you. Damage is dealt all at once, "
-                          + "so a fighter who falls still lands their own blow.");
+                          + ". Step off a tile and the blow hits empty ground; step on and it hits you. "
+                          + "A fighter who falls still lands their own blow.");
+
+            // Named by who actually does it, read off the classes, so the sentence goes if no
+            // class fights at arm's length and never lists one that does not.
+            string pressing = ClassesWhere(d => d.Presses);
+            if (pressing.Length > 0)
+            {
+                sb.AppendLine();
+                sb.Append(Heading("A BLADE FOLLOWS"));
+                sb.AppendLine("A blow at arm's length that finds its tile empty " + Ink.Bold("carries the striker "
+                              + "onto it") + ": step back from the " + pressing + " and you dodge the blow, not the "
+                              + "fighter. Nobody is carried into the mist or a fire.");
+            }
             sb.AppendLine();
             sb.Append(Heading("TWO FIGHTERS, ONE TILE"));
             sb.Append("If both step into the same tile, the higher " + Ink.Bold("Strength") + " takes it and the "
@@ -1116,9 +1157,17 @@ namespace TilesSkirmish
             }
 
             var left = new StringBuilder();
+            // Every battlefield the generator can grow, by the names it gives them, so a sixth
+            // added there is a sixth named here.
+            var fields = new List<string>();
+            for (int theme = 0; theme < BattleMap.ThemeCount; theme++)
+                fields.Add(Ink.Loud(Ink.Warn, BattleMap.ThemeName((MapTheme)theme)));
+
             left.Append(Heading("EVERY FIELD IS DIFFERENT"));
-            left.AppendLine("Each match lays out a fresh field from these kinds of ground. Nobody can cross a crag "
-                            + "or water, so the paths between them matter.");
+            left.AppendLine("Each match is fought over one of " + Count(BattleMap.ThemeCount) + " kinds of country - "
+                            + string.Join(", ", fields.GetRange(0, fields.Count - 1).ToArray()) + " or "
+                            + fields[fields.Count - 1] + " - laid out afresh from these kinds of ground. Nobody "
+                            + "can cross a crag or water, but any ground you can stand on, you can walk to.");
             left.AppendLine();
             left.Append(Heading("HIDING IN THE WOODS"));
             left.Append("Woods block the view through them, and an enemy standing in the woods is drawn faded "
@@ -1780,8 +1829,12 @@ namespace TilesSkirmish
 
         static string AttackText(ClassDef def)
         {
-            return Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
-                   + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
+            string numbers = Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
+                             + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
+
+            // What the attack does besides its numbers, from the rule rather than typed here.
+            string press = def.PressClause();
+            return press.Length > 0 ? numbers + "\n" + Ink.Tint(Ink.Mute, press) : numbers;
         }
 
         /// <summary>Fills one row and returns the next free index, or the same index if the sheet is full.</summary>

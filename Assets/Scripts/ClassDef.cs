@@ -146,6 +146,63 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// How much harder, in percent, this class's blow lands out of hiding - its Vanish skill's
+        /// <see cref="SkillDef.Ambush"/>, or 0 for a class that cannot hide or gains nothing by it.
+        /// Asked of the class because the blow is not the skill: the hiding was cast turns ago, and
+        /// what is being struck is a plain attack.
+        /// </summary>
+        public int AmbushPercent
+        {
+            get
+            {
+                for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
+                {
+                    SkillDef skill = SkillAt(slot);
+                    if (skill != null && skill.Kind == SkillKind.Vanish && skill.Ambush > 0) return skill.Ambush;
+                }
+                return 0;
+            }
+        }
+
+        /// <summary>What this class's guard turns back on an adjacent attacker - its SelfGuard skill's <see cref="SkillDef.Riposte"/>, or 0.</summary>
+        public int RiposteDamage
+        {
+            get
+            {
+                for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
+                {
+                    SkillDef skill = SkillAt(slot);
+                    if (skill != null && skill.Kind == SkillKind.SelfGuard && skill.Riposte > 0) return skill.Riposte;
+                }
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// Whether this class presses its attack: a blow at arm's length that finds its tile empty
+        /// carries the striker onto it. A fact about reach rather than a field to tick, like
+        /// <see cref="AttackCue"/> - a sword presses and a bow does not, whoever is holding it.
+        /// See MatchController.ResolvePress.
+        /// </summary>
+        public bool Presses { get { return AttackRange <= 1; } }
+
+        /// <summary>
+        /// The attack row's line about pressing, or empty for a class that does not. Worded here
+        /// for the reason <see cref="PassiveText"/> is: it is a real rule, and the sheet should
+        /// say it from the thing that decides it.
+        /// </summary>
+        public string PressClause()
+        {
+            return Presses ? "A blow that finds its tile empty carries you onto it." : string.Empty;
+        }
+
+        /// <summary>The attack's damage when struck from hiding, rounded as the resolver rounds it.</summary>
+        public int AmbushDamage
+        {
+            get { return Mathf.RoundToInt(AttackDamage * (100 + AmbushPercent) / 100f); }
+        }
+
+        /// <summary>
         /// The board sprite for a pose, falling back so a gap never renders nothing. Cast falls to
         /// Attack rather than straight to Idle: a class throwing something with no art for it
         /// should look like it is doing *something*, and standing idle mid-blow reads as a bug.

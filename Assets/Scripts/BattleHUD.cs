@@ -995,7 +995,13 @@ namespace TilesSkirmish
                 inspectTitleText.text = string.Empty;
                 inspectTerrainIcon.enabled = false;
                 inspectTerrainText.text = Ink.Tint(Ink.Mute, TouchFirst ? "Tap a tile or skill" : "Hover a tile or skill");
-                inspectTraitsText.text = string.Empty;
+
+                // With nothing to describe, the panel says which field this is. It is said once at
+                // the horns and the log moves on; this is where it can still be found on turn nine.
+                inspectTraitsText.text = match.Map == null
+                    ? string.Empty
+                    : Ink.Loud(Ink.Warn, Capitalised(BattleMap.ThemeName(match.Map.Theme))) + "\n"
+                      + Ink.Tint(Ink.Mute, BattleMap.ThemeLine(match.Map.Theme));
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
                 ShowStatRow(false);
@@ -1021,7 +1027,7 @@ namespace TilesSkirmish
             {
                 inspectTerrainIcon.enabled = false;
                 inspectTerrainText.text = Ink.Loud(Ink.Mute, "Unscouted");
-                inspectTraitsText.text = Ink.Tint(Ink.Mute, "You have not seen this ground.");
+                inspectTraitsText.text = Ink.Tint(Ink.Mute, "You have not seen this ground.") + FieldLines(cell);
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
 
@@ -1047,9 +1053,54 @@ namespace TilesSkirmish
                 builder.AppendLine();
                 builder.Append(Ink.Loud(Ink.Bad, "In the mists - takes damage"));
             }
+            builder.Append(FieldLines(cell));
             inspectTraitsText.text = builder.ToString();
 
             DescribeOccupant(cell);
+        }
+
+        /// <summary>
+        /// What lies on a tile besides its terrain, each on a line of its own and starting with a
+        /// line break: a relic, and ground left burning.
+        ///
+        /// The two obey the fog differently, and on purpose. A relic's tile and turn are announced
+        /// to the whole room, so it is described even on ground the reader has never seen - a
+        /// panel that went quiet about it there would be withholding something the log had just
+        /// said. A fire is an effect like any other: described only while the tile is in sight.
+        ///
+        /// The numbers are the Match object's own and the fire's own, so neither can drift from
+        /// what the turn does.
+        /// </summary>
+        string FieldLines(int cell)
+        {
+            string lines = string.Empty;
+
+            if (match.Relic != null && match.Relic.Present && match.Relic.Cell == cell)
+            {
+                int left = match.RelicTurnsLeft;
+                lines += "\n" + Ink.Loud(Ink.Relic, left <= 0 ? "Relic - end a turn here to take it"
+                             : left == 1 ? "Relic - taken by whoever stands here as this turn ends"
+                             : "Relic - can be taken in " + left + " turns")
+                         + "\n" + Ink.Tint(Ink.Mute, "Gives ") + Ink.Loud(Ink.Good, "+" + match.relicHeal)
+                         + Ink.Tint(Ink.Mute, " health, past your limit, and readies every skill");
+            }
+
+            FireState fire = match.Fog == null || match.Fog.IsVisible(cell) ? match.FireAt(cell) : null;
+            if (fire != null)
+            {
+                bool yours = MatchController.IsFriendly(fire.OwnerActor, match.LocalActorNumber);
+                lines += "\n" + Ink.Loud(yours ? Ink.Warn : Ink.Bad, yours ? "Your fire - " : "Burning - ")
+                         + Ink.Loud(Ink.Bad, fire.Damage.ToString())
+                         + Ink.Tint(Ink.Mute, (yours ? " to any enemy ending a turn here" : " if you end a turn here")
+                                              + (fire.Turns <= 1 ? ", then it is out" : ", " + fire.Turns + " turns left"));
+            }
+
+            return lines;
+        }
+
+        static string Capitalised(string text)
+        {
+            return string.IsNullOrEmpty(text) ? text : char.ToUpperInvariant(text[0]) + text.Substring(1);
         }
 
 

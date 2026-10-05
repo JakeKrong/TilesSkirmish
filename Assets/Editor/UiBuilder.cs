@@ -802,6 +802,10 @@ public static partial class UiBuilder
         rules.FindPropertyRelative("mistEveryTurns").intValue = match.zoneShrinkEveryTurns;
         rules.FindPropertyRelative("mistDamage").intValue = match.zoneBaseDamage;
         rules.FindPropertyRelative("finalMistRadius").intValue = match.finalZoneRadius;
+        rules.FindPropertyRelative("relicEveryTurns").intValue = match.relicEveryTurns;
+        rules.FindPropertyRelative("relicWarmTurns").intValue = match.relicWarmTurns;
+        rules.FindPropertyRelative("relicHeal").intValue = match.relicHeal;
+        rules.FindPropertyRelative("killHeal").intValue = match.killHeal;
         so.ApplyModifiedPropertiesWithoutUndo();
 
         EditorSceneManager.CloseScene(game, true);
@@ -1781,6 +1785,15 @@ public static partial class UiBuilder
             // wind-up read as an ember thrown up rather than as lightning being wound.
             viewSo.FindProperty("sparkSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_spark.png");
+
+            // What lies on the field: the relic, the light it stands in, and the flame burning
+            // ground is drawn in. Without these wired the relic is announced and never drawn.
+            viewSo.FindProperty("glowSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_glow.png");
+            viewSo.FindProperty("flameSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_flame.png");
+            viewSo.FindProperty("relicSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_relic.png");
 
             // birdFlapRate changed meaning from frames-per-second to wingbeats-per-second, so the
             // value already serialized into the scene needed restating. Eased off again since:

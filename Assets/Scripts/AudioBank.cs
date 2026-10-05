@@ -33,6 +33,11 @@ namespace TilesSkirmish
         public AudioClip bird;
         public AudioClip heal;
 
+        [Tooltip("A relic foretold, and a relic lifted. Both are heard by the whole room: the " +
+                 "relic's tile and its turn are announced to everyone, and so is its going.")]
+        public AudioClip relicRise;
+        public AudioClip relicTake;
+
         [Tooltip("The Warlock's two. Sourced rather than synthesised, so unlike every clip above " +
                  "these are not rebuilt by Regenerate Art and Audio - Wire Audio Bank still finds " +
                  "them by filename. Left empty they fall back inside AudioBank.Play rather than " +
@@ -104,6 +109,10 @@ namespace TilesSkirmish
         /// <summary>Played only for the player who recovered - see MatchController.PlayImpactSounds.</summary>
         public static void PlayHeal() { if (Instance != null) Play(Instance.heal, 1f, 0.6f); }
         public static void PlayMist() { if (Instance != null) Play(Instance.mist, 1f, 0.75f); }
+
+        /// <summary>Played straight, like the horns at the muster: a call is not a thing to wobble.</summary>
+        public static void PlayRelicRise() { if (Instance != null) Play(Instance.relicRise, 1f, 0.7f); }
+        public static void PlayRelicTake() { if (Instance != null) Play(Instance.relicTake, 1f, 0.8f); }
 
         /// <summary>The sound for an attack or skill, as named by its <see cref="SoundCue"/>.</summary>
         public static void Play(SoundCue cue)

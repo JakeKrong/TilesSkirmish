@@ -15,7 +15,7 @@ namespace TilesSkirmish
     /// per turn, resolves them all simultaneously, and broadcasts the resulting state. Everything
     /// travels as RaiseEvent rather than RPCs, so no scene PhotonView / ViewID is needed.
     /// </summary>
-    public class MatchController : MonoBehaviourPunCallbacks, IOnEventCallback
+    public partial class MatchController : MonoBehaviourPunCallbacks, IOnEventCallback
     {
         public static MatchController Instance { get; private set; }
 
@@ -49,6 +49,26 @@ namespace TilesSkirmish
         public int zoneBaseDamage = 5;
         public int waitHeal = 2;
 
+        [Header("Relics")]
+        [Tooltip("A relic can first be taken at the end of every turn whose number divides by this. " +
+                 "0 fields none. One lies on the field at a time: an unclaimed one stays where it " +
+                 "is and the next is not sent until it has gone.")]
+        public int relicEveryTurns = 5;
+
+        [Tooltip("How many orders everyone gets between a relic being foretold and it being taken, " +
+                 "the one on the turn it ripens included. Three is two steps and an arrival, which " +
+                 "is what lets a fighter three tiles off contest it rather than watch.")]
+        public int relicWarmTurns = 3;
+
+        [Tooltip("Health a relic gives. It may carry its taker past their maximum, by this much " +
+                 "and no further - so it is worth taking at full health, and never worth two.")]
+        public int relicHeal = 8;
+
+        [Header("Spoils")]
+        [Tooltip("Health recovered by whoever is credited with felling a fighter, up to their " +
+                 "maximum. The winner of a fight used to come out of it as the weakest on the board.")]
+        public int killHeal = 5;
+
         [Tooltip("One Photon hop's worth of slack, budgeted at both ends of the round trip: the " +
                  "host waits this long past the deadline for orders still in flight, and schedules " +
                  "playback to begin this long in the future so every client starts the animation " +
@@ -72,6 +92,12 @@ namespace TilesSkirmish
 
         /// <summary>Scouting birds on the field, at most one per player. See ResolveScouts.</summary>
         public List<BirdState> Birds { get; private set; }
+
+        /// <summary>The relic on the field, if one lies there. Never null. See ResolveRelic.</summary>
+        public RelicState Relic { get; private set; }
+
+        /// <summary>Ground left burning by a blast. See ResolveFires.</summary>
+        public List<FireState> Fires { get; private set; }
 
         public FogOfWar Fog { get; private set; }
         public int TurnNumber { get; private set; }
@@ -200,6 +226,53 @@ namespace TilesSkirmish
         public int[] TurnHealthChange { get; private set; }
 
         /// <summary>
+        /// Health each unit was given this turn by something other than holding - a relic, or
+        /// the heart taken from a kill - indexed like Units. Kept apart from
+        /// <see cref="TurnHealthChange"/> because it is a second event with its own cause, and
+        /// folded into one figure a fighter hit for seven while lifting a relic read "+1".
+        /// </summary>
+        public int[] TurnBoons { get; private set; }
+
+        /// <summary>
+        /// What happened to each unit this turn that the board has to draw and the cells and
+        /// health cannot say: <see cref="MarkAmbush"/> and the rest, or'd together. For the view
+        /// alone, like <see cref="ShovedOff"/>.
+        /// </summary>
+        public byte[] TurnMarks { get; private set; }
+
+        /// <summary>Struck a blow out of hiding that landed.</summary>
+        public const byte MarkAmbush = 1;
+
+        /// <summary>Turned a blow back from behind a guard.</summary>
+        public const byte MarkRiposte = 2;
+
+        /// <summary>Took a relic.</summary>
+        public const byte MarkRelic = 4;
+
+        /// <summary>Took heart from felling someone.</summary>
+        public const byte MarkSecondWind = 8;
+
+        /// <summary>Was burned by ground left burning, rather than by the blast that lit it.</summary>
+        public const byte MarkBurned = 16;
+
+        /// <summary>Was left standing on a last breath when every remaining fighter fell together.</summary>
+        public const byte MarkLastBreath = 32;
+
+        public bool Marked(int index, byte mark)
+        {
+            return TurnMarks != null && index >= 0 && index < TurnMarks.Length && (TurnMarks[index] & mark) != 0;
+        }
+
+        /// <summary>
+        /// The tile a relic left the field from in the turn now playing, or -1, and the unit that
+        /// took it - -1 when the mist did. The relic itself is already gone from
+        /// <see cref="Relic"/> by the time the turn is drawn, and the view needs somewhere to
+        /// play it leaving.
+        /// </summary>
+        public int RelicGoneFrom { get; private set; }
+        public int RelicTakenBy { get; private set; }
+
+        /// <summary>
         /// Whether a unit was alive when the turn now playing began. Only meaningful during
         /// playback; the view asks it so a unit that fell on some earlier turn is not drawn back
         /// onto its death tile just because it is still in the start-of-turn snapshot.
@@ -216,6 +289,9 @@ namespace TilesSkirmish
         bool swingPlayed;
         bool impactPlayed;
         bool shovePlayed;
+
+        /// <summary>A relic was foretold by the turn now playing, so its horn is owed when planning opens.</summary>
+        bool relicRose;
 
         /// <summary>
         /// The safe radius as this turn's planning opened, and whether the result closed it. A
@@ -252,6 +328,18 @@ namespace TilesSkirmish
         /// <see cref="Strike"/> is the one place that knows who hit whom.
         /// </summary>
         int[] blowsBy;
+
+        /// <summary>
+        /// The turn's <see cref="TurnMarks"/> and <see cref="TurnBoons"/> while they are being
+        /// written, and what each unit's blows gain this turn for having been struck out of hiding
+        /// (percent; 0 for everyone seen). Set only while the host resolves, like blowsBy.
+        /// </summary>
+        byte[] turnMarks;
+        int[] turnBoons;
+        int[] strikeBonus;
+
+        /// <summary>Who was carried onto a new tile by pressing this turn - see <see cref="ResolveRelic"/> for why it is kept.</summary>
+        bool[] pressedOnto;
 
         /// <summary>
         /// What blows - not the mist - took from each unit on the turn just resolved, indexed like
@@ -327,6 +415,10 @@ namespace TilesSkirmish
             bots = new BotBrain(this);
             Units = new List<UnitState>();
             Birds = new List<BirdState>();
+            Relic = new RelicState();
+            Fires = new List<FireState>();
+            RelicGoneFrom = -1;
+            RelicTakenBy = -1;
             HighlightCells = new List<int>();
             HitCells = new List<int>();
             Phase = MatchPhase.Waiting;
@@ -561,8 +653,14 @@ namespace TilesSkirmish
             {
                 Phase = MatchPhase.Planning;
                 warned = false;
+
+                // As the planning window it is announced for opens, with the log line that says
+                // where - not on the beat the blows landed, where it would be one more sound in
+                // the busiest moment of the turn and about none of it.
+                if (relicRose) AudioBank.PlayRelicRise();
             }
 
+            relicRose = false;
             hud.Refresh();
             RenderNow();
         }
@@ -599,8 +697,13 @@ namespace TilesSkirmish
             // Two allowances a turn: one waiting for stragglers, one leading into playback.
             float perTurn = planningSeconds + resolveSeconds + latencyAllowanceMs * 2 / 1000f;
             int seconds = Mathf.RoundToInt(TurnNumber * perTurn + openingGraceSeconds);
-            sb.Append("TilesSkirmish ").Append(Application.version)
-              .Append(" - ").Append(Units.Count).Append(Units.Count == 1 ? " player, " : " players, ")
+            sb.Append("TilesSkirmish ").Append(Application.version);
+
+            // Which field it was fought on, because "the Mage won" and "the Mage won in the
+            // Deepwood" are different findings.
+            if (Map != null) sb.Append(" - ").Append(BattleMap.ThemeName(Map.Theme));
+
+            sb.Append(" - ").Append(Units.Count).Append(Units.Count == 1 ? " player, " : " players, ")
               .Append(TurnNumber).Append(TurnNumber == 1 ? " turn" : " turns")
               .Append(" (~").Append(seconds / 60).Append("m").Append(seconds % 60).Append("s)");
 
@@ -675,7 +778,7 @@ namespace TilesSkirmish
         public string MatchTallies()
         {
             var sb = new StringBuilder();
-            AppendTallyRow(sb, "", "Dealt", "Taken", "Kills");
+            AppendTallyRow(sb, "", "Dealt", "Taken", "Kills", "Relics");
 
             int[] order = StandingOrder();
             for (int k = 0; k < order.Length; k++)
@@ -683,15 +786,16 @@ namespace TilesSkirmish
                 UnitState unit = Units[order[k]];
                 sb.Append('\n');
                 AppendTallyRow(sb, unit.Nick, unit.DamageDealt.ToString(),
-                    unit.DamageTaken.ToString(), unit.Kills.ToString());
+                    unit.DamageTaken.ToString(), unit.Kills.ToString(), unit.Relics.ToString());
             }
             return sb.ToString();
         }
 
-        static void AppendTallyRow(StringBuilder sb, string name, string dealt, string taken, string kills)
+        static void AppendTallyRow(StringBuilder sb, string name, string dealt, string taken, string kills,
+            string relics)
         {
             sb.Append("  ").Append(name.PadRight(20)).Append(dealt.PadLeft(6))
-              .Append(taken.PadLeft(7)).Append(kills.PadLeft(7));
+              .Append(taken.PadLeft(7)).Append(kills.PadLeft(7)).Append(relics.PadLeft(8));
         }
 
         /// <summary>
@@ -707,7 +811,8 @@ namespace TilesSkirmish
             UnitState unit = Units[index];
             return "Damage dealt<pos=80%>" + unit.DamageDealt
                    + "\nDamage taken<pos=80%>" + unit.DamageTaken
-                   + "\nKills<pos=80%>" + unit.Kills;
+                   + "\nKills<pos=80%>" + unit.Kills
+                   + "\nRelics<pos=80%>" + unit.Relics;
         }
 
         /// <summary>
@@ -833,10 +938,15 @@ namespace TilesSkirmish
             {
                 if (!Fog.IsVisible(HitCells[i])) continue;
                 AudioBank.PlayImpact();
+                BoardCamera.Shake(0.05f);
                 break;
             }
 
             if (zoneClosed) AudioBank.PlayMist();
+
+            // Heard by the whole room, like the line that says it was taken: the relic leaving
+            // the board is public, whoever lifted it.
+            if (RelicGoneFrom >= 0 && RelicTakenBy >= 0) AudioBank.PlayRelicTake();
 
             // Only your own recovery, and only when it was real: the figure over an opponent's
             // tile already says they held, and a chime for it would be a sound about someone else.
@@ -850,6 +960,10 @@ namespace TilesSkirmish
             {
                 if (!prevAlive[i] || Units[i].Alive) continue;
                 AudioBank.PlayDeath();
+
+                // Felt as well as heard, where it was seen: the board gives a harder knock for a
+                // fall than for a blow. Asked of the fog like the figure over the tile is.
+                if (Fog.IsVisible(Units[i].Cell) && !IsHiddenFrom(Units[i], LocalActorNumber)) BoardCamera.Shake(0.11f);
                 break;
             }
         }
@@ -1569,8 +1683,7 @@ namespace TilesSkirmish
             var taken = new List<int>();
 
             int center = SafeCentre(map);
-            // Just under the corner distance, so the far corners are already unsafe at turn 0.
-            int radius = Mathf.RoundToInt(Mathf.Max(mapWidth, mapHeight) * 0.62f);
+            int radius = OpeningZoneRadius;
 
             // The muster ring is evenly spaced and that spacing is the fair part - every seat opens
             // the same distance from its neighbours. Where the ring *sits* used to be just as fixed:
@@ -1613,10 +1726,18 @@ namespace TilesSkirmish
                            + Mathf.RoundToInt(openingGraceSeconds * 1000f);
 
             Birds.Clear();
+            Fires.Clear();
+            Relic.Cell = -1;
             BlowsTaken = null;
 
             BroadcastState(seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, 0,
                 ReceiverGroup.All, 0);
+        }
+
+        /// <summary>Just under the corner distance, so the far corners are already unsafe at turn 0.</summary>
+        int OpeningZoneRadius
+        {
+            get { return Mathf.RoundToInt(Mathf.Max(mapWidth, mapHeight) * 0.62f); }
         }
 
         void BroadcastState(int seed, int[] actors, byte[] classes, int[] cells, int[] hps, byte[] alive,
@@ -1636,7 +1757,13 @@ namespace TilesSkirmish
                 seed, actors, classes, cells, hps, alive, cooldowns, nicks, center, radius, turn, nextDeadline,
                 birdOwners, birdCells,
                 opening ? new int[0] : PackMarks(),
-                opening ? new int[0] : PackTallies()
+                opening ? new int[0] : PackTallies(),
+
+                // A late arrival needs both: a relic already foretold is part of the board they
+                // are joining, and a fire they cannot see is one they will walk into. Nothing is
+                // lying or burning at the muster - BeginMatch clears both before this is packed.
+                new[] { Relic.Cell, Relic.RipeTurn, -1, -1 },
+                PackFires()
             };
 
             var options = targetActor > 0
@@ -1816,6 +1943,10 @@ namespace TilesSkirmish
             UnpackBirds((int[])d[12], (int[])d[13]);
             UnpackMarks((int[])d[14]);
             if (d.Length > 15) UnpackTallies((int[])d[15]);
+            UnpackRelic(d.Length > 16 ? (int[])d[16] : null);
+            UnpackFires(d.Length > 17 ? (int[])d[17] : null);
+            TurnBoons = null;
+            TurnMarks = null;
 
             submittedOrders.Clear();
             bots.Forget();
@@ -1845,7 +1976,12 @@ namespace TilesSkirmish
             ResolveT = 1f;
             Phase = MatchPhase.Planning;
             TimeLeft = planningSeconds;
-            Log = "The horns sound. Choose your move.";
+
+            // Which country this is, said once at the horns. The seed already told every client,
+            // so nothing was sent - and it is the one line of the match that is about the ground
+            // rather than about anyone on it.
+            Log = "The horns sound over " + Ink.Loud(Ink.Warn, BattleMap.ThemeName(Map.Theme)) + ". "
+                  + Ink.Tint(Ink.Mute, BattleMap.ThemeLine(Map.Theme)) + "\nChoose your move.";
 
             view.BuildMap(Map);
             AudioBank.PlayMatchStart();
@@ -1946,10 +2082,11 @@ namespace TilesSkirmish
             return killer;
         }
 
-        // The totals ride as one flat array of three per unit, like the marks below, so a fourth
-        // figure is a wider stride rather than another field in two payloads.
+        // The totals ride as one flat array of four per unit, like the marks above, so another
+        // figure is a wider stride rather than another field in two payloads - which is how the
+        // relic count joined the first three.
 
-        const int TalliesStride = 3;
+        const int TalliesStride = 4;
 
         int[] PackTallies()
         {
@@ -1959,6 +2096,7 @@ namespace TilesSkirmish
                 packed[i * TalliesStride] = Units[i].DamageDealt;
                 packed[i * TalliesStride + 1] = Units[i].DamageTaken;
                 packed[i * TalliesStride + 2] = Units[i].Kills;
+                packed[i * TalliesStride + 3] = Units[i].Relics;
             }
             return packed;
         }
@@ -1970,12 +2108,59 @@ namespace TilesSkirmish
             for (int i = 0; i < Units.Count; i++)
             {
                 int at = i * TalliesStride;
-                if (at + 2 >= packed.Length) break;
+                if (at + TalliesStride > packed.Length) break;
 
                 Units[i].DamageDealt = packed[at];
                 Units[i].DamageTaken = packed[at + 1];
                 Units[i].Kills = packed[at + 2];
+                Units[i].Relics = packed[at + 3];
             }
+        }
+
+        // The relic rides as four numbers: where it lies and when it ripens, as the board now
+        // stands, then where one left the field from this turn and who lifted it. The last two
+        // are -1 in a state sync, which describes a board rather than a turn.
+
+        void UnpackRelic(int[] packed)
+        {
+            bool sent = packed != null && packed.Length >= 4;
+            Relic.Cell = sent ? packed[0] : -1;
+            Relic.RipeTurn = sent ? packed[1] : 0;
+            RelicGoneFrom = sent ? packed[2] : -1;
+            RelicTakenBy = sent ? packed[3] : -1;
+        }
+
+        // Burning ground, four numbers a tile like the marks and the tallies, so another figure
+        // about a fire is a wider stride rather than a field in two payloads.
+
+        const int FireStride = 4;
+
+        int[] PackFires()
+        {
+            var packed = new int[Fires.Count * FireStride];
+            for (int i = 0; i < Fires.Count; i++)
+            {
+                packed[i * FireStride] = Fires[i].Cell;
+                packed[i * FireStride + 1] = Fires[i].OwnerActor;
+                packed[i * FireStride + 2] = Fires[i].Turns;
+                packed[i * FireStride + 3] = Fires[i].Damage;
+            }
+            return packed;
+        }
+
+        void UnpackFires(int[] packed)
+        {
+            Fires.Clear();
+            if (packed == null) return;
+
+            for (int at = 0; at + FireStride <= packed.Length; at += FireStride)
+                Fires.Add(new FireState
+                {
+                    Cell = packed[at],
+                    OwnerActor = packed[at + 1],
+                    Turns = packed[at + 2],
+                    Damage = packed[at + 3],
+                });
         }
 
         /// <summary>Only living birds are sent; a bird that died this turn simply stops appearing.</summary>
@@ -2021,6 +2206,57 @@ namespace TilesSkirmish
             int resolvedAt = PhotonNetwork.ServerTimestamp;
             nextDeadline = resolvedAt + latencyAllowanceMs + ResolveMs + PlanningMs;
 
+            TurnOutcome turn = RunTurn(true);
+
+            // Again, now that the turn has happened: the planning window depends on who is still
+            // standing, and every client will judge that from the board after this turn. Claimed
+            // from the board before it, the turn the last person fell would give the host a long
+            // window and everyone else a short one, and their playback beats would disagree.
+            nextDeadline = resolvedAt + latencyAllowanceMs + ResolveMs + PlanningMs;
+
+            BroadcastTurn(turn);
+            CheckForWinner();
+        }
+
+        /// <summary>
+        /// What one resolved turn hands on: the orders that were acted on, and everything the view
+        /// needs to play them out that the board afterwards no longer says.
+        /// </summary>
+        public class TurnOutcome
+        {
+            public Order[] Acting;
+            public List<int> Hits;
+            public string[] Log;
+            public int[] StartCells;
+            public byte[] StartAlive;
+            public int[] Shoved;
+            public int[] Balked;
+            public int[] Knocked;
+            public int[] HealthChange;
+            public int[] Boons;
+            public byte[] Marks;
+            public int RelicGoneFrom;
+            public int RelicTakenBy;
+
+            /// <summary>
+            /// For each unit that fell this turn, who is credited (<see cref="KillerOf"/>) or -1
+            /// for the mist; -2 for everyone who did not fall. Never sent - the log line and the
+            /// tallies already say it to players - but the balance harness counts how each class
+            /// dies, and that is not something to scrape back out of prose.
+            /// </summary>
+            public int[] FellTo;
+        }
+
+        /// <summary>
+        /// The turn itself: every order gathered and resolved against the board, with nothing sent
+        /// and no clock read. Split from <see cref="ResolveTurn"/> so the rules can be run without
+        /// a room - the balance harness plays whole bot matches through this and nothing else, so
+        /// what it measures is the game and not a copy of it.
+        ///
+        /// <paramref name="online"/> is false there: nobody can have left a room that does not exist.
+        /// </summary>
+        TurnOutcome RunTurn(bool online)
+        {
             int count = Units.Count;
 
             // Snapshot before anything is resolved. Resolution mutates Units in place, so the
@@ -2065,8 +2301,12 @@ namespace TilesSkirmish
             var balked = new int[count];
 
             blowsBy = new int[count * count];
+            turnMarks = new byte[count];
+            turnBoons = new int[count];
+            strikeBonus = new int[count];
+            pressedOnto = new bool[count];
 
-            DropDepartedPlayers(log);
+            if (online) DropDepartedPlayers(log);
 
             // Bots decide here, against the board as it stands before anything resolves - the same
             // board the players planned against - and never against submittedOrders, which would be
@@ -2099,10 +2339,20 @@ namespace TilesSkirmish
             ResolveMovement(acting, usedSlot, shoved, balked, log);
             ResolveOffence(acting, usedSlot, damage, hits, log);
             ResolveShoves(knocked, log);
+            ResolvePress(acting, knocked, log);
+
+            // After the shoves and before the mist, for the reason the shoves themselves sit
+            // there: where a blow leaves you is where the ground then finds you, and being driven
+            // into a fire has to cost what being driven into the mist does.
+            ResolveFires(damage, hits, log);
             ResolveZone(damage, log);
             var healed = new int[count];
             ApplyDamage(acting, damage, healed, log);
             Tally(damage, startAlive);
+
+            var fellTo = new int[count];
+            for (int i = 0; i < count; i++)
+                fellTo[i] = startAlive[i] != 0 && !Units[i].Alive ? KillerOf(i) : -2;
 
             BlowsTaken = new int[count];
             for (int victim = 0; victim < count; victim++)
@@ -2127,6 +2377,11 @@ namespace TilesSkirmish
                 if (Units[i].RevealTurns > 0) Units[i].RevealTurns--;
             }
 
+            // After the countdown above, so the skills a relic readies stay readied - the cast
+            // that took its bearer onto the tile included.
+            int relicGoneFrom, relicTakenBy;
+            ResolveRelic(log, out relicGoneFrom, out relicTakenBy);
+
             TurnNumber++;
 
             // Evaluated after the increment, so this is a warning about the turn players are about
@@ -2138,17 +2393,28 @@ namespace TilesSkirmish
                     ? "The mists stir. Safe ground shrinks to the final ring at the end of this turn."
                     : "The mists stir. Safe ground shrinks at the end of this turn."));
 
+            ForetellRelic(log);
+
             var healthChange = new int[count];
             for (int i = 0; i < count; i++) healthChange[i] = healed[i] - damage[i];
 
-            // Again, now that the turn has happened: the planning window depends on who is still
-            // standing, and every client will judge that from the board after this turn. Claimed
-            // from the board before it, the turn the last person fell would give the host a long
-            // window and everyone else a short one, and their playback beats would disagree.
-            nextDeadline = resolvedAt + latencyAllowanceMs + ResolveMs + PlanningMs;
-
-            BroadcastTurn(acting, hits, log.ToArray(), startCells, startAlive, shoved, balked, healthChange, knocked);
-            CheckForWinner();
+            return new TurnOutcome
+            {
+                Acting = acting,
+                Hits = hits,
+                Log = log.ToArray(),
+                StartCells = startCells,
+                StartAlive = startAlive,
+                Shoved = shoved,
+                Balked = balked,
+                Knocked = knocked,
+                HealthChange = healthChange,
+                Boons = turnBoons,
+                Marks = turnMarks,
+                RelicGoneFrom = relicGoneFrom,
+                RelicTakenBy = relicTakenBy,
+                FellTo = fellTo,
+            };
         }
 
         void DropDepartedPlayers(TurnLog log)
@@ -2422,6 +2688,10 @@ namespace TilesSkirmish
                 if (!Units[i].Alive) continue;
                 ClassDef def = ClassLibrary.Get(Units[i].Class);
 
+                // Read before anything below gives the hiding up: throwing a blow reveals whoever
+                // threw it, and the blow that did the revealing is the one that earns the ambush.
+                strikeBonus[i] = Units[i].Hidden ? def.AmbushPercent : 0;
+
                 if (acting[i].Type == OrderType.Attack)
                 {
                     int target = acting[i].TargetCell;
@@ -2448,7 +2718,7 @@ namespace TilesSkirmish
                     }
 
                     Reveal(i, log);
-                    Strike(i, target, null, hits, damage, log, "hits");
+                    Strike(i, target, null, hits, damage, log, strikeBonus[i] > 0 ? "ambushes" : "hits");
                     CleaveFlanks(i, target, def, hits, damage, log);
                     continue;
                 }
@@ -2550,9 +2820,155 @@ namespace TilesSkirmish
 
                 BlastCells(skill, center, blastScratch);
                 for (int c = 0; c < blastScratch.Count; c++)
+                {
                     Strike(i, blastScratch[c], skill, hits, damage, log, "scorches");
+
+                    // What it leaves burning. Queued rather than lit, because a fire lit now would
+                    // be standing when this turn's fires bite - and the blast has already taken
+                    // its share from whoever was on the tile.
+                    if (skill.Burns && Map.IsPassable(blastScratch[c]))
+                        pendingFires.Add(new FireState
+                        {
+                            Cell = blastScratch[c],
+                            OwnerActor = Units[i].ActorNumber,
+                            Turns = skill.Linger,
+                            Damage = skill.LingerDamage,
+                        });
+                }
             }
 
+        }
+
+        /// <summary>
+        /// Pressing the attack: a blow at arm's length that finds its tile empty carries whoever
+        /// struck it onto that tile.
+        ///
+        /// Everyone walks one tile a turn and moves land before blows, so a fighter who steps
+        /// away from a sword is never hit by it - and then is exactly as far away as before, free
+        /// to turn round and shoot. Measured over two thousand bot matches, a Knight landed about
+        /// one blow a match and a Rogue barely more; five matches in six were settled in the last
+        /// three rings, because that was the first time anyone with a blade could reach anybody.
+        /// Now walking away from a blade does not get you away from it. The blow still misses,
+        /// so the step is still a dodge - but it buys one turn, not the fight.
+        ///
+        /// A rule about reach, never about class: anything whose attack reaches one tile presses.
+        ///
+        /// Resolved after the blows and the shoves, on the board they left: the tile has to be
+        /// empty then, so nobody presses onto a tile somebody was driven into. Two who press onto
+        /// one tile settle it as two walkers do, by Strength, and level means neither. And nobody
+        /// is carried into harm they were not already standing in - not into the mist, not into
+        /// another's fire - because the order was to strike that tile, not to die on it. Which
+        /// leaves the mist as the one place a blade will not follow, at the price the mist charges.
+        /// </summary>
+        void ResolvePress(Order[] acting, int[] knocked, TurnLog log)
+        {
+            int count = Units.Count;
+            var onto = new int[count];
+            bool any = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                onto[i] = -1;
+                if (!Units[i].Alive || acting[i].Type != OrderType.Attack || knocked[i] >= 0) continue;
+                if (!ClassLibrary.Get(Units[i].Class).Presses) continue;
+
+                int target = acting[i].TargetCell;
+                if (target == Units[i].Cell || Map.Distance(Units[i].Cell, target) > 1) continue;
+                if (!Map.IsPassable(target) || UnitAt(target) >= 0) continue;
+                if (HarmAt(target, Units[i].ActorNumber) && !HarmAt(Units[i].Cell, Units[i].ActorNumber)) continue;
+
+                onto[i] = target;
+                any = true;
+            }
+
+            if (!any) return;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (onto[i] < 0) continue;
+                int mine = ClassLibrary.Get(Units[i].Class).Strength;
+
+                bool taken = true;
+                for (int j = 0; j < count && taken; j++)
+                    if (j != i && onto[j] == onto[i] && ClassLibrary.Get(Units[j].Class).Strength >= mine)
+                        taken = false;
+                if (!taken) continue;
+
+                int from = Units[i].Cell;
+                Units[i].Cell = onto[i];
+                pressedOnto[i] = true;
+
+                // Said, because a fighter who was ordered to strike and is now standing somewhere
+                // else is otherwise a move nobody gave.
+                log.At(LogKind.Action, Named(i) + Ink.Tint(Ink.Mute, " finds the tile empty and presses onto it."),
+                    from, Units[i].ActorNumber, onto[i], Units[i].ActorNumber);
+            }
+        }
+
+        /// <summary>
+        /// Whether ending this turn on <paramref name="cell"/> will cost <paramref name="actor"/>
+        /// health whatever anyone does: the mist as it will stand once this turn's shrink has
+        /// happened, or ground somebody else left burning.
+        /// </summary>
+        public bool HarmAt(int cell, int actor)
+        {
+            int radius = ZoneShrinksNextResolve ? ZoneRadius - 1 : ZoneRadius;
+            if (!IsWithinZone(cell, radius)) return true;
+
+            FireState fire = FireAt(cell);
+            return fire != null && !IsFriendly(fire.OwnerActor, actor);
+        }
+
+        /// <summary>Fires lit by this turn's blasts, waiting for <see cref="ResolveFires"/> to stand them up.</summary>
+        readonly List<FireState> pendingFires = new List<FireState>();
+
+        /// <summary>
+        /// Burning ground bites whoever ended the turn standing in it, then burns down a turn, and
+        /// only then do this turn's blasts leave their own fires behind.
+        ///
+        /// It is the Mage's way of saying where somebody may not stand, which is a different thing
+        /// from damage. Every blow in this game is aimed at a tile and every step off that tile is
+        /// a dodge, so a fighter who keeps moving is very hard to hit - and what makes one readable
+        /// is taking tiles away from them. The fire is a few points of that: small enough to walk
+        /// through when it matters, certain enough that most people go round.
+        ///
+        /// Each tile goes through <see cref="Strike"/> on its owner's behalf, so it is theirs in
+        /// every way a blow is: it passes through them, it downs a hostile bird, and what it kills
+        /// is their kill. An owner who has fallen still owns it - the fire does not go out because
+        /// the one who lit it did.
+        /// </summary>
+        void ResolveFires(int[] damage, List<int> hits, TurnLog log)
+        {
+            for (int f = 0; f < Fires.Count; f++)
+            {
+                int owner = UnitIndexOfActor(Fires[f].OwnerActor);
+                if (owner < 0) continue;
+
+                // Flashed only where it found someone: a hit burst on every burning tile every
+                // turn would be the fire itself drawn twice.
+                if (Strike(owner, Fires[f].Cell, null, null, damage, log, "burns", BlowKind.Ground, Fires[f].Damage) > 0)
+                    hits.Add(Fires[f].Cell);
+            }
+
+            for (int f = Fires.Count - 1; f >= 0; f--)
+                if (--Fires[f].Turns <= 0) Fires.RemoveAt(f);
+
+            // A tile burns once. A second blast over ground already alight takes it over rather
+            // than stacking on it, so two Mages cannot make one square cost eight.
+            for (int p = 0; p < pendingFires.Count; p++)
+            {
+                Fires.RemoveAll(fire => fire.Cell == pendingFires[p].Cell);
+                Fires.Add(pendingFires[p]);
+            }
+            pendingFires.Clear();
+        }
+
+        /// <summary>The fire burning on a tile, or null. One at most - see <see cref="ResolveFires"/>.</summary>
+        public FireState FireAt(int cell)
+        {
+            for (int f = 0; f < Fires.Count; f++)
+                if (Fires[f].Cell == cell) return Fires[f];
+            return null;
         }
 
         /// <summary>Resolution's own list. Never reentrant - one blast resolves at a time.</summary>
@@ -2822,9 +3238,10 @@ namespace TilesSkirmish
         /// from different places.
         /// </summary>
         int Strike(int attacker, int cell, SkillDef skill,
-            List<int> hits, int[] damage, TurnLog log, string verb)
+            List<int> hits, int[] damage, TurnLog log, string verb,
+            BlowKind kind = BlowKind.Thrown, int flat = 0)
         {
-            hits.Add(cell);
+            if (hits != null) hits.Add(cell);
 
             int by = Units[attacker].ActorNumber;
             DownBirdAt(cell, by, log);
@@ -2832,8 +3249,18 @@ namespace TilesSkirmish
             int victim = UnitAt(cell);
             if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return 0;
 
-            int baseDamage = skill != null ? skill.Damage : ClassLibrary.Get(Units[attacker].Class).AttackDamage;
-            CoverRule cover = skill != null ? skill.Cover : CoverRule.AlongTheLine;
+            // A blow that was thrown takes its numbers from what threw it, and gains whatever its
+            // thrower earned by being unseen. The other two arrive already measured, and terrain
+            // has no say in either: burning ground is on the tile rather than aimed at it, and a
+            // blow turned back comes from the next square over.
+            bool thrown = kind == BlowKind.Thrown;
+            int baseDamage = !thrown ? flat
+                : skill != null ? skill.Damage : ClassLibrary.Get(Units[attacker].Class).AttackDamage;
+
+            int bonus = thrown && strikeBonus != null ? strikeBonus[attacker] : 0;
+            if (bonus > 0) baseDamage = Mathf.RoundToInt(baseDamage * (100 + bonus) / 100f);
+
+            CoverRule cover = !thrown ? CoverRule.Ignored : skill != null ? skill.Cover : CoverRule.AlongTheLine;
             int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], cover);
 
             // Both lines are witnessed where the blow landed, never by the thrower as such: what a
@@ -2855,10 +3282,80 @@ namespace TilesSkirmish
             damage[victim] += dealt;
             if (blowsBy != null) blowsBy[victim * Units.Count + attacker] += dealt;
 
-            string landed = " " + verb + " " + Named(victim) + " for " + Ink.Loud(Ink.Bad, dealt.ToString()) + ".";
+            string figure = Ink.Loud(Ink.Bad, dealt.ToString());
+
+            if (kind == BlowKind.Ground)
+            {
+                if (turnMarks != null) turnMarks[victim] |= MarkBurned;
+
+                // Whose fire it is, to those who can see its owner; a fire, to everyone else.
+                log.Landed(LogKind.Effect,
+                    Named(victim) + " is burned by " + Named(attacker) + "'s fire for " + figure + ".",
+                    Named(victim) + " is burned by the fire for " + figure + ".",
+                    cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
+                return dealt;
+            }
+
+            if (kind == BlowKind.Riposte)
+            {
+                if (turnMarks != null) turnMarks[attacker] |= MarkRiposte;
+
+                log.Landed(LogKind.Effect,
+                    Named(attacker) + "'s guard turns the blow back on " + Named(victim) + " for " + figure + ".",
+                    "A guard turns the blow back on " + Named(victim) + " for " + figure + ".",
+                    cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
+                return dealt;
+            }
+
+            if (bonus > 0 && turnMarks != null) turnMarks[attacker] |= MarkAmbush;
+
+            string landed = " " + verb + " " + Named(victim) + " for " + figure + ".";
             log.Landed(LogKind.Effect, Named(attacker) + landed, Unseen(attacker, skill, true) + landed,
                 cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
+
+            TurnBack(attacker, victim, hits, damage, log);
             return dealt;
+        }
+
+        /// <summary>
+        /// How a blow came to be on the tile it landed on. Nearly all of them were
+        /// <see cref="Thrown"/>; the other two exist so that everything else which hurts a fighter
+        /// still goes through <see cref="Strike"/> rather than round it.
+        /// </summary>
+        enum BlowKind : byte
+        {
+            /// <summary>An attack or a skill, aimed this turn by whoever is striking.</summary>
+            Thrown = 0,
+
+            /// <summary>Ground a blast left burning. See <see cref="ResolveFires"/>.</summary>
+            Ground = 1,
+
+            /// <summary>A guard turning a blow back on whoever struck it. See <see cref="TurnBack"/>.</summary>
+            Riposte = 2,
+        }
+
+        /// <summary>
+        /// A guard that turns back a blow struck from the next tile: the Knight's Riposte.
+        ///
+        /// Shield Wall halves what lands, which is worth having and asks nothing of whoever
+        /// attacked - they hit for half and were no worse off for swinging at a raised shield. This
+        /// is the half that makes guarding a read: brace on the turn someone closes to strike, and
+        /// the blow costs them. Only from the next tile, because a shield does not answer an arrow,
+        /// and only a blow that landed, for the reason a shove hangs off the same figure - what a
+        /// blow does besides damage must agree with the damage about whether it happened.
+        ///
+        /// It goes back through <see cref="Strike"/> with the two fighters swapped, so it is the
+        /// guard's blow in every way that matters: theirs to be credited with, and theirs to fell
+        /// someone by.
+        /// </summary>
+        void TurnBack(int attacker, int victim, List<int> hits, int[] damage, TurnLog log)
+        {
+            if (!Units[victim].Guarding) return;
+
+            int riposte = ClassLibrary.Get(Units[victim].Class).RiposteDamage;
+            if (riposte <= 0 || Map.Distance(Units[attacker].Cell, Units[victim].Cell) > 1) return;
+
+            Strike(victim, Units[attacker].Cell, null, hits, damage, log, "turns back", BlowKind.Riposte, riposte);
         }
 
         /// <summary>
@@ -3124,7 +3621,14 @@ namespace TilesSkirmish
         /// </summary>
         void ApplyDamage(Order[] acting, int[] damage, int[] healed, TurnLog log)
         {
-            for (int i = 0; i < Units.Count; i++)
+            int count = Units.Count;
+            var fell = new bool[count];
+
+            // How far past nothing each of the fallen was driven. Health floors at zero, so this
+            // is the only record of it - and it is what settles a fall nobody survived.
+            var sank = new int[count];
+
+            for (int i = 0; i < count; i++)
             {
                 if (!Units[i].Alive) continue;
 
@@ -3138,39 +3642,305 @@ namespace TilesSkirmish
                 }
                 else if (acting[i].Type == OrderType.Wait)
                 {
+                    // Up to the maximum and never down to it: a relic can carry a fighter past
+                    // theirs, and holding must not take that back.
                     int max = ClassLibrary.Get(Units[i].Class).MaxHp;
-                    int before = Units[i].Hp;
-                    Units[i].Hp = Mathf.Min(max, Units[i].Hp + waitHeal);
-                    healed[i] = Units[i].Hp - before;
+                    if (Units[i].Hp < max)
+                    {
+                        int before = Units[i].Hp;
+                        Units[i].Hp = Mathf.Min(max, Units[i].Hp + waitHeal);
+                        healed[i] = Units[i].Hp - before;
+                    }
                 }
 
-                if (Units[i].Hp <= 0)
-                {
-                    Units[i].Hp = 0;
-                    Units[i].Alive = false;
-                    // The loudest line a turn can hold, and it names who did it - the same rule
-                    // the match record counts kills by, so the two cannot credit different people.
-                    //
-                    // Everyone hears that they fell - the alive counter says so anyway, and a
-                    // death the log kept quiet would only make the counter a mystery. That it was
-                    // the mist stays with those who saw it fall, and who did it with those who
-                    // could also see them - a killer in the fog is as anonymous here as their
-                    // blows were, and one who fired blind learns no more than anyone else.
-                    int killer = KillerOf(i);
-                    string fallen = Named(i) + Ink.Loud(Ink.Bad, " has fallen.");
-                    log.LandedOrElse(LogKind.Fallen, killer >= 0
-                            ? Named(i) + Ink.Loud(Ink.Bad, " falls to ") + Named(killer) + Ink.Loud(Ink.Bad, ".")
-                            : Named(i) + Ink.Loud(Ink.Wither, " is taken by the mist."),
-                        fallen, fallen,
-                        Units[i].Cell, Units[i].ActorNumber,
-                        killer >= 0 ? Units[killer].Cell : -1, killer >= 0 ? Units[killer].ActorNumber : -1);
-                }
+                if (Units[i].Hp > 0) continue;
+
+                sank[i] = Units[i].Hp;
+                Units[i].Hp = 0;
+                Units[i].Alive = false;
+                fell[i] = true;
+            }
+
+            int spared = LastBreath(fell, sank);
+            if (spared >= 0)
+            {
+                Units[spared].Alive = true;
+                Units[spared].Hp = 1;
+                fell[spared] = false;
+                turnMarks[spared] |= MarkLastBreath;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!fell[i]) continue;
+
+                // The loudest line a turn can hold, and it names who did it - the same rule
+                // the match record counts kills by, so the two cannot credit different people.
+                //
+                // Everyone hears that they fell - the alive counter says so anyway, and a
+                // death the log kept quiet would only make the counter a mystery. That it was
+                // the mist stays with those who saw it fall, and who did it with those who
+                // could also see them - a killer in the fog is as anonymous here as their
+                // blows were, and one who fired blind learns no more than anyone else.
+                int killer = KillerOf(i);
+                string fallen = Named(i) + Ink.Loud(Ink.Bad, " has fallen.");
+                log.LandedOrElse(LogKind.Fallen, killer >= 0
+                        ? Named(i) + Ink.Loud(Ink.Bad, " falls to ") + Named(killer) + Ink.Loud(Ink.Bad, ".")
+                        : Named(i) + Ink.Loud(Ink.Wither, " is taken by the mist."),
+                    fallen, fallen,
+                    Units[i].Cell, Units[i].ActorNumber,
+                    killer >= 0 ? Units[killer].Cell : -1, killer >= 0 ? Units[killer].ActorNumber : -1);
+            }
+
+            // Public, and it can be: the match is over the moment this is written, and the fog
+            // lifts with it.
+            if (spared >= 0)
+                log.Everyone(LogKind.Fallen, Named(spared) + Ink.Loud(Ink.Good, " is left standing")
+                                             + Ink.Tint(Ink.Mute, " on a last breath."));
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!fell[i]) continue;
+
+                int killer = KillerOf(i);
+                if (killer >= 0 && Units[killer].Alive) TakeHeart(killer, log);
             }
         }
 
-        void BroadcastTurn(Order[] acting, List<int> hits, string[] log, int[] startCells,
-            byte[] startAlive, int[] shoved, int[] balked, int[] healthChange, int[] knocked)
+        /// <summary>
+        /// Who stays up when every fighter left would otherwise fall in the same turn, or -1.
+        ///
+        /// Blows land together, so two fighters trading their last ones both fell and the match
+        /// ended with nobody holding the field - one bot match in eight did, nearly all of them on
+        /// the final tile, which is exactly the fight the whole match has been building to. Now
+        /// the one driven least far past nothing is left standing on a single point of health.
+        ///
+        /// It is a rule to plan around rather than a coin toss, like the tile contest: "I have
+        /// more left than they do, so if we trade I am the one who gets up" is a plan. Level, and
+        /// nobody does - there is no fair way to pick between two fighters the turn treated alike.
+        /// </summary>
+        int LastBreath(bool[] fell, int[] sank)
         {
+            if (AliveCount() > 0) return -1;
+
+            int best = -1, fallen = 0;
+            bool level = false;
+
+            for (int i = 0; i < fell.Length; i++)
+            {
+                if (!fell[i]) continue;
+                fallen++;
+
+                if (best < 0 || sank[i] > sank[best]) { best = i; level = false; }
+                else if (sank[i] == sank[best]) level = true;
+            }
+
+            // One fighter falling alone is not a trade. It cannot happen while a match is on -
+            // the last one standing has already won - but the rule should not depend on that.
+            return fallen < 2 || level ? -1 : best;
+        }
+
+        /// <summary>
+        /// Health back for whoever is credited with a kill, up to their maximum.
+        ///
+        /// A fight used to leave its winner the weakest fighter on the board, for whoever had
+        /// stayed out of it to finish - so the best play with four on the field was to let the
+        /// other three go first, and matches were settled in the last ring or not at all. This is
+        /// what a kill pays. It is not enough to undo the fight, only enough that winning one is
+        /// not the same as losing the match.
+        /// </summary>
+        void TakeHeart(int killer, TurnLog log)
+        {
+            if (killHeal <= 0) return;
+
+            int max = ClassLibrary.Get(Units[killer].Class).MaxHp;
+            int gained = Mathf.Min(killHeal, max - Units[killer].Hp);
+            if (gained <= 0) return;
+
+            Units[killer].Hp += gained;
+            turnBoons[killer] += gained;
+            turnMarks[killer] |= MarkSecondWind;
+
+            log.At(LogKind.Effect, Named(killer) + Ink.Tint(Ink.Mute, " takes heart from the kill: ")
+                                   + Ink.Loud(Ink.Good, "+" + gained) + Ink.Tint(Ink.Mute, "."),
+                Units[killer].Cell, Units[killer].ActorNumber);
+        }
+
+        // ------------------------------------------------------------ relics
+
+        /// <summary>A tile as the log names it - the coordinates the inspector's header shows.</summary>
+        string Spot(int cell)
+        {
+            return Ink.Loud(Ink.Relic, Map.X(cell) + "," + Map.Y(cell));
+        }
+
+        /// <summary>
+        /// Lets the relic be taken by whoever ended the turn alive on its tile, or lost if the mist
+        /// has reached it.
+        ///
+        /// **A relic is a place and a time that everyone knows.** That is all it is for. Every blow
+        /// in this game lands on a tile and every step off it is a dodge, so a fighter who keeps
+        /// moving is nearly impossible to hit and the middle of a match was four people walking -
+        /// in bot matches the first fall came around turn twelve and five in six ended in the last
+        /// three rings. Taking a relic means standing on a tile the whole room was told about, at
+        /// the end of a turn the whole room was told about. It is the one moment nobody can dodge,
+        /// which makes it the one moment worth aiming blind at, and worth walking toward.
+        ///
+        /// Run after the deaths are settled, so a fighter felled on the tile takes nothing with
+        /// them and the relic stays for the next; and after a shove, so being driven off it is a
+        /// way of denying it. What it gives is health past the maximum - but never further than
+        /// one relic's worth - and every skill made ready, which is worth lifting at full health
+        /// and not worth camping for.
+        ///
+        /// <paramref name="goneFrom"/> is the tile it left the field from this turn, or -1, and
+        /// <paramref name="takenBy"/> the unit that lifted it, -1 when the mist had it instead.
+        /// </summary>
+        void ResolveRelic(TurnLog log, out int goneFrom, out int takenBy)
+        {
+            goneFrom = -1;
+            takenBy = -1;
+            if (!Relic.Present) return;
+
+            int cell = Relic.Cell;
+
+            if (!IsInZone(cell))
+            {
+                log.Everyone(LogKind.Field, Ink.Tint(Ink.Relic, "The relic at ") + Spot(cell)
+                                            + Ink.Tint(Ink.Relic, " is lost to the mist."));
+                goneFrom = cell;
+                Relic.Cell = -1;
+                return;
+            }
+
+            if (TurnNumber < Relic.RipeTurn) return;
+
+            int taker = UnitAt(cell);
+
+            // Carried onto the tile by pressing, they arrived after every blow had landed - and
+            // standing there *while* the blows land is the whole price of a relic. Left to count,
+            // a fighter beside the tile swung at it on the turn it ripened and either hit whoever
+            // had stepped on or walked on unhurt and lifted it: the one certain target on the
+            // board, taken without ever being one. They hold the tile now, and lift it next turn
+            // if they are still holding it when that turn's blows have landed.
+            if (taker >= 0 && pressedOnto != null && pressedOnto[taker]) taker = -1;
+
+            if (taker < 0)
+            {
+                // Said once, on the turn it ripens: from here it simply lies there, and a line
+                // every turn after would be the log nagging about something the board shows.
+                if (TurnNumber == Relic.RipeTurn)
+                    log.Everyone(LogKind.Field, Ink.Tint(Ink.Relic, "The relic at ") + Spot(cell)
+                                                + Ink.Tint(Ink.Relic, " lies unclaimed.")
+                                                + Ink.Tint(Ink.Mute, " End a turn on its tile to take it."));
+                return;
+            }
+
+            UnitState unit = Units[taker];
+            int max = ClassLibrary.Get(unit.Class).MaxHp;
+
+            // Past the maximum by one relic's worth and no further. Max rather than a plain clamp,
+            // so a fighter already carrying that much is not healed downwards.
+            int before = unit.Hp;
+            unit.Hp = Mathf.Max(unit.Hp, Mathf.Min(max + relicHeal, unit.Hp + relicHeal));
+            int gained = unit.Hp - before;
+
+            for (int s = 0; s < ClassLibrary.MaxSkills; s++) unit.Cooldowns[s] = 0;
+
+            unit.Relics++;
+            turnBoons[taker] += gained;
+            turnMarks[taker] |= MarkRelic;
+
+            // Who took it is for those who watched. That it was taken is for everyone - the
+            // marker leaving the board says so anyway - and it is the price of taking one: the
+            // room now knows somebody is standing on that tile.
+            string named = Named(taker) + Ink.Tint(Ink.Relic, " takes the relic")
+                           + (gained > 0 ? Ink.Tint(Ink.Mute, ": ") + Ink.Loud(Ink.Good, "+" + gained)
+                                           + Ink.Tint(Ink.Mute, ", and every skill ready.")
+                                         : Ink.Tint(Ink.Mute, ": every skill ready."));
+            string taken = Ink.Tint(Ink.Relic, "The relic at ") + Spot(cell) + Ink.Tint(Ink.Relic, " has been taken.");
+            log.LandedOrElse(LogKind.Effect, named, named, taken, cell, unit.ActorNumber, -1, -1);
+
+            goneFrom = cell;
+            takenBy = taker;
+            Relic.Cell = -1;
+        }
+
+        /// <summary>
+        /// Sends the next relic, when one is due and none is lying on the field. Called once the
+        /// turn counter has moved on, like the mist's warning, so what it announces is about the
+        /// turns players are about to plan.
+        /// </summary>
+        void ForetellRelic(TurnLog log)
+        {
+            if (relicEveryTurns <= 0 || Relic.Present || AliveCount() < 2) return;
+
+            int ripe = TurnNumber + Mathf.Max(1, relicWarmTurns) - 1;
+            if (ripe <= 0 || ripe % relicEveryTurns != 0) return;
+
+            int cell = PickRelicCell(ripe);
+            if (cell < 0) return;
+
+            Relic.Cell = cell;
+            Relic.RipeTurn = ripe;
+
+            int orders = ripe - TurnNumber + 1;
+            log.Everyone(LogKind.Field, Ink.Loud(Ink.Relic, "A relic rises at ") + Spot(cell) + Ink.Loud(Ink.Relic, ".")
+                                        + Ink.Tint(Ink.Mute, orders <= 1
+                                            ? " Whoever stands on its tile when this turn ends takes it."
+                                            : " Whoever stands on its tile at the end of turn " + ripe + " takes it."));
+        }
+
+        /// <summary>
+        /// Where the next relic lies: any tile a fighter can stand on that will still be a tile
+        /// clear of the mist's edge when the relic ripens, drawn evenly. -1 once the ring is too
+        /// small to hold one.
+        ///
+        /// **It asks the map and the mist, and nothing about where anybody is.** Placing it fairly
+        /// between the fighters would be the obvious kindness and a fog leak: a relic that always
+        /// rose midway between people would tell each of them which way the others were. So it is
+        /// luck who it rises nearest - and the announcement is what evens that out, because the
+        /// nearest fighter is also the one the whole room now knows where to find.
+        ///
+        /// Not in the last rings. There the fight is already for one known tile, and a relic on
+        /// it would only heal whoever was winning.
+        /// </summary>
+        int PickRelicCell(int ripeTurn)
+        {
+            if (Map == null) return -1;
+
+            // The ring as it will stand once the turn the relic ripens on has resolved.
+            int radius = ZoneRadius;
+            for (int turn = TurnNumber; turn <= ripeTurn; turn++)
+                if (turn > 0 && turn % zoneShrinkEveryTurns == 0 && radius > FinalZoneRadius) radius--;
+
+            if (radius < 3) return -1;
+
+            relicScratch.Clear();
+            for (int cell = 0; cell < Map.CellCount; cell++)
+                if (Map.IsPassable(cell) && IsWithinZone(cell, radius - 1)) relicScratch.Add(cell);
+
+            return relicScratch.Count == 0 ? -1 : relicScratch[Random.Range(0, relicScratch.Count)];
+        }
+
+        readonly List<int> relicScratch = new List<int>();
+
+        /// <summary>
+        /// Turns left before the relic can be taken, counting the one being planned: 1 is "at the
+        /// end of this turn", 0 is "it is lying there now", and -1 is no relic at all. The board,
+        /// the inspector and the bots all read the countdown from here.
+        /// </summary>
+        public int RelicTurnsLeft
+        {
+            get
+            {
+                if (Relic == null || !Relic.Present) return -1;
+                return Mathf.Max(0, Relic.RipeTurn - TurnNumber + 1);
+            }
+        }
+
+        void BroadcastTurn(TurnOutcome turn)
+        {
+            Order[] acting = turn.Acting;
             int count = Units.Count;
             var cells = new int[count];
             var hps = new int[count];
@@ -3194,9 +3964,11 @@ namespace TilesSkirmish
 
             var payload = new object[]
             {
-                TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, hits.ToArray(), log, actions, targets,
-                nextDeadline, startCells, startAlive, birdOwners, birdCells, PackMarks(), shoved, healthChange,
-                PackTallies(), balked, knocked
+                TurnNumber, cells, hps, alive, cooldowns, ZoneRadius, turn.Hits.ToArray(), turn.Log, actions, targets,
+                nextDeadline, turn.StartCells, turn.StartAlive, birdOwners, birdCells, PackMarks(), turn.Shoved,
+                turn.HealthChange, PackTallies(), turn.Balked, turn.Knocked,
+                new[] { Relic.Cell, Relic.RipeTurn, turn.RelicGoneFrom, turn.RelicTakenBy },
+                turn.Boons, turn.Marks, PackFires()
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -3270,6 +4042,18 @@ namespace TilesSkirmish
             // difference in health: health floors at zero, so a killing blow of ten on someone with
             // three left would have read "-3", and the host has already applied it before this runs.
             TurnHealthChange = d.Length > 17 ? (int[])d[17] : null;
+
+            // The relic as it stands after the turn, and how it left the field if it did. Then what
+            // the turn gave each unit and did to it that the view has to draw, and what is burning.
+            UnpackRelic(d.Length > 21 ? (int[])d[21] : null);
+
+            // Foretold this turn if its countdown is still whole. Read off what arrived rather
+            // than compared with what was here before, for the reason PrevCells travels: the
+            // host's own relic was already the new one before this ran.
+            relicRose = Relic.Present && RelicTurnsLeft >= Mathf.Max(1, relicWarmTurns);
+            TurnBoons = d.Length > 22 ? (int[])d[22] : null;
+            TurnMarks = d.Length > 23 ? (byte[])d[23] : null;
+            UnpackFires(d.Length > 24 ? (int[])d[24] : null);
 
             prevAlive = new bool[startAlive.Length];
             for (int i = 0; i < startAlive.Length; i++) prevAlive[i] = startAlive[i] != 0;
@@ -3496,11 +4280,18 @@ namespace TilesSkirmish
             view.Render(this, Fog);
         }
 
+        partial void LiftFog(ref bool lifted);
+
         /// <summary>What this client can see on the board as it stands. Also what the log is read through.</summary>
         void RecomputeFog()
         {
+            // The editor's harness may lift the fog to look at a playback whole - see
+            // MatchController.Sim.cs. In a build this call does not exist.
+            bool lifted = false;
+            LiftFog(ref lifted);
+
             UnitState me = LocalUnit();
-            int eye = (me != null && me.Alive) ? me.Cell : -1;
+            int eye = (!lifted && me != null && me.Alive) ? me.Cell : -1;
             int vision = me != null ? ClassLibrary.Get(me.Class).Vision : 0;
             Fog.Recompute(Map, eye, vision);
 

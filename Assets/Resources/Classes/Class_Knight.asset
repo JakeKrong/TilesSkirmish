@@ -15,7 +15,7 @@ MonoBehaviour:
   Id: 0
   Name: Knight
   Blurb: Heavy plate. Holds ground.
-  MaxHp: 34
+  MaxHp: 30
   MoveRange: 1
   AttackRange: 1
   AttackDamage: 8
@@ -27,10 +27,19 @@ MonoBehaviour:
     Text: Halve all damage taken this turn.
     Range: 0
     Radius: 0
+    Shape: 0
     Damage: 0
     Cover: 0
     Cooldown: 3
+    Shove: 0
+    Linger: 0
+    LingerDamage: 0
+    Ambush: 0
+    Riposte: 4
+    PoseAs: 0
+    Look: 0
     Icon: {fileID: 21300000, guid: a9b782d9849f58149a31b3fa25266b84, type: 3}
+    Sound: 0
   Passive: 1
   ExtraAbilities: []
   Icon: {fileID: 21300000, guid: d0c37209f3f212f459fb114823ee56f8, type: 3}
@@ -38,6 +47,8 @@ MonoBehaviour:
   IdlePose: {fileID: 21300000, guid: d0c37209f3f212f459fb114823ee56f8, type: 3}
   AttackPose: {fileID: 21300000, guid: a5ddf68f4826bd04cba9827d0de3628a, type: 3}
   GuardPose: {fileID: 21300000, guid: e13886afd3293dd4ba8cfed2fa1a058f, type: 3}
+  CastPose: {fileID: 0}
   Projectile: {fileID: 0}
   ProjectileTint: {r: 1, g: 1, b: 1, a: 1}
+  AttackSound: 0
   Tint: {r: 0.72, g: 0.75, b: 0.82, a: 1}

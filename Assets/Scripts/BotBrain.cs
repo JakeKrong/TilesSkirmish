@@ -259,7 +259,7 @@ namespace TilesSkirmish
 
         /// <summary>
         /// The same sight a player in this seat gets from MatchController.RenderNow: its own eye,
-        /// its own bird, and the tile its bolt lit. Then updates what it remembers.
+        /// its own bird, and the ground its bolt lit. Then updates what it remembers.
         /// </summary>
         void Look()
         {
@@ -270,7 +270,8 @@ namespace TilesSkirmish
                 if (match.Birds[i].OwnerActor == me.ActorNumber)
                     memory.Fog.RevealAround(map, match.Birds[i].Cell, match.BirdVisionFor(me.ActorNumber));
 
-            if (me.RevealTurns > 0) memory.Fog.RevealAround(map, me.RevealCell, 0);
+            if (me.RevealTurns > 0)
+                memory.Fog.RevealAround(map, me.RevealCell, match.BoltLightFor(me.ActorNumber));
 
             foes.Clear();
             unaccounted = 0;

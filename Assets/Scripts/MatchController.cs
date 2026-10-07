@@ -3349,6 +3349,21 @@ namespace TilesSkirmish
         /// </summary>
         public int BirdVisionFor(int ownerActor)
         {
+            return SightRadiusFor(ownerActor, SkillKind.Scout);
+        }
+
+        /// <summary>
+        /// How far round the tile it struck a bolt's light reaches, off the Bolt skill's own
+        /// <see cref="SkillDef.Radius"/> for the reason a bird's sight is. The blow itself is still
+        /// the one tile - on a bolt the radius is what it shows, never what it hits.
+        /// </summary>
+        public int BoltLightFor(int ownerActor)
+        {
+            return SightRadiusFor(ownerActor, SkillKind.Bolt);
+        }
+
+        int SightRadiusFor(int ownerActor, SkillKind kind)
+        {
             for (int i = 0; i < Units.Count; i++)
             {
                 if (Units[i].ActorNumber != ownerActor) continue;
@@ -3357,7 +3372,7 @@ namespace TilesSkirmish
                 for (int s = 0; s < ClassLibrary.MaxSkills; s++)
                 {
                     SkillDef skill = def.SkillAt(s);
-                    if (skill != null && skill.Kind == SkillKind.Scout) return skill.Radius;
+                    if (skill != null && skill.Kind == kind) return skill.Radius;
                 }
             }
             return 0;
@@ -4088,9 +4103,9 @@ namespace TilesSkirmish
                     if (Birds[i].OwnerActor == actor)
                         Fog.RevealAround(Map, Birds[i].Cell, BirdVisionFor(actor));
 
-                // The tile a Wayward Bolt lit, for as long as the flash lasts. Radius 0 is the one
-                // cell it struck and nothing around it.
-                if (me.RevealTurns > 0) Fog.RevealAround(Map, me.RevealCell, 0);
+                // The ground a Wayward Bolt lit, for as long as the flash lasts: the tile it struck
+                // and as far round it as the skill's radius says.
+                if (me.RevealTurns > 0) Fog.RevealAround(Map, me.RevealCell, BoltLightFor(actor));
             }
         }
 

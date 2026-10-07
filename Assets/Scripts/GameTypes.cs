@@ -329,6 +329,18 @@ namespace TilesSkirmish
             }
 
             int span = Radius * 2 + 1;
+
+            // A bolt's radius is the ground it lights, not ground it strikes. Under "Area" beside
+            // a damage figure it would read as a blast.
+            if (Kind == SkillKind.Bolt)
+            {
+                if (Radius >= 2)
+                    parts.Add(Ink.Tint(Ink.Mute, "Lights ") + Ink.Loud(Ink.Cool, "radius " + Radius));
+                else if (Radius == 1)
+                    parts.Add(Ink.Tint(Ink.Mute, "Lights ") + Ink.Loud(Ink.Cool, span + "x" + span));
+                return string.Join(separator, parts.ToArray());
+            }
+
             // A cross is named by its shape and counted, since "radius 1" alone would read as the
             // 3x3 every other area of that radius is. Four arms of Radius tiles, plus the centre.
             if (Shape == AreaShape.Cross && Radius >= 1)
@@ -442,7 +454,8 @@ namespace TilesSkirmish
 
         /// <summary>
         /// A tile this unit's owner can see regardless of distance or line of sight, and how many
-        /// turns that lasts. Wayward Bolt lights the tile it strikes; nothing else sets it.
+        /// turns that lasts. Wayward Bolt lights the tile it strikes and the ground round it, out
+        /// to the skill's Radius; nothing else sets it.
         /// </summary>
         public int RevealCell;
         public int RevealTurns;

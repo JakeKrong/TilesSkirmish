@@ -133,6 +133,10 @@ namespace TilesSkirmish
         public Color previewHighlight = new Color(0.78f, 0.52f, 0.95f, 0.22f);
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
+        [Tooltip("Outline on the tiles your own scouting bird is watching. Faint, and the gold of " +
+                 "the bird's own ring - it says where the sight comes from, not where to aim.")]
+        public Color birdWatchColor = new Color(1f, 0.85f, 0.30f, 0.20f);
+
         [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
                  "range highlight has already outlined, so it has to read as brighter, not fainter.")]
         [Range(0f, 1f)] public float blastPreviewLift = 0.5f;
@@ -631,6 +635,7 @@ namespace TilesSkirmish
             RenderMist(match, fog, ref used);
             RenderFires(match, fog, ref used);
             RenderRelic(match, ref used);
+            RenderBirdWatch(match, ref used);
 
             Color tint = HighlightColorFor(match.PendingType);
 
@@ -1170,18 +1175,14 @@ namespace TilesSkirmish
         /// resolver strikes through - a preview that worked the square out for itself would drift
         /// from what actually lands, and drift in *this* is the one thing it must not do.
         ///
-        /// A scouting bird gets the same treatment for the patch it would watch. The range says
-        /// where it can be sent; what it is sent *for* is the ground around that tile, and whether
-        /// it will see past the woods to the one tile you care about is exactly the single-tile
-        /// judgement this preview exists for. That patch comes from <see cref="FogOfWar.CellsAround"/>,
-        /// the call that reveals it once the bird is up.
+        /// A scouting bird is not previewed here. Its patch is shown once it is up instead - see
+        /// <see cref="RenderBirdWatch"/>.
         /// </summary>
         void RenderBlastPreview(MatchController match, FogOfWar fog, ref int used)
         {
             SkillDef skill = match.PendingSkill;
             if (skill == null || match.Map == null) return;
-            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Scout
-                && skill.Kind != SkillKind.Beam) return;
+            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Beam) return;
 
             UnitState me = match.LocalUnit();
             if (me == null || !me.Alive) return;
@@ -1197,9 +1198,7 @@ namespace TilesSkirmish
             var lit = Color.Lerp(tint, Color.white, blastPreviewLift);
             lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
 
-            if (skill.Kind == SkillKind.Scout)
-                FogOfWar.CellsAround(match.Map, at, match.BirdVisionFor(me.ActorNumber), blastPreview);
-            else if (skill.Kind == SkillKind.Beam)
+            if (skill.Kind == SkillKind.Beam)
                 KnownBeam(match, fog, skill, me.Cell, at, blastPreview);
             else
                 match.BlastCells(skill, at, blastPreview);
@@ -1245,6 +1244,33 @@ namespace TilesSkirmish
                 return;
             }
         }
+
+        /// <summary>
+        /// The ground your own bird is watching, outlined faintly for as long as it is up. Sight
+        /// you have by standing somewhere explains itself; sight a bird lends does not, and
+        /// without this there is no telling which of the lit tiles go dark when it is shot down.
+        ///
+        /// Only your own. The patch is drawn from <see cref="FogOfWar.CellsAround"/>, the call that
+        /// opens it, so the outline cannot claim a tile the bird does not see - and it waits for
+        /// the bird to land, like the bird itself does.
+        /// </summary>
+        void RenderBirdWatch(MatchController match, ref int used)
+        {
+            if (match.Birds.Count == 0 || match.Map == null) return;
+
+            int localActor = match.LocalActorNumber;
+            for (int i = 0; i < match.Birds.Count; i++)
+            {
+                BirdState bird = match.Birds[i];
+                if (bird.OwnerActor != localActor || StillInFlight(match, bird)) continue;
+
+                FogOfWar.CellsAround(match.Map, bird.Cell, match.BirdVisionFor(localActor), birdWatch);
+                for (int c = 0; c < birdWatch.Count; c++)
+                    Paint(overlayRoot, highlightSprite, ref used, birdWatch[c], birdWatchColor, 1, 1f);
+            }
+        }
+
+        readonly List<int> birdWatch = new List<int>();
 
         /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.

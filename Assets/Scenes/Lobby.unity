@@ -10851,6 +10851,9 @@ MonoBehaviour:
     mistEveryTurns: 3
     mistDamage: 5
     finalMistRadius: 0
+    relicEveryTurns: 5
+    relicWarmTurns: 3
+    relicHeal: 8
   blurbText: {fileID: 1857843453}
   statValues:
   - {fileID: 1295624203}
@@ -14061,6 +14064,8 @@ MonoBehaviour:
   dash: {fileID: 8300000, guid: 1b1b6c8a45f32354689e3e1db76124ec, type: 3}
   bird: {fileID: 8300000, guid: baf724cf30498434198f67d257a55836, type: 3}
   heal: {fileID: 8300000, guid: 7efd724c03c23ac42ad83bf5df7a624c, type: 3}
+  relicRise: {fileID: 8300000, guid: 8d6fd9d7009413144a392dfb121ffc50, type: 3}
+  relicTake: {fileID: 8300000, guid: a3dfdf8ed88600f4e8a0a2938e282a28, type: 3}
   eldritch: {fileID: 8300000, guid: a642c56a3620a0b40a4589339b5a2e55, type: 3}
   pact: {fileID: 8300000, guid: 1665f58f2889db749bf1585f7fbf3997, type: 3}
   turnWarning: {fileID: 8300000, guid: 49f9c807a581bd64b979a2a0d51e4040, type: 3}

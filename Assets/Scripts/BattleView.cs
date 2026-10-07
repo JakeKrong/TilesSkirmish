@@ -57,6 +57,50 @@ namespace TilesSkirmish
         const float BirdLaunchAt = 0.08f;
         const float BirdLandsAt = 0.68f;
 
+        [Header("Field")]
+        [Tooltip("A soft disc of light with no edge. Laid under the relic, behind a flame, over the " +
+                 "mist as haze - anything that is lit rather than outlined.")]
+        public Sprite glowSprite;
+
+        [Tooltip("One tongue of flame, white. Burning ground lays it down twice per tongue: wide " +
+                 "in the outer colour, narrow in the inner.")]
+        public Sprite flameSprite;
+
+        [Tooltip("The relic. Painted in its own gold rather than tinted - it is nobody's.")]
+        public Sprite relicSprite;
+
+        [Tooltip("The light a relic stands in, and the colour of the number counting it down.")]
+        public Color relicLight = new Color(1f, 0.93f, 0.70f, 1f);
+
+        [Tooltip("How solid the cup is drawn while ending the turn on its tile would not yet lift " +
+                 "it. Low enough to read as not there yet beside the solid one it becomes.")]
+        [Range(0f, 1f)] public float relicUnripeAlpha = 0.38f;
+
+        [Tooltip("How much of its light a relic stands in until then, as a fraction of the full pool.")]
+        [Range(0f, 1f)] public float relicUnripeLight = 0.5f;
+
+        [Tooltip("The most a bank of haze over the mist is ever drawn at. It is weather on dead " +
+                 "ground, and has to stay quieter than anything happening on live ground.")]
+        [Range(0f, 0.3f)] public float mistHazeAlpha = 0.10f;
+
+        public Color fireOuter = new Color(1f, 0.42f, 0.10f, 0.90f);
+        public Color fireInner = new Color(1f, 0.86f, 0.38f, 0.95f);
+
+        [Tooltip("A wash over every tile, by battlefield - indexed by MapTheme. Kept close to " +
+                 "white: it is there so the Fens and the Deepwood do not open on the same " +
+                 "picture, not to repaint the terrain.")]
+        public Color[] themeTints =
+        {
+            Color.white,
+            new Color(0.84f, 0.96f, 0.86f),
+            new Color(0.86f, 0.95f, 1.00f),
+            new Color(1.00f, 0.94f, 0.86f),
+            new Color(0.92f, 0.93f, 1.00f),
+        };
+
+        [Tooltip("What a fighter is flushed with for the instant a blow lands on them.")]
+        public Color struckTint = new Color(1f, 0.40f, 0.36f, 1f);
+
         [Header("Fog and zone")]
         public Color fogUnseen = new Color(0.05f, 0.06f, 0.09f);
 
@@ -447,6 +491,20 @@ namespace TilesSkirmish
                     if (change[i] == 0 || !Drawn(match, fog, i, true)) continue;
                     popups.Add(new Popup { At = CellToWorld(match.Units[i].Cell), Amount = change[i] });
                 }
+
+                // A relic lifted, as a second figure a little above the first rather than added
+                // to it: a fighter hit for seven while lifting a
+                // relic read "+1", which is true and says neither thing.
+                int[] boons = match.TurnBoons;
+                for (int i = 0; boons != null && i < match.Units.Count && i < boons.Length; i++)
+                {
+                    if (boons[i] <= 0 || !Drawn(match, fog, i, true)) continue;
+                    popups.Add(new Popup
+                    {
+                        At = CellToWorld(match.Units[i].Cell) + new Vector3(0f, tileSize * 0.34f, 0f),
+                        Amount = boons[i],
+                    });
+                }
             }
 
             float k = popupSeconds <= 0f ? 1f : (Time.time - poppedAt) / popupSeconds;
@@ -534,6 +592,11 @@ namespace TilesSkirmish
             float breathe = 0.5f + 0.5f * Mathf.Sin(Time.time * 2.1f);
             float burn = Mathf.Lerp(outsideZoneBurn.x, outsideZoneBurn.y, breathe);
 
+            // The battlefield's own wash. One colour for the whole board, so it reads as the light
+            // the field is in rather than as a property of any tile.
+            int theme = (int)match.Map.Theme;
+            Color wash = themeTints != null && theme < themeTints.Length ? themeTints[theme] : Color.white;
+
             for (int cell = 0; cell < tiles.Length; cell++)
             {
                 SpriteRenderer sr = tiles[cell];
@@ -544,8 +607,8 @@ namespace TilesSkirmish
                     continue;
                 }
 
-                Color color = Color.white;
-                if (!fog.IsVisible(cell)) color = exploredTint;
+                Color color = wash;
+                if (!fog.IsVisible(cell)) color = exploredTint * wash;
 
                 if (!match.IsInZone(cell))
                 {
@@ -565,6 +628,9 @@ namespace TilesSkirmish
             int used = 0;
 
             RenderZone(match, fog, ref used);
+            RenderMist(match, fog, ref used);
+            RenderFires(match, fog, ref used);
+            RenderRelic(match, ref used);
 
             Color tint = HighlightColorFor(match.PendingType);
 
@@ -620,6 +686,7 @@ namespace TilesSkirmish
 
             RenderBirds(match, fog, ref used);
             RenderEffects(match, fog, ref used);
+            RenderAftermath(match, fog, ref used);
 
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
         }
@@ -2134,6 +2201,426 @@ namespace TilesSkirmish
                 new Color(0.55f, 0.45f, 0.70f, 1f - j), 7, tileSize * (0.6f + j * 0.6f), 0f);
         }
 
+        // ------------------------------------------------------------ the field
+
+        /// <summary>
+        /// Mist drifting over the ground it has taken.
+        ///
+        /// The dead ground was already unmistakable - stained and burned down, breathing - but it
+        /// was a colour, and a colour reads as a marking on the board. This is the same ground
+        /// with something moving over it: long low banks of haze, one for roughly every third dead
+        /// tile, each drifting on its own hash so the field rolls instead of pulsing in step.
+        ///
+        /// Drawn in the glow, stretched wide - not the puff. The puff is a cluster of hard-edged
+        /// lobes, right for smoke thrown up by something, and laid over the mist it read as pink
+        /// cotton set down on the corners of the board. Haze has no edge to draw.
+        ///
+        /// Only over explored ground, as the stain is. Fog wins over the mist.
+        /// </summary>
+        void RenderMist(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (glowSprite == null) return;
+
+            // Greyed off the stain's own colour, so it sits over the burnt ground as vapour
+            // rather than as a brighter patch of the same red.
+            Color haze = Color.Lerp(outsideZoneTint, new Color(0.78f, 0.78f, 0.86f), 0.55f);
+            float time = Time.time;
+
+            // Kept a little inside the board, so a bank on the last column does not hang out
+            // past the rim by half its own length.
+            float reachX = (width * 0.5f - 0.9f) * tileSize, reachY = (height * 0.5f - 0.35f) * tileSize;
+            Vector3 middle = transform.position;
+
+            // Thinner as the ring closes. Early on the mist is a border and the haze over it is a
+            // long way from anything; in the last rings it is most of the board, and a field of
+            // slow lights round the two or three tiles a fight is happening on was the loudest
+            // thing on screen.
+            float closing = Mathf.Lerp(0.55f, 1f, Mathf.InverseLerp(1f, 4f, match.ZoneRadius));
+
+            int centreX = match.ZoneCenter % width, centreY = match.ZoneCenter / width;
+
+            for (int cell = 0; cell < tiles.Length; cell++)
+            {
+                if (!fog.IsExplored(cell) || match.IsInZone(cell)) continue;
+                if (Scatter(cell, 31) > 0.30f) continue;
+
+                // Not near the ring's own edge. A bank lying across the boundary softens the one
+                // line on the board that must stay hard - which ground costs health and which does
+                // not - and one drifting just outside it moves in the corner of the eye of whoever
+                // is fighting inside. So the haze comes in gradually, from nothing a tile and a
+                // half out to its full strength three tiles further, and the stain alone marks
+                // the edge.
+                float dx = cell % width - centreX, dy = cell / width - centreY;
+                float beyond = Mathf.Sqrt(dx * dx + dy * dy) - match.ZoneRadius;
+                float depth = Mathf.InverseLerp(1.5f, 4.5f, beyond);
+                if (depth <= 0f || BordersSafeGround(match, cell)) continue;
+
+                // Slow, and not far: it is the movement more than the brightness that pulls at
+                // the eye, so a bank shifts by a fifth of a tile over twenty seconds or so.
+                float phase = Scatter(cell, 32) * Mathf.PI * 2f;
+                Vector3 at = CellToWorld(cell) + new Vector3(
+                    Mathf.Sin(time * 0.17f + phase) * 0.22f,
+                    Mathf.Cos(time * 0.12f + phase * 1.7f) * 0.12f, 0f) * tileSize;
+
+                at.x = Mathf.Clamp(at.x, middle.x - reachX, middle.x + reachX);
+                at.y = Mathf.Clamp(at.y, middle.y - reachY, middle.y + reachY);
+
+                float swell = 0.5f + 0.5f * Mathf.Sin(time * 0.32f + phase * 2.3f);
+                haze.a = mistHazeAlpha * (0.6f + 0.4f * swell) * depth * closing;
+
+                PaintAt(overlayRoot, glowSprite, ref used, at, haze, 1,
+                    new Vector2(tileSize * (1.7f + Scatter(cell, 33) * 0.6f), tileSize * (0.85f + swell * 0.12f)), 0f);
+            }
+        }
+
+        /// <summary>Whether any of the eight tiles round <paramref name="cell"/> is still safe ground.</summary>
+        bool BordersSafeGround(MatchController match, int cell)
+        {
+            int cx = cell % width, cy = cell / width;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int x = cx + dx, y = cy + dy;
+                    if ((dx == 0 && dy == 0) || x < 0 || y < 0 || x >= width || y >= height) continue;
+                    if (match.IsInZone(y * width + x)) return true;
+                }
+            return false;
+        }
+
+        /// <summary>
+        /// Ground a blast left burning: a glow on the tile and three tongues of flame round its
+        /// edge, each flickering on its own hash.
+        ///
+        /// Round the edge rather than in the middle, because the middle is where a fighter stands
+        /// and the fire is drawn under them - a flame over a unit hides the unit, which is the one
+        /// thing on a burning tile worth seeing. **Only on tiles the viewer can see**: a fire on
+        /// ground the fog is holding reports that ground, the same as the blast that lit it.
+        ///
+        /// A fire lit this turn is in the state from the moment the turn resolves, a beat before
+        /// the blast that lights it is drawn landing. <see cref="LitThisTurn"/> holds it back
+        /// until then, for the reason a bird cast this turn is not drawn perched while it flies.
+        /// </summary>
+        void RenderFires(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (flameSprite == null || match.Fires.Count == 0) return;
+
+            float time = Time.time;
+            bool playing = match.Phase == MatchPhase.Resolving;
+
+            for (int f = 0; f < match.Fires.Count; f++)
+            {
+                int cell = match.Fires[f].Cell;
+                if (!fog.IsVisible(cell)) continue;
+                if (playing && match.BlowT < BlastAt && LitThisTurn(match, cell)) continue;
+
+                Vector3 centre = CellToWorld(cell);
+
+                // Guttering on its last turn, so "this goes out" can be read off the board.
+                float strength = match.Fires[f].Turns <= 1 ? 0.72f : 1f;
+
+                if (glowSprite != null)
+                    PaintAt(overlayRoot, glowSprite, ref used, centre,
+                        new Color(fireOuter.r, fireOuter.g, fireOuter.b,
+                            (0.30f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.5f, 0f);
+
+                for (int tongue = 0; tongue < 3; tongue++)
+                {
+                    float phase = Scatter(cell, 40 + tongue) * Mathf.PI * 2f;
+                    float flick = 0.5f + 0.5f * Mathf.Sin(time * (9f + tongue * 2.3f) + phase);
+                    float lean = Mathf.Sin(time * 5.1f + phase) * 9f;
+
+                    // Spread round the tile, and sat low, so each one stands on the ground.
+                    float around = (tongue / 3f + Scatter(cell, 43) * 0.33f) * Mathf.PI * 2f;
+                    Vector3 seat = centre + new Vector3(Mathf.Cos(around) * 0.30f,
+                        Mathf.Sin(around) * 0.22f - 0.06f, 0f) * tileSize;
+
+                    float size = tileSize * (0.34f + flick * 0.14f) * strength;
+                    Vector3 lift = new Vector3(0f, size * 0.42f, 0f);
+
+                    PaintAt(overlayRoot, flameSprite, ref used, seat + lift, fireOuter, 9,
+                        new Vector2(size * 0.82f, size), lean);
+                    PaintAt(overlayRoot, flameSprite, ref used, seat + lift * 0.78f, fireInner, 9,
+                        new Vector2(size * 0.44f, size * 0.60f), lean * 0.6f);
+                }
+            }
+        }
+
+        /// <summary>Whether a blast cast in the turn now playing is what set <paramref name="cell"/> alight.</summary>
+        bool LitThisTurn(MatchController match, int cell)
+        {
+            if (match.TurnActions == null || match.TurnTargets == null) return false;
+
+            for (int i = 0; i < match.Units.Count; i++)
+            {
+                if (i >= match.TurnActions.Length || i >= match.TurnTargets.Length) continue;
+
+                SkillDef cast = ClassLibrary.Get(match.Units[i].Class)
+                    .SkillAt(ClassLibrary.SkillSlot((OrderType)match.TurnActions[i]));
+                if (cast == null || !cast.Burns) continue;
+
+                match.BlastCells(cast, match.TurnTargets[i], blastCells);
+                if (blastCells.Contains(cell)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>How high over its tile the relic hangs, in tiles - clear of a fighter standing under it.</summary>
+        const float RelicHeight = 0.46f;
+
+        /// <summary>Made on demand and kept, like the cover figure. The turns left before the relic can be taken.</summary>
+        TMPro.TextMeshPro relicLabel;
+
+        Camera boardCamera;
+
+        /// <summary>
+        /// The relic: light on its tile, the cup hanging over it, and the turns left before it can
+        /// be taken.
+        ///
+        /// **Drawn for everyone, through the fog.** Nearly everything else here asks the fog first,
+        /// and this must not: a relic is a place and a time the whole room is told, and one that
+        /// only showed to whoever could already see the tile would be an objective for the nearest
+        /// fighter and a rumour for the rest. The one thing it gives away is that its tile can be
+        /// stood on, which the announcement gave away first.
+        ///
+        /// It hangs above the tile rather than sitting on it, so a fighter standing there does not
+        /// cover it - and it does not ask whether anyone is: drawn the same over an empty tile and
+        /// over a hidden Rogue, it cannot say which it is over.
+        ///
+        /// While the turn that took it is still playing it is drawn where it lay, and then leaving:
+        /// by the time the result arrives the relic is already gone from the state.
+        /// </summary>
+        void RenderRelic(MatchController match, ref int used)
+        {
+            bool playing = match.Phase == MatchPhase.Resolving;
+            int left = match.RelicTurnsLeft;
+            int cell = match.Relic != null && match.Relic.Present ? match.Relic.Cell : -1;
+
+            // Leaving this turn: still lying until the blows have landed, then lifted or lost.
+            float leaving = 0f;
+            bool taken = false;
+            if (playing && match.RelicGoneFrom >= 0)
+            {
+                cell = match.RelicGoneFrom;
+                left = 0;
+                taken = match.RelicTakenBy >= 0;
+                leaving = Mathf.InverseLerp(0.50f, 0.98f, match.BlowT);
+            }
+
+            if (cell < 0 || relicSprite == null || glowSprite == null)
+            {
+                HideRelicLabel();
+                return;
+            }
+
+            Vector3 ground = CellToWorld(cell);
+            float time = Time.time;
+
+            // Quicker as it nears, and steady once it can be taken: the pulse is the countdown
+            // for anyone not reading the number.
+            float rate = left <= 0 ? 2.2f : left == 1 ? 7f : left == 2 ? 4f : 2.6f;
+            float beat = 0.5f + 0.5f * Mathf.Sin(time * rate);
+            float alive = 1f - leaving;
+
+            // Whether ending this turn on its tile would lift it. Until then it is a place being
+            // pointed out rather than a thing to take, and it is drawn as one: the cup a ghost
+            // of itself and its light held down. On the turn it can be had, both come up full -
+            // a change of state on the board, for anyone not reading the number beside it.
+            bool ready = left <= 1;
+            float ripe = ready ? 1f : relicUnripeLight;
+
+            Color light = relicLight;
+
+            // The pool it stands in, and a shaft up through it. The shaft is the glow stretched
+            // tall: what makes it read from across the board, where a cup alone is four pixels.
+            light.a = (0.42f + 0.25f * beat) * ripe * alive;
+            PaintAt(overlayRoot, glowSprite, ref used, ground, light, 1, tileSize * (2.1f + 0.25f * beat), 0f);
+
+            light.a = (0.22f + 0.16f * beat) * ripe * alive;
+            PaintAt(overlayRoot, glowSprite, ref used, ground + new Vector3(0f, tileSize * 1.05f, 0f), light, 11,
+                new Vector2(tileSize * 0.95f, tileSize * 3.2f), 0f);
+
+            // Lifted: the light bursts and the cup goes up with it. Lost: it only fades.
+            if (taken && leaving > 0f)
+            {
+                light.a = Mathf.Pow(1f - leaving, 1.4f) * 0.85f;
+                PaintAt(overlayRoot, glowSprite, ref used, ground, light, 11, tileSize * (1.2f + leaving * 2.6f), 0f);
+                PaintAt(overlayRoot, burstSprite, ref used, ground, light, 11, tileSize * (0.8f + leaving * 2.2f), leaving * 50f);
+            }
+
+            float bob = Mathf.Sin(time * 2.1f) * 0.045f;
+            float rise = taken ? leaving * 0.9f : 0f;
+            // The cup fills about half its sprite, so a tile's worth of sprite is half a tile of
+            // cup - which is the size a fighter's head is, and about the least that reads.
+            float cupSize = tileSize * (ready ? 1.0f : 0.86f) * (1f + (left == 1 ? beat * 0.08f : 0f));
+
+            PaintAt(overlayRoot, relicSprite, ref used,
+                ground + new Vector3(0f, tileSize * (RelicHeight + bob + rise), 0f),
+                new Color(1f, 1f, 1f, (ready ? 1f : relicUnripeAlpha) * alive), 11, cupSize, 0f);
+
+            ShowRelicCount(left, ground, leaving > 0f);
+            PointAtRelic(ground, ready, ref used);
+        }
+
+        /// <summary>
+        /// The number over a relic that cannot be taken yet: turns left, this one counted, so 1
+        /// reads "when this turn ends". Nothing once it is lying there - a relic with no number on
+        /// it is one to go and stand on.
+        /// </summary>
+        void ShowRelicCount(int left, Vector3 ground, bool leaving)
+        {
+            if (left <= 0 || leaving || aimFont == null)
+            {
+                HideRelicLabel();
+                return;
+            }
+
+            if (relicLabel == null)
+            {
+                var go = new GameObject("Relic count", typeof(RectTransform));
+                go.transform.SetParent(overlayRoot, false);
+
+                relicLabel = go.AddComponent<TMPro.TextMeshPro>();
+                relicLabel.font = aimFont;
+                relicLabel.fontSize = 12f;
+                relicLabel.alignment = TMPro.TextAlignmentOptions.Center;
+                relicLabel.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                relicLabel.raycastTarget = false;
+                relicLabel.richText = false;
+                relicLabel.fontStyle = TMPro.FontStyles.Bold;
+                relicLabel.outlineWidth = 0.3f;
+                relicLabel.outlineColor = new Color32(20, 12, 6, 255);
+                relicLabel.fontMaterial.SetFloat(TMPro.ShaderUtilities.ID_FaceDilate, 0.3f);
+
+                ((RectTransform)go.transform).sizeDelta = new Vector2(3f, 1.4f);
+
+                var mesh = go.GetComponent<MeshRenderer>();
+                if (mesh != null) mesh.sortingOrder = AimOrder;
+            }
+
+            relicLabel.gameObject.SetActive(true);
+            relicLabel.text = left.ToString();
+            relicLabel.color = relicLight;
+            relicLabel.transform.position = ground + new Vector3(tileSize * 0.40f, tileSize * (RelicHeight + 0.30f), 0f);
+            relicLabel.transform.localScale = Vector3.one * popupScale;
+        }
+
+        void HideRelicLabel()
+        {
+            if (relicLabel != null && relicLabel.gameObject.activeSelf) relicLabel.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// A marker on the edge of the view, towards a relic that is off it.
+        ///
+        /// On a wide screen the whole board is in view and this never draws. On a phone the camera
+        /// follows the fighter eleven tiles across, so a relic on the far side of the map was
+        /// announced in a log drawer and drawn nowhere - an objective whose whole point is that
+        /// everybody knows where it is, shown to half the room. The cup at the edge says there is
+        /// one, and the two dashes say which way.
+        /// </summary>
+        void PointAtRelic(Vector3 relic, bool ready, ref int used)
+        {
+            if (boardCamera == null) boardCamera = Camera.main;
+            if (boardCamera == null || !boardCamera.orthographic || aimLineSprite == null) return;
+
+            Vector3 eye = boardCamera.transform.position;
+            float halfH = boardCamera.orthographicSize, halfW = halfH * boardCamera.aspect;
+            float inset = tileSize * 0.55f;
+
+            Vector3 offset = relic - eye;
+            if (Mathf.Abs(offset.x) <= halfW - inset * 0.4f && Mathf.Abs(offset.y) <= halfH - inset * 0.4f) return;
+
+            var at = new Vector3(
+                eye.x + Mathf.Clamp(offset.x, -halfW + inset, halfW - inset),
+                eye.y + Mathf.Clamp(offset.y, -halfH + inset, halfH - inset), relic.z);
+
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 4f);
+            Color light = relicLight;
+            light.a = (0.45f + 0.25f * pulse) * (ready ? 1f : relicUnripeLight);
+            PaintAt(overlayRoot, glowSprite, ref used, at, light, AimOrder, tileSize * 1.2f, 0f);
+
+            // A ghost here too, while it is one on its tile: the marker stands in for the relic,
+            // and should not say "ready" from the edge of the screen about one that is not.
+            PaintAt(overlayRoot, relicSprite, ref used, at,
+                new Color(1f, 1f, 1f, ready ? 1f : Mathf.Max(relicUnripeAlpha, 0.55f)), AimOrder, tileSize * 0.74f, 0f);
+
+            // A chevron past the cup, built from the aim line's own dash.
+            Vector3 way = (relic - at).normalized;
+            float angle = Mathf.Atan2(way.y, way.x) * Mathf.Rad2Deg;
+            Vector2 span = aimLineSprite.bounds.size;
+            var stroke = new Vector2(
+                span.x > 0f ? tileSize * 0.22f / span.x : 1f,
+                span.y > 0f ? tileSize * 0.07f / span.y : 1f);
+            Vector3 tip = at + way * tileSize * (0.40f + 0.05f * pulse);
+            Vector3 across = new Vector3(-way.y, way.x, 0f) * tileSize * 0.065f;
+
+            light.a = 0.95f;
+            PaintAt(overlayRoot, aimLineSprite, ref used, tip + across - way * tileSize * 0.07f, light, AimOrder, stroke, angle - 38f);
+            PaintAt(overlayRoot, aimLineSprite, ref used, tip - across - way * tileSize * 0.07f, light, AimOrder, stroke, angle + 38f);
+        }
+
+        /// <summary>
+        /// What the turn left on the fighters it touched, once the blows have landed: a guard that
+        /// turned a blow back, and whatever goes up off someone who fell.
+        ///
+        /// Each asks <see cref="Drawn"/> first, like the health figures do. A light over a tile is
+        /// a marker on that tile, and an effect is not exempt from the fog for being decoration.
+        /// </summary>
+        void RenderAftermath(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (match.Phase != MatchPhase.Resolving || glowSprite == null) return;
+
+            float t = match.BlowT;
+            if (t < hitFlashStart) return;
+
+            for (int i = 0; i < match.Units.Count; i++)
+            {
+                if (!Drawn(match, fog, i, true)) continue;
+
+                Vector3 at = CellToWorld(match.Units[i].Cell);
+
+                // Riposte: the ward, struck gold, for as long as a parry takes.
+                if (match.Marked(i, MatchController.MarkRiposte) && t <= 0.74f)
+                {
+                    float k = Mathf.InverseLerp(hitFlashStart, 0.74f, t);
+                    PaintAt(overlayRoot, wardSprite, ref used, at,
+                        new Color(1f, 0.86f, 0.42f, 1f - k), 11, tileSize * (1.05f + k * 0.55f), k * 40f);
+                }
+
+                // Fallen this turn: a pale wisp going up off the tile as the figure goes down.
+                if (!match.Units[i].Alive && match.AliveAtTurnStart(i) && t >= 0.5f)
+                {
+                    float k = Mathf.InverseLerp(0.5f, 1f, t);
+                    PaintAt(overlayRoot, glowSprite, ref used, at + new Vector3(0f, tileSize * (0.1f + k * 0.9f), 0f),
+                        new Color(0.86f, 0.90f, 1f, Mathf.Sin(k * Mathf.PI) * 0.55f), 11,
+                        new Vector2(tileSize * (0.55f - k * 0.2f), tileSize * (0.8f + k * 0.8f)), 0f);
+                }
+            }
+        }
+
+        /// <summary>
+        /// How far a fighter who fell this turn has gone down: 0 until the blows land, 1 by the
+        /// end of the beat. Nothing for anyone who did not fall.
+        ///
+        /// It used to be drawn faded for the whole playback, from the first frame - which told
+        /// everyone watching who was about to die before the blow that did it had been swung.
+        /// Now it stands until it is struck and goes down afterwards.
+        /// </summary>
+        static float FallProgress(MatchController match, int index, bool playing, float from)
+        {
+            if (!playing || match.Units[index].Alive || !match.AliveAtTurnStart(index)) return 0f;
+            return Mathf.InverseLerp(from, 0.96f, match.BlowT);
+        }
+
+        /// <summary>1 on the instant a blow lands on this fighter, gone a fifth of a beat later.</summary>
+        static float StruckPulse(MatchController match, int index, bool playing, float from)
+        {
+            int[] change = match.TurnHealthChange;
+            if (!playing || change == null || index >= change.Length || change[index] >= 0) return 0f;
+            if (match.BlowT < from) return 0f;
+            return 1f - Mathf.InverseLerp(from, from + 0.20f, match.BlowT);
+        }
+
         Color HighlightColorFor(OrderType type)
         {
             if (type == OrderType.Move) return moveHighlight;
@@ -2237,11 +2724,26 @@ namespace TilesSkirmish
                 float hidden = Mathf.Lerp(1f, floor, cover);
 
                 float vanished = unit.Hidden ? vanishedAlpha : 1f;
-                units[i].color = new Color(1f, 1f, 1f,
-                    (unit.Alive ? hidden : hidden * 0.35f) * vanished);
+
+                // Struck, and - if this is the turn it fell - going down. Both wait for the beat
+                // the blows land on: nothing about a figure should say what is about to hit it.
+                float struck = StruckPulse(match, i, playing, hitFlashStart);
+                float fallen = FallProgress(match, i, playing, hitFlashStart);
+                float down = fallen * fallen * (3f - 2f * fallen);
+
+                Color body = Color.Lerp(Color.white, struckTint, struck);
+                body.a = hidden * vanished * (1f - fallen * fallen);
+                units[i].color = body;
 
                 Vector3 position = PositionFor(match, fog, i, action, t, playing);
-                units[i].transform.position = position;
+
+                // A jolt, not a movement: a few hundredths of a tile, gone with the flush.
+                Vector3 jolt = new Vector3(Mathf.Sin(Time.time * 85f) * tileSize * 0.045f * struck,
+                    -tileSize * 0.16f * down, 0f);
+                units[i].transform.position = position + jolt;
+
+                // Over backwards, away from whatever it was facing.
+                units[i].transform.localRotation = Quaternion.Euler(0f, 0f, facings[i] * 78f * down);
 
                 // The facing is held between turns, not just while the blow plays. A unit that
                 // spun back to face right the moment its swing finished read as the animation
@@ -2250,11 +2752,17 @@ namespace TilesSkirmish
                 units[i].transform.localScale = new Vector3(span * facings[i], span, 1f);
 
                 rings[i].transform.position = position + new Vector3(0f, -tileSize * 0.34f, 0f);
-                rings[i].transform.localScale = new Vector3(tileSize * 0.62f, tileSize * 0.26f, 1f);
+                rings[i].transform.localScale = new Vector3(tileSize * 0.62f, tileSize * 0.26f, 1f) * (1f - down);
                 // The ring fades with the figure. Leaving it solid would keep pointing at exactly the
                 // unit the woods are meant to be hiding.
                 Color ring = isLocal ? new Color(1f, 0.85f, 0.30f, 0.95f) : Ink.PlayerColor(unit.ActorNumber);
-                ring.a *= hidden * vanished;
+
+                // Your own ring beats red once you are down to your last third: the health figure
+                // is in a panel, and the piece you are steering is where you are looking.
+                if (isLocal && unit.Alive && unit.Hp * 3 <= ClassLibrary.Get(unit.Class).MaxHp)
+                    ring = Color.Lerp(ring, new Color(1f, 0.30f, 0.26f, 0.95f), 0.5f + 0.5f * Mathf.Sin(Time.time * 5f));
+
+                ring.a *= hidden * vanished * (1f - down);
                 rings[i].color = ring;
             }
         }

@@ -145,6 +145,20 @@ namespace TilesSkirmish
             return skill != null && !string.IsNullOrEmpty(skill.Name) ? skill : null;
         }
 
+        /// <summary>What this class's guard turns back on an adjacent attacker - its SelfGuard skill's <see cref="SkillDef.Riposte"/>, or 0.</summary>
+        public int RiposteDamage
+        {
+            get
+            {
+                for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
+                {
+                    SkillDef skill = SkillAt(slot);
+                    if (skill != null && skill.Kind == SkillKind.SelfGuard && skill.Riposte > 0) return skill.Riposte;
+                }
+                return 0;
+            }
+        }
+
         /// <summary>
         /// The board sprite for a pose, falling back so a gap never renders nothing. Cast falls to
         /// Attack rather than straight to Idle: a class throwing something with no art for it

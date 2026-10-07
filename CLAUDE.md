@@ -21,10 +21,42 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   layout changes must be looked at — the compile-and-wire loop catches breakage, not ugliness, and
   a previous art pass shipped three clashing illustration styles because nobody looked.
 
-`Unity_RunCommand` constraints learned the hard way: the class must be `internal class CommandScript`;
+- **`MatchSim`** ([MatchSim.cs](Assets/Editor/MatchSim.cs)) plays whole bot matches headless through
+  `MatchController.RunTurn`, the call a live match resolves through, and counts what came out:
+  `MatchSim.FreeForAll(1000, 1, false)` for class shares, match length and where matches end,
+  `MatchSim.Duels(150, 1, false)` for the pairings, `MatchSim.Fields(3000, true)` for what the map
+  recipes grow. A thousand free-for-alls take about ten seconds. **Measure before and after any
+  change to a rule or a class number** - a balance edit with no table behind it is a guess, and the
+  tables in SETUP.md's *Balance* section are what the next edit is compared against. Bots are not
+  people; it compares two versions of a rule, it does not rank the classes.
+- **`MatchSim.PlayOffline`** (or `Play Offline Against Bots`, from the Lobby scene in play mode)
+  starts a real match with no connection, and `MatchSim.Shot("name")` photographs the Game view to
+  `Temp/Shots`. `MatchController.Instance.SimSeeAll = true` lifts that screen's fog so a playback can
+  be watched whole. This is the way to *look* at a change; the camera-capture tools do not draw the HUD.
+  A playback is over in a second and a snippet takes longer than that to arrive, so
+  `MatchSim.Film("name", 0.3f, 0.5f, 0.7f)` photographs the *next* one at those moments of its
+  clock - the only way to see an effect on purpose. To set a moment up rather than wait for it,
+  `Units[i].Cell`, `Relic.Cell` and `Relic.RipeTurn` can simply be written on the host.
+- **`MatchSim.Trace(seed, classes, turns)`** writes one bot match out turn by turn with the fog
+  lifted, and with a fourth argument every order the bots weighed on that turn beside its score.
+  **When a table says bots lose a pairing, read a trace before moving a number**: twice in one
+  session the answer was a bot doing something no person would - dying in the mist at the end of a
+  spit of land, shooting at the tile a Knight had just left - and neither was the class.
+  `MatchSim.Tweak = m => m.relicEveryTurns = 0;` changes a knob for the runs that follow, for
+  measuring the same rules with and without; it is static, so set it back to null.
+
+**Leave play mode before editing a script.** The editor recompiles under a running scene and keeps
+playing, with every listener that was added in code gone: the lobby's buttons then do nothing when
+clicked, and nothing in the console says why.
+
+`Unity_RunCommand` constraints learned the hard way: its snippets cannot name Photon's own types
+(`Hashtable`, `RoomOptions`) - that assembly is not referenced - so anything that needs them goes
+in an editor script and is called from the snippet; the class must be `internal class CommandScript`;
 the validator rejects reflection, so use public API only; `result.Log` only expands `{0}` and `{1}`,
 so build longer messages with a `StringBuilder` and log the finished string; `Image` is ambiguous in
-the wrapper, so write `UnityEngine.UI.Image` in full.
+the wrapper, so write `UnityEngine.UI.Image` in full; `Regex` is not referenced either. The result
+echoes the whole snippet back, so keep them short. Two screenshots asked for in one snippet are
+the same frame - a change made in a snippet is on screen for the *next* one.
 
 The Photon App Id is committed in `PhotonServerSettings.asset` on the understanding that **this repo
 stays private**. A public WebGL build embeds it extractably — that needs a separate Photon app.
@@ -53,6 +85,8 @@ always safe:
 | `Convert UI to TextMeshPro` | `UiBuilder.cs` | One-shot migration; a no-op now |
 | `Clear Font Atlases` | `FontMaintenance.cs` | Empties the TMP dynamic font cache — see below |
 | `Build Android APK` | `AndroidBuild.cs` | Sideloadable APK into `Build/Android`, named by version - about ten minutes of IL2CPP. `Unity_RunCommand` refuses `BuildPipeline` itself, so call `AndroidBuild.Build()` |
+| `Measure Balance` | `MatchSim.cs` | A thousand bot free-for-alls and the duel matrix, logged as tables - see *Working in this project* |
+| `Play Offline Against Bots` | `MatchSim.cs` | From the Lobby in play mode: a room with no connection and three bots in it |
 | `Rebuild Portrait Layout` | `UiBuilderPortrait.cs` | Records each screen's portrait arrangement - battle, hall, result, lobby and How to Play - into its canvas's `LayoutVariants`, then restores the landscape scenes - rerun after any routine adds an element |
 
 ## Invariants
@@ -144,7 +178,8 @@ its own `FogOfWar` and `IsHiddenFrom` first - the fog rule above applies to bots
 screens. And any damage it predicts goes through `DamageAfterCover` / `BlastCells` /
 `CellsForOrder`, never a local copy of the arithmetic, so a balance change cannot leave bots wanting
 shots the turn refuses. Bot actor numbers start at `BotRoster.ActorBase`; test `BotRoster.IsBot`,
-never a sign, because `-1` already means "nobody".
+never a sign, because `-1` already means "nobody". What is public a bot may use as a player would -
+the relic's tile and turn, the alive count - and a fire it cannot see it learns of by walking in.
 
 **A client taking the room over proposes itself, never a neighbour.** `WatchTheHost` exists because
 a host that stopped running frames cannot resolve turns — so the replacement has to be a client that
@@ -156,7 +191,26 @@ politeness, not correctness.
 **Damage goes through `Strike`, and `Strike` asks `MatchController.IsFriendly` first.** That one
 call is also what kills scouting birds, so anything new that deals damage inherits both the
 friendly-fire rule and bird deaths for free. Don't hand-roll a damage path beside it, and don't
-write `== attacker` — sides are a named rule so teams would be one edit.
+write `== attacker` — sides are a named rule so teams would be one edit. Burning ground and the
+Knight's Riposte are not thrown at anything and still go through it, as a `BlowKind`: a new way of
+hurting someone is a new kind, never a second path. And what a blow does *besides* damage - a
+shove, a riposte - hangs off the figure `Strike` returns, so a blow that came to nothing does nothing.
+
+**A relic is the one thing on the board the fog does not hide, and that is the whole of it.** Its
+tile and its turn are announced to the room, drawn through the fog and described on unscouted
+ground, because an objective only the nearest fighter can see is not an objective. Everything
+*around* it still obeys the fog: who lifted it is told only to those who watched, and a hidden
+Rogue under it is drawn exactly as an empty tile is. It is placed from the map and the mist alone,
+never from where anyone stands - a relic that rose fairly between the fighters would tell each
+which way the others were.
+
+**An order to strike never moves the striker, and a rule everyone has belongs on a sheet.** Six
+rules were built for 0.5.0 and taken out again after being played - SETUP.md's *Tried and taken
+out* has each one, what it measured, and why it went. Two of the reasons are the owner's taste
+rather than a number, and apply to whatever is tried next: a melee blow that carried the striker
+onto an empty tile was refused for moving a fighter who had only been told to strike, and health
+back for a kill for being a rule on every class that no character sheet showed. Read that table
+before proposing a mechanic; the code for all six is in the branch's history.
 
 **A class's skills live in `ClassDef.Skills`, capped at `ClassLibrary.MaxSkills`.** Read a slot
 through `SkillAt`, never by indexing — it returns null for an empty or half-authored slot instead of

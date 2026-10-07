@@ -94,6 +94,7 @@ public static class TilesSkirmishSetup
         PaintBolt("fx_bolt");
         PaintAimCross("ui_aim_cross");
         PaintEffects();
+        PaintField();
         PaintBird();
         PaintIcons();
 
@@ -1481,6 +1482,72 @@ public static class TilesSkirmishSetup
             Encode("fx_eldritch_1", CharacterSize, eldritch[1].Pixels, CharacterSize),
             Encode("fx_eldritch_2", CharacterSize, eldritch[2].Pixels, CharacterSize),
             Encode("fx_pact", CharacterSize, pact.Pixels, CharacterSize),
+        };
+    }
+
+    /// <summary>
+    /// Things that lie on the field rather than being thrown across it: the relic, the light it
+    /// stands in, and the flame that burning ground is drawn in. Order: glow, flame, relic.
+    /// </summary>
+    static Sprite[] PaintField()
+    {
+        // A soft disc with no edge at all. Everything else here is a shape; this is the light a
+        // shape gives off, and the first sprite in the set that can be laid under something to say
+        // "lit" without drawing a ring round it. Squared falloff, so it has a core and no rim.
+        Sprite glow = Paint("fx_glow", CharacterSize, CharacterSize, (u, v, step) =>
+        {
+            float falloff = Mathf.Clamp01(1f - Mathf.Sqrt(u * u + v * v));
+            return new Color(1f, 1f, 1f, falloff * falloff);
+        });
+
+        // One tongue of flame, white so the view can lay it down twice - wide and orange, then
+        // narrow and pale inside it - and get a fire with a hot middle out of a single shape. The
+        // tip leans, because a symmetrical flame reads as a leaf or a spade on a playing card.
+        var flame = new Canvas2D(CharacterSize);
+        flame.Polygon(new[]
+        {
+            new Vector2(0.00f, -0.70f), new Vector2(-0.30f, -0.56f), new Vector2(-0.44f, -0.22f),
+            new Vector2(-0.34f, 0.10f), new Vector2(-0.14f, 0.30f), new Vector2(-0.20f, 0.58f),
+            new Vector2(0.02f, 0.90f), new Vector2(0.08f, 0.52f), new Vector2(0.28f, 0.26f),
+            new Vector2(0.44f, -0.12f), new Vector2(0.36f, -0.50f),
+        }, new Color(1f, 1f, 1f, 0.92f));
+
+        // The relic: a gold cup with a red stone in it. Painted in its own colours like the bird,
+        // because it is the one thing on the board that belongs to nobody - a tint would make it
+        // somebody's. Outlined like the fighters, for the reason they are: it has to hold its
+        // shape on woods and on ruins alike, and gold on dry grass does not.
+        var relic = new Canvas2D(CharacterSize);
+        Color goldDark = new Color(0.62f, 0.45f, 0.16f);
+        Color goldLit = new Color(1f, 0.90f, 0.55f);
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            // The same cup twice: once fat in the contour colour, then true to size in gold.
+            float grow = pass == 0 ? 0.045f : 0f;
+            Color body = pass == 0 ? Contour : Gold;
+
+            relic.Ellipse(0f, -0.56f, 0.30f + grow, 0.10f + grow, pass == 0 ? Contour : goldDark);
+            relic.Capsule(0f, -0.52f, 0f, -0.08f, 0.055f + grow, body);
+            relic.Ellipse(0f, -0.26f, 0.12f + grow, 0.08f + grow, body);
+            relic.Polygon(new[]
+            {
+                new Vector2(-0.42f - grow, 0.44f + grow), new Vector2(0.42f + grow, 0.44f + grow),
+                new Vector2(0.28f + grow, 0.04f), new Vector2(0f, -0.10f - grow), new Vector2(-0.28f - grow, 0.04f),
+            }, body);
+        }
+
+        relic.Ellipse(0f, 0.44f, 0.40f, 0.085f, goldLit);
+        relic.Ellipse(0f, 0.44f, 0.30f, 0.050f, goldDark);
+        relic.Capsule(-0.26f, 0.32f, -0.16f, 0.06f, 0.035f, new Color(1f, 0.96f, 0.78f, 0.75f));
+        relic.Ellipse(0.06f, 0.20f, 0.085f, 0.10f, Contour);
+        relic.Ellipse(0.06f, 0.20f, 0.060f, 0.075f, Crimson);
+        relic.Ellipse(0.04f, 0.23f, 0.020f, 0.025f, new Color(1f, 0.80f, 0.78f));
+
+        return new[]
+        {
+            glow,
+            Encode("fx_flame", CharacterSize, flame.Pixels, CharacterSize),
+            Encode("fx_relic", CharacterSize, relic.Pixels, CharacterSize),
         };
     }
 

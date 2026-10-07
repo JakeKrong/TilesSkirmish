@@ -31,9 +31,66 @@ namespace TilesSkirmish
         }
     }
 
+    /// <summary>
+    /// Which kind of country a match is fought over. Drawn from the seed like the terrain itself, so
+    /// every client names the same field without being told - and it is only a recipe: the five
+    /// kinds of ground and every rule about them are the same on all of them. What changes is how
+    /// much of each there is and how it is laid, which is enough to change who the ground favours.
+    /// </summary>
+    public enum MapTheme : byte
+    {
+        /// <summary>A little of everything. The field the game was tuned on.</summary>
+        Marches = 0,
+
+        /// <summary>Woods over a third of the board: short sight, and cover on most lines.</summary>
+        Deepwood = 1,
+
+        /// <summary>Open water you can see across and cannot cross, so the dry ground between is where everyone meets.</summary>
+        Fens = 2,
+
+        /// <summary>A walled ruin round the middle, breached in places - the last rings are fought inside it.</summary>
+        Keep = 3,
+
+        /// <summary>Ridges of crag: more ground that stops a shot dead, and fewer straight lines.</summary>
+        Crags = 4,
+    }
+
     /// <summary>Terrain grid plus the queries the simulation needs: line of sight and reachability.</summary>
     public class BattleMap
     {
+        public const int ThemeCount = 5;
+
+        /// <summary>The country this map was grown as. A hand-laid map is the Marches.</summary>
+        public MapTheme Theme { get; private set; }
+
+        public static string ThemeName(MapTheme theme)
+        {
+            switch (theme)
+            {
+                case MapTheme.Deepwood: return "the Deepwood";
+                case MapTheme.Fens: return "the Fens";
+                case MapTheme.Keep: return "the Broken Keep";
+                case MapTheme.Crags: return "the Crags";
+                default: return "the Marches";
+            }
+        }
+
+        /// <summary>
+        /// One line on what the ground is like, for the opening log and the idle inspector. Says
+        /// what is there, not how to play it - which class the ground suits is the player's to find.
+        /// </summary>
+        public static string ThemeLine(MapTheme theme)
+        {
+            switch (theme)
+            {
+                case MapTheme.Deepwood: return "Thick woods: short sight, and cover on almost every line.";
+                case MapTheme.Fens: return "Open water you can see across but not cross. The dry ground between is where you meet.";
+                case MapTheme.Keep: return "A walled ruin stands over the middle. The last rings are fought inside it.";
+                case MapTheme.Crags: return "Ridges of crag cut the field up. Few shots here have a clear line.";
+                default: return "Mixed country: a little of every kind of ground.";
+            }
+        }
+
         static readonly int[] NeighbourX = { 1, -1, 0, 0, 1, 1, -1, -1 };
         static readonly int[] NeighbourY = { 0, 0, 1, -1, 1, -1, 1, -1 };
 
@@ -108,16 +165,212 @@ namespace TilesSkirmish
             return Mathf.Max(dx, dy) + Mathf.Min(dx, dy) / 2;
         }
 
+        /// <summary>
+        /// Grows the field from the seed: first which country it is, then that country's recipe.
+        ///
+        /// Every match used to be the one recipe, and the same four blobs of woods in a different
+        /// place each time read as the same map. A recipe changes the proportions rather than the
+        /// rules - woods over a third of the board, or water everywhere, or a walled ruin in the
+        /// middle - and which class the ground favours changes with it. The numbers in each recipe
+        /// are blob counts and sizes for <see cref="ScatterBlobs"/>; later kinds overwrite earlier
+        /// ones, so the order within a recipe is part of it.
+        /// </summary>
         void Generate(int seed)
         {
             var rng = new Rng(seed);
             for (int i = 0; i < cells.Length; i++) cells[i] = TerrainType.Plain;
 
+            Theme = (MapTheme)rng.Range(0, ThemeCount);
             int area = Width * Height;
-            ScatterBlobs(ref rng, TerrainType.Forest, Mathf.Max(3, area / 40), 4, 10);
-            ScatterBlobs(ref rng, TerrainType.Rock, Mathf.Max(2, area / 60), 2, 6);
-            ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(1, area / 90), 3, 8);
-            ScatterBlobs(ref rng, TerrainType.Ruins, Mathf.Max(2, area / 70), 1, 4);
+
+            switch (Theme)
+            {
+                case MapTheme.Deepwood:
+                    ScatterBlobs(ref rng, TerrainType.Forest, Mathf.Max(10, area / 13), 6, 14);
+                    ScatterBlobs(ref rng, TerrainType.Rock, Mathf.Max(1, area / 100), 2, 4);
+                    ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(1, area / 140), 3, 6);
+                    ScatterBlobs(ref rng, TerrainType.Ruins, Mathf.Max(2, area / 70), 1, 4);
+                    break;
+
+                case MapTheme.Fens:
+                    ScatterBlobs(ref rng, TerrainType.Forest, Mathf.Max(2, area / 65), 3, 7);
+                    ScatterBlobs(ref rng, TerrainType.Rock, Mathf.Max(1, area / 140), 2, 3);
+                    ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(7, area / 20), 6, 12);
+                    ScatterBlobs(ref rng, TerrainType.Ruins, Mathf.Max(2, area / 60), 1, 4);
+                    break;
+
+                case MapTheme.Keep:
+                    ScatterBlobs(ref rng, TerrainType.Forest, Mathf.Max(3, area / 50), 4, 9);
+                    ScatterBlobs(ref rng, TerrainType.Rock, Mathf.Max(1, area / 100), 2, 4);
+                    ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(1, area / 140), 3, 6);
+                    RaiseKeep(ref rng);
+                    break;
+
+                case MapTheme.Crags:
+                    ScatterBlobs(ref rng, TerrainType.Forest, Mathf.Max(2, area / 65), 4, 8);
+                    ScatterBlobs(ref rng, TerrainType.Rock, Mathf.Max(8, area / 18), 4, 9);
+                    ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(1, area / 140), 3, 6);
+                    ScatterBlobs(ref rng, TerrainType.Ruins, Mathf.Max(2, area / 70), 1, 4);
+                    break;
+
+                default:
+                    ScatterBlobs(ref rng, TerrainType.Forest, Mathf.Max(3, area / 40), 4, 10);
+                    ScatterBlobs(ref rng, TerrainType.Rock, Mathf.Max(2, area / 60), 2, 6);
+                    ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(1, area / 90), 3, 8);
+                    ScatterBlobs(ref rng, TerrainType.Ruins, Mathf.Max(2, area / 70), 1, 4);
+                    break;
+            }
+
+            Connect();
+        }
+
+        /// <summary>How far the keep's wall stands from the middle of the map, in tiles.</summary>
+        const int KeepReach = 3;
+
+        /// <summary>
+        /// The Broken Keep: a square of wall round the middle of the map, a gate in each side, a
+        /// cleared yard inside it and rubble in the yard.
+        ///
+        /// The mist closes on the middle, so this is where the match ends - and a wall of crag
+        /// there changes what the end is. Nothing is shot through it, so the last rings are settled
+        /// at the gates and in the yard, at arm's length, where the open field settles them from
+        /// five tiles off. The wall is broken on purpose: about one stone in four is missing or
+        /// fallen to ruins, because a keep with four doors is four tiles everybody knows to aim at.
+        /// </summary>
+        void RaiseKeep(ref Rng rng)
+        {
+            int mx = Width / 2, my = Height / 2;
+
+            for (int dy = -KeepReach; dy <= KeepReach; dy++)
+            {
+                for (int dx = -KeepReach; dx <= KeepReach; dx++)
+                {
+                    int x = mx + dx, y = my + dy;
+                    if (!InBounds(x, y)) continue;
+
+                    int cell = Index(x, y);
+                    bool wall = Mathf.Abs(dx) == KeepReach || Mathf.Abs(dy) == KeepReach;
+
+                    if (!wall)
+                    {
+                        // The yard is cleared, then a few stones are left lying in it.
+                        cells[cell] = rng.Range(0, 100) < 22 ? TerrainType.Ruins : TerrainType.Plain;
+                        continue;
+                    }
+
+                    // A gate in the middle of each side, always open. Ruins rather than bare
+                    // ground: whoever holds a gate is standing in cover, which is what a gate is.
+                    bool gate = dx == 0 || dy == 0;
+                    if (gate) { cells[cell] = TerrainType.Ruins; continue; }
+
+                    int roll = rng.Range(0, 100);
+                    if (roll < 72) cells[cell] = TerrainType.Rock;
+                    else if (roll < 88) cells[cell] = TerrainType.Ruins;
+                    // The rest is left as whatever grew there - a gap, or a tree in one.
+                }
+            }
+
+            // The middle tile is where the mist closes; it stays ground you can stand on.
+            if (InBounds(mx, my)) cells[Index(mx, my)] = TerrainType.Plain;
+        }
+
+        /// <summary>
+        /// Joins every stretch of walkable ground to the largest one, by opening the shortest way
+        /// between them: water becomes a ford of open ground, crag a breach of ruins.
+        ///
+        /// Nothing used to guarantee this. The one recipe rarely cut the board in two, so it was
+        /// left to luck - and a fighter mustered on an island, with the mist coming and no way off,
+        /// is a match lost at the muster. The Fens and the Crags make islands routinely, so it is
+        /// now a rule: any tile you can stand on, you can walk to any other.
+        ///
+        /// Pure integer work on the grid, like the rest of generation, so every client carves the
+        /// same fords from the same seed.
+        /// </summary>
+        void Connect()
+        {
+            var region = new int[cells.Length];
+
+            // Each pass joins at least one region to the main one, so this ends.
+            for (int pass = 0; pass < cells.Length; pass++)
+            {
+                int main;
+                if (LabelRegions(region, out main) <= 1) return;
+
+                int from = -1, to = -1, nearest = int.MaxValue;
+                for (int a = 0; a < cells.Length; a++)
+                {
+                    if (region[a] == 0 || region[a] == main) continue;
+
+                    for (int b = 0; b < cells.Length; b++)
+                    {
+                        if (region[b] != main) continue;
+
+                        // Steps, not reach: a diagonal is one step, and this is a path being cut.
+                        int steps = Mathf.Max(Mathf.Abs(X(a) - X(b)), Mathf.Abs(Y(a) - Y(b)));
+                        if (steps >= nearest) continue;
+
+                        nearest = steps;
+                        from = a;
+                        to = b;
+                    }
+                }
+
+                if (from < 0) return;
+
+                LineBetween(from, to, lineScratch);
+                for (int i = 0; i < lineScratch.Count; i++)
+                {
+                    int cell = lineScratch[i];
+                    if (IsPassable(cell)) continue;
+                    cells[cell] = cells[cell] == TerrainType.Rock ? TerrainType.Ruins : TerrainType.Plain;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Numbers each stretch of connected walkable ground from 1 into <paramref name="region"/>
+        /// (0 is ground nobody can stand on) and returns how many there are. <paramref name="main"/>
+        /// is the largest, the lowest-numbered of any that tie.
+        /// </summary>
+        int LabelRegions(int[] region, out int main)
+        {
+            for (int i = 0; i < region.Length; i++) region[i] = 0;
+
+            int count = 0, largest = 0;
+            main = 0;
+
+            for (int start = 0; start < cells.Length; start++)
+            {
+                if (region[start] != 0 || !IsPassable(start)) continue;
+
+                count++;
+                int size = 0;
+                region[start] = count;
+                bfsQueue.Clear();
+                bfsQueue.Enqueue(start);
+
+                while (bfsQueue.Count > 0)
+                {
+                    int current = bfsQueue.Dequeue();
+                    size++;
+
+                    int cx = X(current), cy = Y(current);
+                    for (int n = 0; n < NeighbourX.Length; n++)
+                    {
+                        int nx = cx + NeighbourX[n], ny = cy + NeighbourY[n];
+                        if (!InBounds(nx, ny)) continue;
+
+                        int next = Index(nx, ny);
+                        if (region[next] != 0 || !IsPassable(next)) continue;
+
+                        region[next] = count;
+                        bfsQueue.Enqueue(next);
+                    }
+                }
+
+                if (size > largest) { largest = size; main = count; }
+            }
+            return count;
         }
 
         /// <summary>Drunkard's-walk blobs, which read as organic clumps rather than noise.</summary>

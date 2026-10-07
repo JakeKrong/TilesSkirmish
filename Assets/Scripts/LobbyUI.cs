@@ -173,6 +173,9 @@ namespace TilesSkirmish
             public int mistEveryTurns = 3;
             public int mistDamage = 5;
             public int finalMistRadius = 0;
+            public int relicEveryTurns = 5;
+            public int relicWarmTurns = 3;
+            public int relicHeal = 8;
         }
 
         [Tooltip("Copied from the Match object by TilesSkirmish/Rebuild How To Play. Re-run it after " +
@@ -864,6 +867,17 @@ namespace TilesSkirmish
             return string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " and " + names[names.Count - 1];
         }
 
+        /// <summary>The public classes passing <paramref name="test"/>, named and joined as a sentence wants them.</summary>
+        static string ClassesWhere(System.Func<ClassDef, bool> test)
+        {
+            var names = new List<string>();
+            foreach (ClassDef def in PublicClasses())
+                if (test(def)) names.Add(Ink.Loud(Ink.Cool, def.Name));
+
+            if (names.Count <= 1) return names.Count == 1 ? names[0] : string.Empty;
+            return string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " or " + names[names.Count - 1];
+        }
+
         /// <summary>The first public skill of a kind, with the class holding it, or null.</summary>
         static SkillDef FindSkill(SkillKind kind, out ClassDef owner)
         {
@@ -905,6 +919,8 @@ namespace TilesSkirmish
                           + Count(ClassLibrary.PublicCount) + " classes with its own weapon and skills. There "
                           + "are no teams: everyone else on the board is an enemy.");
             sb.AppendLine();
+            // Kept short: this column holds about four sections of this length and no more, and
+            // a fifth ran on under the page buttons.
             sb.Append(Heading("LAST ONE STANDING"));
             sb.AppendLine("The match ends when a single fighter is left alive. Outfight the others, outlast "
                           + "them, or simply be the one still standing when the mist has taken the rest.");
@@ -912,10 +928,19 @@ namespace TilesSkirmish
             sb.Append(Heading("THE MIST CLOSES IN"));
             sb.AppendLine("Safe ground shrinks as the match goes on, and standing outside it costs health every "
                           + "turn - so everyone is driven toward the middle, and toward each other.");
-            sb.AppendLine();
-            sb.Append(Heading("NOBODY WAITS THEIR TURN"));
-            sb.Append("Every player gives an order in the same " + Seconds(guideRules.turnSeconds)
-                      + "-second window, and all of them resolve at " + Ink.Bold("the same instant") + ".");
+
+            // Only while the Match object fields them: with relics switched off, the page must not
+            // promise one.
+            if (guideRules.relicEveryTurns > 0)
+            {
+                sb.AppendLine();
+                sb.Append(Heading("RELICS"));
+                sb.Append("Every " + Count(guideRules.relicEveryTurns) + " turns a relic rises on a tile "
+                          + Ink.Bold("everyone is told about") + ", " + Count(guideRules.relicWarmTurns)
+                          + " turns ahead. Stand on it as it ripens for "
+                          + Ink.Loud(Ink.Good, "+" + guideRules.relicHeal) + " health, past your limit, and every "
+                          + "skill ready - with the whole field knowing where to aim.");
+            }
 
             return new GuidePage
             {
@@ -1116,9 +1141,17 @@ namespace TilesSkirmish
             }
 
             var left = new StringBuilder();
+            // Every battlefield the generator can grow, by the names it gives them, so a sixth
+            // added there is a sixth named here.
+            var fields = new List<string>();
+            for (int theme = 0; theme < BattleMap.ThemeCount; theme++)
+                fields.Add(Ink.Loud(Ink.Warn, BattleMap.ThemeName((MapTheme)theme)));
+
             left.Append(Heading("EVERY FIELD IS DIFFERENT"));
-            left.AppendLine("Each match lays out a fresh field from these kinds of ground. Nobody can cross a crag "
-                            + "or water, so the paths between them matter.");
+            left.AppendLine("Each match is fought over one of " + Count(BattleMap.ThemeCount) + " kinds of country - "
+                            + string.Join(", ", fields.GetRange(0, fields.Count - 1).ToArray()) + " or "
+                            + fields[fields.Count - 1] + " - laid out afresh from these kinds of ground. Nobody "
+                            + "can cross a crag or water, but any ground you can stand on, you can walk to.");
             left.AppendLine();
             left.Append(Heading("HIDING IN THE WOODS"));
             left.Append("Woods block the view through them, and an enemy standing in the woods is drawn faded "

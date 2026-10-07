@@ -60,6 +60,8 @@ public static class SoundDesign
             Save("sfx_bird", Bird),
             Save("sfx_mist", Mist),
             Save("sfx_heal", Heal),
+            Save("sfx_relic_rise", RelicRise),
+            Save("sfx_relic_take", RelicTake),
         };
     }
 
@@ -515,6 +517,67 @@ public static class SoundDesign
     }
 
     /// <summary>
+    /// A relic foretold: one horn a long way off, calling a rising fourth over a single soft drum.
+    /// Everyone on the field hears it, because everyone is told. It is the horn from the muster
+    /// heard from across the valley - darker, slower and mostly reverb - so it reads as the same
+    /// world summoning people to a place, and not as a notification.
+    /// </summary>
+    static Synth RelicRise(Synth s)
+    {
+        s.Init(2.4f);
+        var horn = s.Layer();
+        Dsp.Brass(horn, 0.05f, 0.55f, 146.8f, 0.5f, 0.4f);
+        Dsp.Brass(horn, 0.55f, 1.15f, 196f, 0.6f, 0.5f);
+        Dsp.Brass(horn, 0.55f, 1.15f, 98f, 0.25f, 0.3f);
+        Dsp.Filter(horn, Dsp.Kind.LowPass, 1500f, 0.7f);
+        s.Add(horn, 1f);
+
+        var drum = s.Layer();
+        Drum(drum, s.Rng, 0.55f, 82f, 56f, 0.28f, 0.6f);
+        s.Add(drum, 0.7f);
+
+        s.Reverb(0.9f, 0.55f, 0.42f);
+        return s.Finish(0.6f);
+    }
+
+    /// <summary>
+    /// A relic lifted: the heal's warm swell an octave fuller, over a low drum, with a short
+    /// breath of brass on top as it opens. Louder and longer than holding because it is rarer and
+    /// it is news - the whole room hears this one, where the heal is only ever its owner's.
+    /// </summary>
+    static Synth RelicTake(Synth s)
+    {
+        s.Init(2.0f);
+        var warm = s.Layer();
+        float[] chord = { 98f, 146.8f, 196f, 293.7f };
+        for (int k = 0; k < chord.Length; k++)
+        {
+            Dsp.Osc(warm, 0f, 1.6f, chord[k], chord[k] * 1.006f, 0.3f, 0.18f, 0.5f);
+            Dsp.Osc(warm, 0f, 1.6f, chord[k] * 2f, chord[k] * 2.01f, 0.07f, 0.18f, 0.4f);
+        }
+        s.Add(warm, 1f);
+
+        var brass = s.Layer();
+        Dsp.Brass(brass, 0.10f, 0.7f, 293.7f, 0.35f, 0.55f);
+        Dsp.Brass(brass, 0.10f, 0.7f, 392f, 0.22f, 0.55f);
+        Dsp.Filter(brass, Dsp.Kind.LowPass, 2200f, 0.7f);
+        s.Add(brass, 0.5f);
+
+        var drum = s.Layer();
+        Drum(drum, s.Rng, 0.02f, 90f, 60f, 0.22f, 0.9f);
+        s.Add(drum, 0.8f);
+
+        var breath = s.Layer();
+        Dsp.NoiseBurst(breath, s.Rng, 0f, 0.3f, 0.4f, 1f);
+        Dsp.Filter(breath, Dsp.Kind.BandPass, 1100f, 1f);
+        Dsp.Filter(breath, Dsp.Kind.LowPass, 2400f, 0.7f);
+        s.Add(breath, 0.08f);
+
+        s.Reverb(0.75f, 0.5f, 0.3f);
+        return s.Finish(0.7f);
+    }
+
+    /// <summary>
     /// Holding and recovering: a slow warm swell with a breath of air over it. Only ever played to
     /// the healed player. A swell, not a chime - nothing in the game rings any more.
     /// </summary>
@@ -789,6 +852,7 @@ public static class SoundDesign
         { "death", "sfx_death" }, { "arcane", "sfx_arcane" }, { "volley", "sfx_volley" },
         { "lightning", "sfx_lightning" }, { "vanish", "sfx_vanish" }, { "dash", "sfx_dash" },
         { "bird", "sfx_bird" }, { "heal", "sfx_heal" },
+        { "relicRise", "sfx_relic_rise" }, { "relicTake", "sfx_relic_take" },
         { "turnWarning", "sfx_turn" }, { "matchStart", "sfx_start" }, { "victory", "sfx_victory" },
         { "defeat", "sfx_defeat" }, { "mist", "sfx_mist" },
     };

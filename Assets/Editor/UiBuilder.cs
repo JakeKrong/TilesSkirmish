@@ -802,6 +802,9 @@ public static partial class UiBuilder
         rules.FindPropertyRelative("mistEveryTurns").intValue = match.zoneShrinkEveryTurns;
         rules.FindPropertyRelative("mistDamage").intValue = match.zoneBaseDamage;
         rules.FindPropertyRelative("finalMistRadius").intValue = match.finalZoneRadius;
+        rules.FindPropertyRelative("relicEveryTurns").intValue = match.relicEveryTurns;
+        rules.FindPropertyRelative("relicWarmTurns").intValue = match.relicWarmTurns;
+        rules.FindPropertyRelative("relicHeal").intValue = match.relicHeal;
         so.ApplyModifiedPropertiesWithoutUndo();
 
         EditorSceneManager.CloseScene(game, true);
@@ -1087,8 +1090,9 @@ public static partial class UiBuilder
     /// The class's passive, as a tile after its skills. Built at the slot past the last skill tile;
     /// BattleHUD slides it up against the last skill the class actually has, so a one-skill class
     /// shows two tiles side by side. A class with every skill slot filled and a passive as well
-    /// would run it past the panel's right edge - none does today, and the fix then is a wider
-    /// panel, not a smaller tile.
+    /// would run it past the panel's right edge - none does today - and BattleHUD then seats
+    /// it beside the class's name instead. A wider panel was the first thought and does not fit:
+    /// on a 16:10 screen this one already ends five units short of the board.
     ///
     /// Not a button, and not a raycast target: nothing is cast from it. Where a skill tile carries
     /// its key in the corner, this carries a strip reading PASSIVE along its foot, so the one tile
@@ -1781,6 +1785,15 @@ public static partial class UiBuilder
             // wind-up read as an ember thrown up rather than as lightning being wound.
             viewSo.FindProperty("sparkSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_spark.png");
+
+            // What lies on the field: the relic, the light it stands in, and the flame burning
+            // ground is drawn in. Without these wired the relic is announced and never drawn.
+            viewSo.FindProperty("glowSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_glow.png");
+            viewSo.FindProperty("flameSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_flame.png");
+            viewSo.FindProperty("relicSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/fx_relic.png");
 
             // birdFlapRate changed meaning from frames-per-second to wingbeats-per-second, so the
             // value already serialized into the scene needed restating. Eased off again since:

@@ -161,6 +161,9 @@ MonoBehaviour:
   finalZoneRadius: 0
   zoneBaseDamage: 5
   waitHeal: 2
+  relicEveryTurns: 5
+  relicWarmTurns: 3
+  relicHeal: 8
   latencyAllowanceMs: 150
   hostStallMs: 2500
   takeoverStaggerMs: 300
@@ -9102,6 +9105,8 @@ MonoBehaviour:
   dash: {fileID: 8300000, guid: 1b1b6c8a45f32354689e3e1db76124ec, type: 3}
   bird: {fileID: 8300000, guid: baf724cf30498434198f67d257a55836, type: 3}
   heal: {fileID: 8300000, guid: 7efd724c03c23ac42ad83bf5df7a624c, type: 3}
+  relicRise: {fileID: 8300000, guid: 8d6fd9d7009413144a392dfb121ffc50, type: 3}
+  relicTake: {fileID: 8300000, guid: a3dfdf8ed88600f4e8a0a2938e282a28, type: 3}
   eldritch: {fileID: 8300000, guid: a642c56a3620a0b40a4589339b5a2e55, type: 3}
   pact: {fileID: 8300000, guid: 1665f58f2889db749bf1585f7fbf3997, type: 3}
   turnWarning: {fileID: 8300000, guid: 49f9c807a581bd64b979a2a0d51e4040, type: 3}
@@ -12732,6 +12737,22 @@ MonoBehaviour:
   - {fileID: 21300000, guid: a5649d2bcfd0b7241b544599ba88f12b, type: 3}
   birdFlapRate: 2.2
   birdAltitude: 0.34
+  glowSprite: {fileID: 21300000, guid: e2d21df12ab42e84ab1e8df5b519a123, type: 3}
+  flameSprite: {fileID: 21300000, guid: aa3d2cd579dc9784faebf135bb714cf3, type: 3}
+  relicSprite: {fileID: 21300000, guid: 9ab73ee969e217740af8cd7ad6ba7ad1, type: 3}
+  relicLight: {r: 1, g: 0.93, b: 0.7, a: 1}
+  relicUnripeAlpha: 0.38
+  relicUnripeLight: 0.5
+  mistHazeAlpha: 0.1
+  fireOuter: {r: 1, g: 0.42, b: 0.1, a: 0.9}
+  fireInner: {r: 1, g: 0.86, b: 0.38, a: 0.95}
+  themeTints:
+  - {r: 1, g: 1, b: 1, a: 1}
+  - {r: 0.84, g: 0.96, b: 0.86, a: 1}
+  - {r: 0.86, g: 0.95, b: 1, a: 1}
+  - {r: 1, g: 0.94, b: 0.86, a: 1}
+  - {r: 0.92, g: 0.93, b: 1, a: 1}
+  struckTint: {r: 1, g: 0.4, b: 0.36, a: 1}
   fogUnseen: {r: 0.05, g: 0.06, b: 0.09, a: 1}
   worldRimColor: {r: 0.62, g: 0.65, b: 0.75, a: 0.55}
   exploredTint: {r: 0.42, g: 0.44, b: 0.5, a: 1}

@@ -53,6 +53,34 @@ namespace TilesSkirmish
         float landscapeSize;
         Vector3 landscapePosition;
         Vector3 velocity;
+
+        /// <summary>Where the follow has settled, before any knock is added - so the knock never feeds the follow.</summary>
+        Vector3 rest;
+
+        static float knock;
+
+        /// <summary>
+        /// Knocks the board: a blow landing in sight, harder for a fall. In tiles, and the larger
+        /// of what is asked and what is still decaying, so a busy beat is one knock rather than
+        /// several stacked.
+        ///
+        /// Small on purpose - a twentieth of a tile for a blow, a tenth for a fall, gone in a
+        /// fifth of a second. It is there so an impact is felt at the instant it lands, which a
+        /// hit flash on one tile of a hundred and ninety-six does not do on its own.
+        /// </summary>
+        public static void Shake(float tiles)
+        {
+            knock = Mathf.Max(knock, tiles);
+        }
+
+        Vector3 Knock()
+        {
+            if (knock <= 0.001f) { knock = 0f; return Vector3.zero; }
+
+            Vector2 kick = Random.insideUnitCircle * knock * (view != null ? view.tileSize : 1f);
+            knock = Mathf.MoveTowards(knock, 0f, Time.deltaTime * 0.55f);
+            return kick;
+        }
         bool following;
         bool wasFollowing;
         readonly Vector3[] corners = new Vector3[4];
@@ -101,7 +129,7 @@ namespace TilesSkirmish
             {
                 cam.rect = landscapeRect;
                 cam.orthographicSize = landscapeSize;
-                transform.position = landscapePosition;
+                transform.position = landscapePosition + Knock();
                 following = false;
                 ShowBackdrop(false);
                 return;
@@ -147,8 +175,9 @@ namespace TilesSkirmish
 
             // Snap on the first frame and whenever following starts or stops, so a new match or a
             // death does not open with the camera gliding in from wherever it last was.
-            if (!following || follow != wasFollowing) transform.position = target;
-            else transform.position = Vector3.SmoothDamp(transform.position, target, ref velocity, followTime);
+            if (!following || follow != wasFollowing) rest = target;
+            else rest = Vector3.SmoothDamp(rest, target, ref velocity, followTime);
+            transform.position = rest + Knock();
 
             following = true;
             wasFollowing = follow;

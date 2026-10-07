@@ -190,6 +190,19 @@ namespace TilesSkirmish
                  "into a crag, and it never stacks two units on one tile.")]
         public int Shove;
 
+        [Tooltip("For a blast: how many turns the ground it struck goes on burning afterwards. 0 is " +
+                 "every blast that leaves nothing behind. The fire is the caster's - it passes " +
+                 "through its owner like any other blow of theirs.")]
+        public int Linger;
+
+        [Tooltip("What the burning ground deals to anyone standing in it when a turn ends. Cover " +
+                 "takes nothing off it: the fire is on the tile, not thrown at it.")]
+        public int LingerDamage;
+
+        [Tooltip("For a SelfGuard: what a blow struck from the next tile costs whoever struck it. " +
+                 "Only a blow the guard actually took - one that came to nothing turns nothing back.")]
+        public int Riposte;
+
         [Tooltip("Which pose the caster strikes. Auto takes the one the Kind implies - which is " +
                  "what every skill wants unless one Kind covers two different-looking blows.")]
         public PoseChoice PoseAs;
@@ -250,6 +263,32 @@ namespace TilesSkirmish
 
             return Ink.Loud(Ink.Warn, "Drives them back " + Shove + (Shove == 1 ? " tile" : " tiles"))
                    + Ink.Tint(Ink.Mute, " if the ground behind is open.");
+        }
+
+        /// <summary>Whether this skill leaves burning ground behind it. Both numbers have to be set for it to.</summary>
+        public bool Burns { get { return Kind == SkillKind.AreaBlast && Linger > 0 && LingerDamage > 0; } }
+
+        /// <summary>
+        /// What the fire left behind does, from the two numbers that decide it - the third of these
+        /// derived clauses, for the reason the first two are derived: a skill tuned to leave nothing
+        /// must stop promising a fire.
+        /// </summary>
+        public string LingerClause()
+        {
+            if (!Burns) return string.Empty;
+
+            return Ink.Loud(Ink.Warn, "The ground burns for " + Linger + (Linger == 1 ? " turn" : " turns"))
+                   + Ink.Tint(Ink.Mute, " after: ") + Ink.Loud(Ink.Bad, LingerDamage.ToString())
+                   + Ink.Tint(Ink.Mute, " to any enemy who ends a turn in it.");
+        }
+
+        /// <summary>What a guard turns back on whoever strikes it from the next tile. Empty for a guard that only absorbs.</summary>
+        public string RiposteClause()
+        {
+            if (Kind != SkillKind.SelfGuard || Riposte <= 0) return string.Empty;
+
+            return Ink.Loud(Ink.Warn, "Riposte:") + Ink.Tint(Ink.Mute, " a blow struck from the next tile costs whoever struck it ")
+                   + Ink.Loud(Ink.Bad, Riposte.ToString()) + Ink.Tint(Ink.Mute, ".");
         }
 
         /// <summary>
@@ -322,6 +361,12 @@ namespace TilesSkirmish
 
             string shove = ShoveClause();
             if (shove.Length > 0) parts.Add(shove);
+
+            string linger = LingerClause();
+            if (linger.Length > 0) parts.Add(linger);
+
+            string riposte = RiposteClause();
+            if (riposte.Length > 0) parts.Add(riposte);
 
             string clause = CoverClause();
             if (clause.Length > 0) parts.Add(clause);
@@ -415,8 +460,35 @@ namespace TilesSkirmish
         public int DamageDealt;
         public int DamageTaken;
         public int Kills;
+        public int Relics;
 
         public bool Hidden { get { return Alive && InvisibleTurns > 0; } }
+    }
+
+    /// <summary>
+    /// A relic on the field: where it lies, and the turn whose end first lets it be taken. Not a
+    /// unit and not terrain - it holds no ground, stops no shot and cannot be struck. Everyone on
+    /// the board knows both numbers, which is the whole design: see MatchController.ResolveRelic.
+    /// </summary>
+    public class RelicState
+    {
+        public int Cell = -1;
+        public int RipeTurn;
+
+        public bool Present { get { return Cell >= 0; } }
+    }
+
+    /// <summary>
+    /// One tile of ground a blast left burning. It belongs to whoever threw the blast - their own
+    /// fire passes through them, and what it kills is theirs - and it outlives them: a fire does
+    /// not go out because the Mage who lit it fell.
+    /// </summary>
+    public class FireState
+    {
+        public int Cell;
+        public int OwnerActor;
+        public int Turns;
+        public int Damage;
     }
 
     /// <summary>
@@ -716,6 +788,13 @@ namespace TilesSkirmish
         /// whether the line that ends it has come yet.
         /// </summary>
         public const string Shadow = "#B39DDB";
+
+        /// <summary>
+        /// A relic: where one lies, when it can be taken, who took it. A pale cream rather than
+        /// another gold, because gold is <see cref="You"/> and amber is the mist - this is the one
+        /// thing in the log that is neither a fighter nor a threat, and it should not read as either.
+        /// </summary>
+        public const string Relic = "#FFF1C9";
 
         /// <summary>A measurement with no good or bad in it: range, sight, distance.</summary>
         public const string Cool = "#7FC7E8";

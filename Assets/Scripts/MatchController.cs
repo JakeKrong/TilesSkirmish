@@ -64,12 +64,6 @@ namespace TilesSkirmish
                  "and no further - so it is worth taking at full health, and never worth two.")]
         public int relicHeal = 8;
 
-        [Header("Blades")]
-        [Tooltip("What a blow struck at arm's length still lands for, in percent of the whole, on " +
-                 "a fighter who walked out from under it this turn. 0 and stepping away from a " +
-                 "blade costs nothing again. Always at least one short of the whole blow.")]
-        public int partingBlowPercent = 50;
-
         [Tooltip("One Photon hop's worth of slack, budgeted at both ends of the round trip: the " +
                  "host waits this long past the deadline for orders still in flight, and schedules " +
                  "playback to begin this long in the future so every client starts the animation " +
@@ -236,13 +230,10 @@ namespace TilesSkirmish
 
         /// <summary>
         /// What happened to each unit this turn that the board has to draw and the cells and
-        /// health cannot say: <see cref="MarkAmbush"/> and the rest, or'd together. For the view
+        /// health cannot say: <see cref="MarkRiposte"/> and the rest, or'd together. For the view
         /// alone, like <see cref="ShovedOff"/>.
         /// </summary>
         public byte[] TurnMarks { get; private set; }
-
-        /// <summary>Struck a blow out of hiding that landed.</summary>
-        public const byte MarkAmbush = 1;
 
         /// <summary>Turned a blow back from behind a guard.</summary>
         public const byte MarkRiposte = 2;
@@ -250,14 +241,8 @@ namespace TilesSkirmish
         /// <summary>Took a relic.</summary>
         public const byte MarkRelic = 4;
 
-        /// <summary>Walked out from under a blade and was caught by it all the same. See PartingBlow.</summary>
-        public const byte MarkParting = 8;
-
         /// <summary>Was burned by ground left burning, rather than by the blast that lit it.</summary>
         public const byte MarkBurned = 16;
-
-        /// <summary>Was left standing on a last breath when every remaining fighter fell together.</summary>
-        public const byte MarkLastBreath = 32;
 
         public bool Marked(int index, byte mark)
         {
@@ -332,26 +317,10 @@ namespace TilesSkirmish
 
         /// <summary>
         /// The turn's <see cref="TurnMarks"/> and <see cref="TurnBoons"/> while they are being
-        /// written, and what each unit's blows gain this turn for having been struck out of hiding
-        /// (percent; 0 for everyone seen). Set only while the host resolves, like blowsBy.
+        /// written. Set only while the host resolves, like blowsBy.
         /// </summary>
         byte[] turnMarks;
         int[] turnBoons;
-        int[] strikeBonus;
-
-        /// <summary>
-        /// The tile each unit walked off this turn by a plain step that landed, or -1 - a skill
-        /// that moved it does not count. What <see cref="PartingBlow"/> asks: a blade follows
-        /// someone who turned and walked, not someone who dashed or vanished clear.
-        /// </summary>
-        int[] walkedFrom;
-
-        /// <summary>
-        /// The ring direction each unit charged along this turn, or -1. Written by the run in
-        /// <see cref="ResolveMovement"/> and read by the blow in <see cref="ResolveOffence"/>,
-        /// which cannot ask the cast again - the cooldown is already spent by then.
-        /// </summary>
-        int[] chargeHeading;
 
         /// <summary>
         /// What blows - not the mist - took from each unit on the turn just resolved, indexed like
@@ -909,14 +878,6 @@ namespace TilesSkirmish
 
                 // A dash that was refused its tile went nowhere, and there was nothing to rush through.
                 if (skill.Kind == SkillKind.Dash && !walked) continue;
-
-                // A charge is a run and then the class's own blow, so it is heard as both - and
-                // as the blow alone when it was stopped before its first step.
-                if (skill.Kind == SkillKind.Charge)
-                {
-                    cues[(int)def.AttackCue] = true;
-                    if (!walked) continue;
-                }
                 cues[(int)skill.Cue] = true;
             }
 
@@ -1545,14 +1506,6 @@ namespace TilesSkirmish
                     // A dash runs in a straight line, and offers exactly the tiles that line can
                     // reach. Anything else and the highlight promises a step resolve refuses.
                     Map.StraightReachCells(me.Cell, skill.Range, into);
-                    break;
-
-                case SkillKind.Charge:
-                    // The eight lines out, as far as it can run, and nothing about what is on
-                    // them: a charge is stopped by whatever it meets, and meeting it is how you
-                    // find out. The tile aimed at is how far to run, not where the blow lands -
-                    // that is one step further on, from wherever the run ended.
-                    Map.LineCells(me.Cell, skill.Range, into);
                     break;
 
                 case SkillKind.Scout:
@@ -2331,14 +2284,6 @@ namespace TilesSkirmish
             blowsBy = new int[count * count];
             turnMarks = new byte[count];
             turnBoons = new int[count];
-            strikeBonus = new int[count];
-            walkedFrom = new int[count];
-            chargeHeading = new int[count];
-            for (int i = 0; i < count; i++)
-            {
-                walkedFrom[i] = -1;
-                chargeHeading[i] = -1;
-            }
 
             if (online) DropDepartedPlayers(log);
 
@@ -2515,9 +2460,6 @@ namespace TilesSkirmish
             var travel = new SkillDef[count];
             var start = new int[count];
 
-            // How many steps each charge was aimed for. Zero for everyone who is not charging.
-            var strides = new int[count];
-
             for (int i = 0; i < count; i++)
             {
                 destination[i] = Units[i].Cell;
@@ -2581,22 +2523,6 @@ namespace TilesSkirmish
                     log.At(LogKind.Action, Uses(i, skill), Units[i].Cell, -1, target, Units[i].ActorNumber);
                     log.At(LogKind.Effect, Named(i) + Ink.Tint(Ink.Shadow, " melts into shadow."),
                         Units[i].Cell, -1, target, Units[i].ActorNumber);
-                }
-                else if (skill.Kind == SkillKind.Charge)
-                {
-                    // Aimed down one of the eight lines, and counted in steps as a walk is. It
-                    // is not a mover in the contest below: where a charge stops depends on who
-                    // is standing where once everybody else has finished walking, so it is run
-                    // afterwards, on the board they left. See RunCharges.
-                    int heading = Map.InBounds(target) ? Map.Heading(Units[i].Cell, target) : -1;
-                    if (heading < 0 || Map.Strides(Units[i].Cell, target) > skill.Range) continue;
-
-                    chargeHeading[i] = heading;
-                    strides[i] = Map.Strides(Units[i].Cell, target);
-                    travel[i] = skill;
-                    Units[i].Cooldowns[slot] = skill.Cooldown;
-                    usedSlot[i] = slot;
-                    continue;
                 }
                 else
                 {
@@ -2680,93 +2606,10 @@ namespace TilesSkirmish
             }
 
             for (int i = 0; i < count; i++)
-            {
-                if (!moving[i]) continue;
-                Units[i].Cell = destination[i];
-
-                // A plain step that landed, and nothing else: the tile it left is where a blade
-                // swung at it this turn can still find it. See PartingBlow.
-                if (travel[i] == null) walkedFrom[i] = start[i];
-            }
-
-            RunCharges(strides);
+                if (moving[i]) Units[i].Cell = destination[i];
 
             for (int i = 0; i < count; i++)
-            {
                 if (setOut[i]) LogTravel(i, travel[i], start[i], destination[i], moving[i], blocked[i], outmuscled[i], log);
-
-                // Said whether or not it got anywhere: a charge stopped on its first step is
-                // still a charge, and the blow at the end of it is still coming.
-                if (chargeHeading[i] >= 0)
-                    log.At(LogKind.Action, Uses(i, travel[i], "charging " + Compass(start[i], acting[i].TargetCell)),
-                        start[i], Units[i].ActorNumber, Units[i].Cell, Units[i].ActorNumber);
-            }
-        }
-
-        /// <summary>
-        /// The run of every Charge cast this turn: a step at a time down its line, until the next
-        /// tile is one nobody can stand on, one somebody is standing on, or the steps it was
-        /// aimed for are spent. The blow comes later, with every other blow - see
-        /// <see cref="ResolveOffence"/> - and lands on the tile after the one the run ended on.
-        ///
-        /// **Run on the board the walkers left, not in the contest with them.** A charge has no
-        /// tile it is trying to reach, only a line and whatever is on it, and what is on it is
-        /// not known until everyone else has stopped moving. That is also the point of the skill:
-        /// a fighter who walks straight back from a Knight is still on the line, one tile
-        /// further down it, and is what the run then stops against. Stepping off the line is the
-        /// dodge, and standing your ground only means being reached a step sooner.
-        ///
-        /// It costs two things, both accepted. A walker cannot take the tile a charge is leaving,
-        /// because the charger has not left it yet when the walkers are settled. And one charger
-        /// behind another on the same line is stopped by a tile that is about to be empty.
-        ///
-        /// Two charges onto one tile go to the stronger, and level means neither, as for walkers.
-        /// </summary>
-        void RunCharges(int[] strides)
-        {
-            int count = Units.Count;
-
-            int longest = 0;
-            for (int i = 0; i < count; i++)
-                if (chargeHeading[i] >= 0) longest = Mathf.Max(longest, strides[i]);
-            if (longest == 0) return;
-
-            var want = new int[count];
-
-            for (int step = 0; step < longest; step++)
-            {
-                for (int i = 0; i < count; i++)
-                {
-                    want[i] = -1;
-                    if (chargeHeading[i] < 0 || strides[i] <= step) continue;
-
-                    int next = Map.RingStep(Units[i].Cell, chargeHeading[i]);
-                    if (next < 0 || !Map.IsPassable(next) || UnitAt(next) >= 0)
-                    {
-                        strides[i] = 0;
-                        continue;
-                    }
-                    want[i] = next;
-                }
-
-                for (int i = 0; i < count; i++)
-                {
-                    if (want[i] < 0) continue;
-                    int mine = ClassLibrary.Get(Units[i].Class).Strength;
-
-                    for (int j = 0; j < count; j++)
-                    {
-                        if (j == i || want[j] != want[i]) continue;
-                        if (ClassLibrary.Get(Units[j].Class).Strength < mine) continue;
-
-                        strides[i] = 0;
-                        break;
-                    }
-                }
-
-                for (int i = 0; i < count; i++)
-                    if (want[i] >= 0 && strides[i] > step) Units[i].Cell = want[i];
-            }
         }
 
         /// <summary>
@@ -2823,10 +2666,6 @@ namespace TilesSkirmish
                 if (!Units[i].Alive) continue;
                 ClassDef def = ClassLibrary.Get(Units[i].Class);
 
-                // Read before anything below gives the hiding up: throwing a blow reveals whoever
-                // threw it, and the blow that did the revealing is the one that earns the ambush.
-                strikeBonus[i] = Units[i].Hidden ? def.AmbushPercent : 0;
-
                 if (acting[i].Type == OrderType.Attack)
                 {
                     int target = acting[i].TargetCell;
@@ -2853,30 +2692,8 @@ namespace TilesSkirmish
                     }
 
                     Reveal(i, log);
-                    Strike(i, target, null, hits, damage, log, strikeBonus[i] > 0 ? "ambushes" : "hits");
+                    Strike(i, target, null, hits, damage, log, "hits");
                     CleaveFlanks(i, target, def, hits, damage, log);
-                    PartingBlow(i, target, def, damage, log);
-                    continue;
-                }
-
-                // The blow at the end of a charge. Asked of the heading the run left behind rather
-                // than of the cast, which reads as spent by now - its cooldown was set as it set off.
-                if (chargeHeading[i] >= 0)
-                {
-                    int ahead = Map.RingStep(Units[i].Cell, chargeHeading[i]);
-
-                    // Off the edge of the board, or into a crag: the run ended against something
-                    // that is not there to be hit, the way an attack aimed at a crag is blocked.
-                    if (ahead < 0 || Map.CoverBetween(Units[i].Cell, ahead) >= 100) continue;
-
-                    // The class's own attack, struck from wherever the run ended - its damage and
-                    // its cover, so there is no second set of numbers to keep in step with the
-                    // first. But the point of the sword and not the swing: it lands on the one
-                    // tile ahead, cleave or no cleave. Sweeping three, it caught nearly every
-                    // way of stepping back from it, and a charge nobody could read was only a
-                    // better attack - bot Knights took 87 duels in 100 off Archers with it.
-                    Reveal(i, log);
-                    Strike(i, ahead, null, hits, damage, log, "charges into");
                     continue;
                 }
 
@@ -2994,65 +2811,6 @@ namespace TilesSkirmish
                 }
             }
 
-        }
-
-        /// <summary>
-        /// The parting blow: a blade swung at a tile its target has just walked out of still
-        /// catches them, for part of what it would have dealt had they stayed.
-        ///
-        /// Everyone walks one tile a turn and moves land before blows, so a fighter who stepped
-        /// away from a sword was never hit by it - and was then exactly as far away as before,
-        /// free to turn round and shoot. Measured over two thousand bot matches, a Knight landed
-        /// about one blow a match and a Rogue barely more; five matches in six were settled in
-        /// the last three rings, because that was the first time anyone with a blade could reach
-        /// anybody. Now turning your back on a blade costs something. Less than standing under
-        /// it - the step is still the better half of a bad choice - but no longer nothing.
-        ///
-        /// The first answer to that was to carry the striker onto the empty tile, and it was
-        /// taken out again: it moved a fighter who had only been told to strike, so a careful
-        /// swing at a tile that might be empty was no longer a thing a blade could do. This one
-        /// leaves the striker where they chose to stand.
-        ///
-        /// A rule about reach, never about class (<see cref="ClassDef.CatchesRetreat"/>), and
-        /// only about a plain step: a dash, a blink or a step into shadow gets clear, which is
-        /// what those are for. Only when the swing found nobody - a tile somebody else walked
-        /// onto took the blow whole - and never on top of a cleave that already caught them.
-        ///
-        /// Measured against the tile they left, since that is where the blade met them: its
-        /// cover counts and the tile they reached does not. It goes through <see cref="Strike"/>
-        /// as its own <see cref="BlowKind"/>, so it is the striker's blow in every way that
-        /// matters - theirs to be credited with, and theirs to fell someone by.
-        /// </summary>
-        void PartingBlow(int attacker, int target, ClassDef def, int[] damage, TurnLog log)
-        {
-            if (partingBlowPercent <= 0 || !def.CatchesRetreat) return;
-            if (Map.Distance(Units[attacker].Cell, target) > 1 || UnitAt(target) >= 0) return;
-
-            int by = Units[attacker].ActorNumber;
-
-            for (int v = 0; v < Units.Count; v++)
-            {
-                if (!Units[v].Alive || walkedFrom[v] != target) continue;
-                if (IsFriendly(by, Units[v].ActorNumber)) return;
-                if (blowsBy != null && blowsBy[v * Units.Count + attacker] > 0) return;
-
-                int whole = def.AttackDamage;
-                if (strikeBonus[attacker] > 0) whole = Mathf.RoundToInt(whole * (100 + strikeBonus[attacker]) / 100f);
-                whole = DamageAfterCover(whole, Units[attacker].Cell, target, CoverRule.AlongTheLine, false);
-
-                int caught = PartingDamage(whole);
-                if (caught > 0)
-                    Strike(attacker, Units[v].Cell, null, null, damage, log, "catches", BlowKind.Parting, caught);
-
-                // Two fighters never share a tile, so nobody else left this one.
-                return;
-            }
-        }
-
-        /// <summary>What a parting blow lands for, of a blow that would have dealt <paramref name="whole"/>.</summary>
-        public int PartingDamage(int whole)
-        {
-            return ClassLibrary.PartingDamage(whole, partingBlowPercent);
         }
 
         /// <summary>Fires lit by this turn's blasts, waiting for <see cref="ResolveFires"/> to stand them up.</summary>
@@ -3380,25 +3138,17 @@ namespace TilesSkirmish
             if (hits != null) hits.Add(cell);
 
             int by = Units[attacker].ActorNumber;
-
-            // A parting blow lands on a fighter, not on a tile: the tile it was swung at has
-            // already taken the swing, and a bird over the one they fled to was never under it.
-            if (kind != BlowKind.Parting) DownBirdAt(cell, by, log);
+            DownBirdAt(cell, by, log);
 
             int victim = UnitAt(cell);
             if (victim < 0 || IsFriendly(by, Units[victim].ActorNumber)) return 0;
 
-            // A blow that was thrown takes its numbers from what threw it, and gains whatever its
-            // thrower earned by being unseen. The others arrive already measured, and terrain has
-            // no further say in them: burning ground is on the tile rather than aimed at it, a
-            // blow turned back comes from the next square over, and a parting blow was measured
-            // against the tile its target left.
+            // A blow that was thrown takes its numbers from what threw it. The other two arrive
+            // already measured, and terrain has no say in either: burning ground is on the tile
+            // rather than aimed at it, and a blow turned back comes from the next square over.
             bool thrown = kind == BlowKind.Thrown;
             int baseDamage = !thrown ? flat
                 : skill != null ? skill.Damage : ClassLibrary.Get(Units[attacker].Class).AttackDamage;
-
-            int bonus = thrown && strikeBonus != null ? strikeBonus[attacker] : 0;
-            if (bonus > 0) baseDamage = Mathf.RoundToInt(baseDamage * (100 + bonus) / 100f);
 
             CoverRule cover = !thrown ? CoverRule.Ignored : skill != null ? skill.Cover : CoverRule.AlongTheLine;
             int dealt = ApplyCover(baseDamage, Units[attacker].Cell, Units[victim], cover);
@@ -3447,21 +3197,6 @@ namespace TilesSkirmish
                 return dealt;
             }
 
-            if (kind == BlowKind.Parting)
-            {
-                if (turnMarks != null) turnMarks[victim] |= MarkParting;
-
-                // Witnessed on the tile they left as well as the one they reached. Whoever swung
-                // is standing beside the first and may not be able to see the second, and a blow
-                // of theirs that landed is theirs to be told of.
-                string caught = " catches " + Named(victim) + " turning away, for " + figure + ".";
-                log.Landed(LogKind.Effect, Named(attacker) + caught, "A blade" + caught,
-                    cell, Units[victim].ActorNumber, walkedFrom[victim], -1, Units[attacker].Cell, by);
-                return dealt;
-            }
-
-            if (bonus > 0 && turnMarks != null) turnMarks[attacker] |= MarkAmbush;
-
             string landed = " " + verb + " " + Named(victim) + " for " + figure + ".";
             log.Landed(LogKind.Effect, Named(attacker) + landed, Unseen(attacker, skill, true) + landed,
                 cell, Units[victim].ActorNumber, Units[attacker].Cell, by);
@@ -3472,7 +3207,7 @@ namespace TilesSkirmish
 
         /// <summary>
         /// How a blow came to be on the tile it landed on. Nearly all of them were
-        /// <see cref="Thrown"/>; the others exist so that everything else which hurts a fighter
+        /// <see cref="Thrown"/>; the other two exist so that everything else which hurts a fighter
         /// still goes through <see cref="Strike"/> rather than round it.
         /// </summary>
         enum BlowKind : byte
@@ -3485,9 +3220,6 @@ namespace TilesSkirmish
 
             /// <summary>A guard turning a blow back on whoever struck it. See <see cref="TurnBack"/>.</summary>
             Riposte = 2,
-
-            /// <summary>A blade catching someone who walked out from under it. See <see cref="PartingBlow"/>.</summary>
-            Parting = 3,
         }
 
         /// <summary>
@@ -3777,14 +3509,7 @@ namespace TilesSkirmish
         /// </summary>
         void ApplyDamage(Order[] acting, int[] damage, int[] healed, TurnLog log)
         {
-            int count = Units.Count;
-            var fell = new bool[count];
-
-            // How far past nothing each of the fallen was driven. Health floors at zero, so this
-            // is the only record of it - and it is what settles a fall nobody survived.
-            var sank = new int[count];
-
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < Units.Count; i++)
             {
                 if (!Units[i].Alive) continue;
 
@@ -3811,24 +3536,8 @@ namespace TilesSkirmish
 
                 if (Units[i].Hp > 0) continue;
 
-                sank[i] = Units[i].Hp;
                 Units[i].Hp = 0;
                 Units[i].Alive = false;
-                fell[i] = true;
-            }
-
-            int spared = LastBreath(fell, sank);
-            if (spared >= 0)
-            {
-                Units[spared].Alive = true;
-                Units[spared].Hp = 1;
-                fell[spared] = false;
-                turnMarks[spared] |= MarkLastBreath;
-            }
-
-            for (int i = 0; i < count; i++)
-            {
-                if (!fell[i]) continue;
 
                 // The loudest line a turn can hold, and it names who did it - the same rule
                 // the match record counts kills by, so the two cannot credit different people.
@@ -3847,45 +3556,6 @@ namespace TilesSkirmish
                     Units[i].Cell, Units[i].ActorNumber,
                     killer >= 0 ? Units[killer].Cell : -1, killer >= 0 ? Units[killer].ActorNumber : -1);
             }
-
-            // Public, and it can be: the match is over the moment this is written, and the fog
-            // lifts with it.
-            if (spared >= 0)
-                log.Everyone(LogKind.Fallen, Named(spared) + Ink.Loud(Ink.Good, " is left standing")
-                                             + Ink.Tint(Ink.Mute, " on a last breath."));
-        }
-
-        /// <summary>
-        /// Who stays up when every fighter left would otherwise fall in the same turn, or -1.
-        ///
-        /// Blows land together, so two fighters trading their last ones both fell and the match
-        /// ended with nobody holding the field - one bot match in eight did, nearly all of them on
-        /// the final tile, which is exactly the fight the whole match has been building to. Now
-        /// the one driven least far past nothing is left standing on a single point of health.
-        ///
-        /// It is a rule to plan around rather than a coin toss, like the tile contest: "I have
-        /// more left than they do, so if we trade I am the one who gets up" is a plan. Level, and
-        /// nobody does - there is no fair way to pick between two fighters the turn treated alike.
-        /// </summary>
-        int LastBreath(bool[] fell, int[] sank)
-        {
-            if (AliveCount() > 0) return -1;
-
-            int best = -1, fallen = 0;
-            bool level = false;
-
-            for (int i = 0; i < fell.Length; i++)
-            {
-                if (!fell[i]) continue;
-                fallen++;
-
-                if (best < 0 || sank[i] > sank[best]) { best = i; level = false; }
-                else if (sank[i] == sank[best]) level = true;
-            }
-
-            // One fighter falling alone is not a trade. It cannot happen while a match is on -
-            // the last one standing has already won - but the rule should not depend on that.
-            return fallen < 2 || level ? -1 : best;
         }
 
         // ------------------------------------------------------------ relics

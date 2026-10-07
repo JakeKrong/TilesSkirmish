@@ -15,7 +15,7 @@ MonoBehaviour:
   Id: 1
   Name: Archer
   Blurb: Long sight, longer reach.
-  MaxHp: 24
+  MaxHp: 22
   MoveRange: 1
   AttackRange: 5
   AttackDamage: 8
@@ -34,7 +34,6 @@ MonoBehaviour:
     Shove: 0
     Linger: 0
     LingerDamage: 0
-    Ambush: 0
     Riposte: 0
     PoseAs: 0
     Look: 0
@@ -53,7 +52,6 @@ MonoBehaviour:
     Shove: 0
     Linger: 0
     LingerDamage: 0
-    Ambush: 0
     Riposte: 0
     PoseAs: 0
     Look: 0

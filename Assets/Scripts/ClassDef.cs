@@ -145,25 +145,6 @@ namespace TilesSkirmish
             return skill != null && !string.IsNullOrEmpty(skill.Name) ? skill : null;
         }
 
-        /// <summary>
-        /// How much harder, in percent, this class's blow lands out of hiding - its Vanish skill's
-        /// <see cref="SkillDef.Ambush"/>, or 0 for a class that cannot hide or gains nothing by it.
-        /// Asked of the class because the blow is not the skill: the hiding was cast turns ago, and
-        /// what is being struck is a plain attack.
-        /// </summary>
-        public int AmbushPercent
-        {
-            get
-            {
-                for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
-                {
-                    SkillDef skill = SkillAt(slot);
-                    if (skill != null && skill.Kind == SkillKind.Vanish && skill.Ambush > 0) return skill.Ambush;
-                }
-                return 0;
-            }
-        }
-
         /// <summary>What this class's guard turns back on an adjacent attacker - its SelfGuard skill's <see cref="SkillDef.Riposte"/>, or 0.</summary>
         public int RiposteDamage
         {
@@ -176,35 +157,6 @@ namespace TilesSkirmish
                 }
                 return 0;
             }
-        }
-
-        /// <summary>
-        /// Whether this class's attack still catches a fighter who walks out from under it - the
-        /// parting blow. A fact about reach rather than a field to tick, like
-        /// <see cref="AttackCue"/>: a sword follows someone turning away and an arrow does not,
-        /// whoever is holding it. See MatchController.PartingBlow.
-        /// </summary>
-        public bool CatchesRetreat { get { return AttackRange <= 1; } }
-
-        /// <summary>
-        /// The attack row's line about the parting blow, or empty for a class without one.
-        /// <paramref name="percent"/> is the match's own knob, handed in because a class asset
-        /// does not hold it. Worded here for the reason <see cref="PassiveText"/> is: it is a
-        /// real rule, and the sheet should quote the figure the resolver will deal.
-        /// </summary>
-        public string PartingClause(int percent)
-        {
-            int caught = ClassLibrary.PartingDamage(AttackDamage, percent);
-            if (!CatchesRetreat || caught <= 0) return string.Empty;
-
-            return "A foe who walks out from under it is still caught, for "
-                   + Ink.Loud(Ink.Bad, caught.ToString()) + ".";
-        }
-
-        /// <summary>The attack's damage when struck from hiding, rounded as the resolver rounds it.</summary>
-        public int AmbushDamage
-        {
-            get { return Mathf.RoundToInt(AttackDamage * (100 + AmbushPercent) / 100f); }
         }
 
         /// <summary>

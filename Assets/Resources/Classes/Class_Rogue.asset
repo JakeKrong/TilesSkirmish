@@ -15,17 +15,17 @@ MonoBehaviour:
   Id: 3
   Name: Rogue
   Blurb: Fast. Hits hardest, dies fastest.
-  MaxHp: 22
+  MaxHp: 24
   MoveRange: 1
   AttackRange: 1
-  AttackDamage: 12
+  AttackDamage: 13
   Vision: 5
   Strength: 3
   Skills:
   - Name: Shadowstep
     Kind: 5
-    Text: 'Vanish as you step, or on the spot: unseen this turn and the next two,
-      until you strike or are struck.'
+    Text: Slip out of sight as you step - or on the spot. You stay unseen for this
+      turn and the two after, until you strike or are struck.
     Range: 1
     Radius: 0
     Shape: 0
@@ -35,7 +35,6 @@ MonoBehaviour:
     Shove: 0
     Linger: 0
     LingerDamage: 0
-    Ambush: 50
     Riposte: 0
     PoseAs: 0
     Look: 0
@@ -54,7 +53,6 @@ MonoBehaviour:
     Shove: 0
     Linger: 0
     LingerDamage: 0
-    Ambush: 0
     Riposte: 0
     PoseAs: 0
     Look: 0

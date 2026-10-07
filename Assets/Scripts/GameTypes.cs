@@ -67,7 +67,6 @@ namespace TilesSkirmish
         Vanish = 5,      // ResolveMovement - a short step taken unseen
         Bolt = 6,        // ResolveOffence - struck from anywhere on the map, and lights the tile
         Beam = 7,        // ResolveOffence - a straight line out from the caster, striking everything on it
-        Charge = 8,      // ResolveMovement runs it and ResolveOffence strikes ahead - the one kind with two steps, being a move and a blow
     }
 
     /// <summary>
@@ -161,8 +160,7 @@ namespace TilesSkirmish
         public SkillKind Kind;
         [TextArea] public string Text;
 
-        [Tooltip("How far it reaches. Dash and Teleport read this as a move distance, and Charge " +
-                 "as the most steps it runs before it strikes.")]
+        [Tooltip("How far it reaches. Dash and Teleport read this as a move distance.")]
         public int Range;
 
         [Tooltip("Reach of the affected area, measured like range. For a round Shape 1 is a 3x3 and " +
@@ -201,10 +199,6 @@ namespace TilesSkirmish
                  "takes nothing off it: the fire is on the tile, not thrown at it.")]
         public int LingerDamage;
 
-        [Tooltip("For a Vanish: how much harder, in percent, the caster's blow lands when it is " +
-                 "struck out of the hiding this skill gave. 0 is hiding that is only a way to move.")]
-        public int Ambush;
-
         [Tooltip("For a SelfGuard: what a blow struck from the next tile costs whoever struck it. " +
                  "Only a blow the guard actually took - one that came to nothing turns nothing back.")]
         public int Riposte;
@@ -239,7 +233,6 @@ namespace TilesSkirmish
                     case SkillKind.Vanish: return SoundCue.Shadow;
                     case SkillKind.Bolt: return SoundCue.Lightning;
                     case SkillKind.Beam: return SoundCue.Arcane;
-                    case SkillKind.Charge: return SoundCue.Dash;
                     default: return SoundCue.Blade;
                 }
             }
@@ -287,17 +280,6 @@ namespace TilesSkirmish
             return Ink.Loud(Ink.Warn, "The ground burns for " + Linger + (Linger == 1 ? " turn" : " turns"))
                    + Ink.Tint(Ink.Mute, " after: ") + Ink.Loud(Ink.Bad, LingerDamage.ToString())
                    + Ink.Tint(Ink.Mute, " to any enemy who ends a turn in it.");
-        }
-
-        /// <summary>What a blow out of this skill's hiding gains. Empty for hiding that is only a way to move.</summary>
-        public string AmbushClause()
-        {
-            if (Kind != SkillKind.Vanish || Ambush <= 0) return string.Empty;
-
-            // Short on purpose: it is the last clause in a row three lines tall, and a longer one
-            // ran on over the next skill's name.
-            return Ink.Loud(Ink.Warn, "Ambush:") + Ink.Tint(Ink.Mute, " your blow from hiding lands for ")
-                   + Ink.Loud(Ink.Bad, "+" + Ambush + "%") + Ink.Tint(Ink.Mute, ".");
         }
 
         /// <summary>What a guard turns back on whoever strikes it from the next tile. Empty for a guard that only absorbs.</summary>
@@ -371,8 +353,6 @@ namespace TilesSkirmish
             // Only the kinds whose "range" is a distance travelled rather than a distance reached
             // need saying; the rest are what the three numbers already describe.
             if (Kind == SkillKind.Dash) parts.Add("Moves in a straight line.");
-            else if (Kind == SkillKind.Charge)
-                parts.Add("Run in a straight line, then attack the one tile ahead.");
             else if (Kind == SkillKind.Teleport) parts.Add("Blinks there, through anything.");
             else if (Kind == SkillKind.Beam)
                 parts.Add("Strikes everyone in the line, not only what you aimed at.");
@@ -384,9 +364,6 @@ namespace TilesSkirmish
 
             string linger = LingerClause();
             if (linger.Length > 0) parts.Add(linger);
-
-            string ambush = AmbushClause();
-            if (ambush.Length > 0) parts.Add(ambush);
 
             string riposte = RiposteClause();
             if (riposte.Length > 0) parts.Add(riposte);
@@ -649,22 +626,8 @@ namespace TilesSkirmish
 
             if (skill.Kind == SkillKind.SelfGuard) return UnitPose.Guard;
             if (skill.Kind == SkillKind.AreaBlast || skill.Kind == SkillKind.Bolt
-                || skill.Kind == SkillKind.Beam || skill.Kind == SkillKind.Charge) return UnitPose.Attack;
+                || skill.Kind == SkillKind.Beam) return UnitPose.Attack;
             return UnitPose.Idle;
-        }
-
-        /// <summary>
-        /// What a parting blow lands for: <paramref name="percent"/> of what the same blow would
-        /// have dealt to a fighter who had stayed under it. Rounded here and nowhere else, so the
-        /// resolver, the character sheet and the bots quote one figure - and always at least one
-        /// short of the whole, because the rule is that a blow which only caught you leaving is a
-        /// lesser blow than one that found you.
-        /// </summary>
-        public static int PartingDamage(int whole, int percent)
-        {
-            if (whole <= 0 || percent <= 0) return 0;
-            if (percent >= 100) return whole;
-            return Mathf.Min(whole - 1, (whole * percent + 50) / 100);
         }
 
         /// <summary>

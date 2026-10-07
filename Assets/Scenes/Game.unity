@@ -164,7 +164,6 @@ MonoBehaviour:
   relicEveryTurns: 5
   relicWarmTurns: 3
   relicHeal: 8
-  partingBlowPercent: 50
   latencyAllowanceMs: 150
   hostStallMs: 2500
   takeoverStaggerMs: 300

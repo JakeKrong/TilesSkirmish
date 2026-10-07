@@ -805,7 +805,6 @@ public static partial class UiBuilder
         rules.FindPropertyRelative("relicEveryTurns").intValue = match.relicEveryTurns;
         rules.FindPropertyRelative("relicWarmTurns").intValue = match.relicWarmTurns;
         rules.FindPropertyRelative("relicHeal").intValue = match.relicHeal;
-        rules.FindPropertyRelative("partingBlowPercent").intValue = match.partingBlowPercent;
         so.ApplyModifiedPropertiesWithoutUndo();
 
         EditorSceneManager.CloseScene(game, true);
@@ -1091,7 +1090,7 @@ public static partial class UiBuilder
     /// The class's passive, as a tile after its skills. Built at the slot past the last skill tile;
     /// BattleHUD slides it up against the last skill the class actually has, so a one-skill class
     /// shows two tiles side by side. A class with every skill slot filled and a passive as well
-    /// would run it past the panel's right edge - the Knight is one - and BattleHUD then seats
+    /// would run it past the panel's right edge - none does today - and BattleHUD then seats
     /// it beside the class's name instead. A wider panel was the first thought and does not fit:
     /// on a 16:10 screen this one already ends five units short of the board.
     ///

@@ -16,7 +16,7 @@ MonoBehaviour:
   Name: Warlock
   Blurb: A duellist who bargained for reach. The rapier answers what gets close;
     what does not is torn off its feet from across the field.
-  MaxHp: 28
+  MaxHp: 23
   MoveRange: 1
   AttackRange: 1
   AttackDamage: 8
@@ -31,11 +31,10 @@ MonoBehaviour:
     Shape: 0
     Damage: 10
     Cover: 0
-    Cooldown: 2
+    Cooldown: 3
     Shove: 1
     Linger: 0
     LingerDamage: 0
-    Ambush: 0
     Riposte: 0
     PoseAs: 4
     Look: 0
@@ -53,7 +52,6 @@ MonoBehaviour:
     Shove: 0
     Linger: 0
     LingerDamage: 0
-    Ambush: 0
     Riposte: 0
     PoseAs: 2
     Look: 1

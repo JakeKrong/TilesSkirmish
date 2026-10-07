@@ -15,7 +15,7 @@ MonoBehaviour:
   Id: 2
   Name: Mage
   Blurb: Frail, but cover will not save you.
-  MaxHp: 21
+  MaxHp: 20
   MoveRange: 1
   AttackRange: 2
   AttackDamage: 9
@@ -30,11 +30,10 @@ MonoBehaviour:
     Shape: 1
     Damage: 11
     Cover: 2
-    Cooldown: 3
+    Cooldown: 4
     Shove: 0
     Linger: 2
     LingerDamage: 4
-    Ambush: 0
     Riposte: 0
     PoseAs: 0
     Look: 0
@@ -52,7 +51,6 @@ MonoBehaviour:
     Shove: 0
     Linger: 0
     LingerDamage: 0
-    Ambush: 0
     Riposte: 0
     PoseAs: 0
     Look: 0

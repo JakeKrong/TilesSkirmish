@@ -650,7 +650,6 @@ namespace TilesSkirmish
 
             RenderCleavePreview(match, ref used);
             RenderBlastPreview(match, fog, ref used);
-            RenderChargePreview(match, ref used);
 
             // A faint outline under the mouse, so hovering to inspect gives feedback even when
             // no order is being aimed.
@@ -1213,42 +1212,6 @@ namespace TilesSkirmish
         readonly List<int> blastPreview = new List<int>();
 
         /// <summary>
-        /// The tile a charge strikes if it runs as far as it is being aimed: one step further
-        /// down the line than the tile under the cursor, lit in the attack's colour.
-        ///
-        /// A charge is the one order whose aim is not where its blow lands. The tile you pick is
-        /// how far to run, and the highlight, the line and the reticle all say that much; without
-        /// this the tile that actually gets hit was nowhere on the board, and the natural reading
-        /// of the reticle - "I am striking this tile" - was wrong by one.
-        ///
-        /// It is geometry and nothing else, like the range it sits beside: where the blow lands
-        /// if nothing stops the run. What might stop it is whoever is on the line once they have
-        /// moved, which the board cannot know, and whatever crag is on it, which the board must
-        /// not say about ground nobody has scouted.
-        /// </summary>
-        void RenderChargePreview(MatchController match, ref int used)
-        {
-            SkillDef skill = match.PendingSkill;
-            if (skill == null || skill.Kind != SkillKind.Charge || match.Map == null) return;
-
-            UnitState me = match.LocalUnit();
-            if (me == null || !me.Alive) return;
-
-            // While aiming, whatever the cursor is on; once committed, the tile actually chosen.
-            int at = match.OrderLocked ? match.PendingTarget : match.InspectCell;
-            if (at < 0) return;
-            if (!match.OrderLocked && !match.HighlightCells.Contains(at)) return;
-
-            int heading = match.Map.Heading(me.Cell, at);
-            int ahead = heading < 0 ? -1 : match.Map.RingStep(at, heading);
-            if (ahead < 0) return;
-
-            var lit = Color.Lerp(attackHighlight, Color.white, blastPreviewLift);
-            lit.a = Mathf.Clamp01(attackHighlight.a * blastPreviewBoost);
-            Paint(overlayRoot, highlightSprite, ref used, ahead, lit, 3, 1f);
-        }
-
-        /// <summary>
         /// The beam as the player is entitled to see it: the tiles <see cref="MatchController.BeamCells"/>
         /// says it covers, but truncated at a crag only where the player already knows the crag is
         /// there.
@@ -1355,15 +1318,9 @@ namespace TilesSkirmish
 
                 int from = match.PrevCells[i];
                 int target = match.TurnTargets[i];
+                if (!fog.IsVisible(from) && !fog.IsVisible(target)) continue;
+
                 ClassDef def = ClassLibrary.Get(match.Units[i].Class);
-
-                // A charge is the one effect drawn somewhere other than the tile it was cast
-                // from or the tile it was aimed at, so it asks the fog about its own two tiles,
-                // further down.
-                SkillDef cast = def.SkillAt(ClassLibrary.SkillSlot(action));
-                bool charging = cast != null && cast.Kind == SkillKind.Charge;
-                if (!charging && !fog.IsVisible(from) && !fog.IsVisible(target)) continue;
-
                 Vector3 origin = CellToWorld(from);
                 Vector3 destination = CellToWorld(target);
 
@@ -1374,8 +1331,6 @@ namespace TilesSkirmish
                 {
                     if (def.Passive == PassiveKind.Cleave)
                         DrawCleave(ref used, origin, destination, t);
-                    else if (def.AttackRange <= 1 && match.Marked(i, MatchController.MarkAmbush))
-                        DrawAmbush(ref used, origin, destination, t);
                     else if (def.AttackRange <= 1)
                         DrawSlash(ref used, origin, destination, t);
                     else
@@ -1445,19 +1400,6 @@ namespace TilesSkirmish
                 {
                     DrawBeam(ref used, match, fog, from, target, skill, t);
                 }
-                else if (skill.Kind == SkillKind.Charge)
-                {
-                    // One stroke at the one tile it lands on, from where the run ended. Never
-                    // the cleave's arc, even for a class that cleaves: the arc is drawn to teach
-                    // which three tiles a swing covers, and a charge covers one. The run itself
-                    // is the figure crossing the board, and needs no effect of its own.
-                    int ahead = ChargeAhead(match, i);
-                    int stood = match.Units[i].Cell;
-                    if (ahead < 0 || match.Map.CoverBetween(stood, ahead) >= 100) continue;
-                    if (!fog.IsVisible(stood) && !fog.IsVisible(ahead)) continue;
-
-                    DrawSlash(ref used, CellToWorld(stood), CellToWorld(ahead), t);
-                }
             }
         }
 
@@ -1471,47 +1413,6 @@ namespace TilesSkirmish
 
             PaintAt(overlayRoot, slashSprite, ref used, Vector3.Lerp(from, to, 0.6f),
                 new Color(1f, 1f, 1f, 1f - k), 7, tileSize * (0.75f + k * 0.45f), angle - 32f + k * 64f);
-        }
-
-        /// <summary>
-        /// A blow struck out of hiding that landed: the slash, twice, in the violet the log gives
-        /// hiding, and larger - with the shadow it came out of breaking up where the Rogue stands.
-        ///
-        /// Drawn only when the ambush found somebody (<see cref="MatchController.MarkAmbush"/> is
-        /// set on a blow that dealt damage), so a swing from the shadows into an empty tile is an
-        /// ordinary miss to look at. The mark says "the hiding paid off", and that is the thing
-        /// worth a different picture.
-        /// </summary>
-        void DrawAmbush(ref int used, Vector3 from, Vector3 to, float t)
-        {
-            var violet = new Color(0.78f, 0.62f, 1f);
-
-            // The shadow letting go of them, before the blade.
-            if (t >= 0.20f && t < 0.50f)
-            {
-                float j = Mathf.InverseLerp(0.20f, 0.50f, t);
-                PaintAt(overlayRoot, puffSprite, ref used, from,
-                    new Color(violet.r * 0.7f, violet.g * 0.7f, violet.b * 0.7f, (1f - j) * 0.7f), 7,
-                    tileSize * (0.9f + j * 0.9f), j * 60f);
-            }
-
-            if (t < 0.32f || t > 0.78f) return;
-
-            float k = Mathf.InverseLerp(0.32f, 0.78f, t);
-            Vector3 direction = to - from;
-            float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
-            Vector3 at = Vector3.Lerp(from, to, 0.62f);
-
-            // Crossed: one stroke each way through the same point, the second a breath behind.
-            PaintAt(overlayRoot, slashSprite, ref used, at,
-                new Color(violet.r, violet.g, violet.b, 1f - k), 7,
-                tileSize * (1.0f + k * 0.5f), angle - 40f + k * 80f);
-
-            float late = Mathf.InverseLerp(0.12f, 1f, k);
-            if (late > 0f)
-                PaintAt(overlayRoot, slashSprite, ref used, at,
-                    new Color(1f, 1f, 1f, (1f - late) * 0.9f), 7,
-                    tileSize * (0.85f + late * 0.45f), angle + 40f - late * 80f);
         }
 
         /// <summary>The beat the blade is visible for. Short, and late enough that the lunge reads first.</summary>
@@ -2660,8 +2561,7 @@ namespace TilesSkirmish
 
         /// <summary>
         /// What the turn left on the fighters it touched, once the blows have landed: a guard that
-        /// turned a blow back, a blade that caught someone leaving, and whatever goes up off
-        /// someone who fell.
+        /// turned a blow back, and whatever goes up off someone who fell.
         ///
         /// Each asks <see cref="Drawn"/> first, like the health figures do. A light over a tile is
         /// a marker on that tile, and an effect is not exempt from the fog for being decoration.
@@ -2685,33 +2585,6 @@ namespace TilesSkirmish
                     float k = Mathf.InverseLerp(hitFlashStart, 0.74f, t);
                     PaintAt(overlayRoot, wardSprite, ref used, at,
                         new Color(1f, 0.86f, 0.42f, 1f - k), 11, tileSize * (1.05f + k * 0.55f), k * 40f);
-                }
-
-                // Caught walking out from under a blade: one stroke following them off the tile
-                // they left, thinner and quicker than the swing that missed it. The figure is
-                // drawn, so both ends of the walk are theirs to be shown.
-                if (match.Marked(i, MatchController.MarkParting) && t <= 0.78f && slashSprite != null
-                    && match.PrevCells != null && i < match.PrevCells.Length)
-                {
-                    Vector3 left = CellToWorld(match.PrevCells[i]);
-                    Vector3 way = at - left;
-                    if (way.sqrMagnitude > 0.0001f)
-                    {
-                        float k = Mathf.InverseLerp(hitFlashStart, 0.78f, t);
-                        float angle = Mathf.Atan2(way.y, way.x) * Mathf.Rad2Deg;
-                        PaintAt(overlayRoot, slashSprite, ref used, Vector3.Lerp(left, at, 0.45f + k * 0.4f),
-                            new Color(1f, 0.93f, 0.82f, (1f - k) * 0.9f), 11,
-                            new Vector2(tileSize * (0.95f + k * 0.35f), tileSize * 0.5f), angle - 20f + k * 40f);
-                    }
-                }
-
-                // Left standing on a last breath: one hard gold flash, so the match's last beat
-                // shows who it spared rather than leaving it to the result screen to explain.
-                if (match.Marked(i, MatchController.MarkLastBreath) && t >= 0.5f)
-                {
-                    float k = Mathf.InverseLerp(0.5f, 1f, t);
-                    PaintAt(overlayRoot, glowSprite, ref used, at,
-                        new Color(1f, 0.90f, 0.55f, Mathf.Pow(1f - k, 1.5f)), 11, tileSize * (1.0f + k * 1.8f), 0f);
                 }
 
                 // Fallen this turn: a pale wisp going up off the tile as the figure goes down.
@@ -3102,18 +2975,7 @@ namespace TilesSkirmish
                 // Over by ArriveAt, before any blow lands, because that is the order the resolver
                 // settles them in: a step out of an arrow's path is a dodge, and has to be drawn
                 // clear of the tile before the arrow gets there.
-                Vector3 walked = Vector3.Lerp(from, target, WalkProgress(t));
-
-                // A charge then swings from wherever the run ended, the way an attack does from
-                // where it stood: out on the first half of the blow and back on the second.
-                int ahead = ChargeAhead(match, index);
-                if (ahead >= 0)
-                {
-                    Vector3 onward = CellToWorld(ahead) - target;
-                    if (onward.sqrMagnitude > 0.0001f)
-                        walked += onward.normalized * Mathf.Sin(match.BlowT * Mathf.PI) * lungeDistance * tileSize;
-                }
-                return walked;
+                return Vector3.Lerp(from, target, WalkProgress(t));
             }
 
             if (action == OrderType.Attack && match.TurnTargets != null && index < match.TurnTargets.Length)
@@ -3128,29 +2990,6 @@ namespace TilesSkirmish
             }
 
             return target;
-        }
-
-        /// <summary>
-        /// The tile the blow at the end of this unit's charge was struck at this turn, or -1 for
-        /// a unit that did not charge. Read out of the turn rather than sent with it: the line
-        /// is from where it stood to where it aimed, the run ended where it is standing now, and
-        /// the blow went one step further down that line - which is everything the resolver
-        /// used, so the two cannot disagree about which tile was struck.
-        /// </summary>
-        static int ChargeAhead(MatchController match, int index)
-        {
-            if (match.Map == null || match.TurnActions == null || match.TurnTargets == null
-                || match.PrevCells == null) return -1;
-            if (index >= match.TurnActions.Length || index >= match.TurnTargets.Length
-                || index >= match.PrevCells.Length) return -1;
-
-            SkillDef skill = ClassLibrary.Get(match.Units[index].Class)
-                .SkillAt(ClassLibrary.SkillSlot((OrderType)match.TurnActions[index]));
-            if (skill == null || skill.Kind != SkillKind.Charge) return -1;
-            if (!match.Map.InBounds(match.TurnTargets[index])) return -1;
-
-            int heading = match.Map.Heading(match.PrevCells[index], match.TurnTargets[index]);
-            return heading < 0 ? -1 : match.Map.RingStep(match.Units[index].Cell, heading);
         }
 
         /// <summary>

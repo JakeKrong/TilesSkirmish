@@ -42,7 +42,7 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   **When a table says bots lose a pairing, read a trace before moving a number**: twice in one
   session the answer was a bot doing something no person would - dying in the mist at the end of a
   spit of land, shooting at the tile a Knight had just left - and neither was the class.
-  `MatchSim.Tweak = m => m.partingBlowPercent = 0;` changes a knob for the runs that follow, for
+  `MatchSim.Tweak = m => m.relicEveryTurns = 0;` changes a knob for the runs that follow, for
   measuring the same rules with and without; it is static, so set it back to null.
 
 **Leave play mode before editing a script.** The editor recompiles under a running scene and keeps
@@ -191,9 +191,9 @@ politeness, not correctness.
 **Damage goes through `Strike`, and `Strike` asks `MatchController.IsFriendly` first.** That one
 call is also what kills scouting birds, so anything new that deals damage inherits both the
 friendly-fire rule and bird deaths for free. Don't hand-roll a damage path beside it, and don't
-write `== attacker` — sides are a named rule so teams would be one edit. Burning ground, the
-Knight's Riposte and the parting blow are not thrown at anything and still go through it, as a
-`BlowKind`: a new way of hurting someone is a new kind, never a second path. And what a blow does *besides* damage - a
+write `== attacker` — sides are a named rule so teams would be one edit. Burning ground and the
+Knight's Riposte are not thrown at anything and still go through it, as a `BlowKind`: a new way of
+hurting someone is a new kind, never a second path. And what a blow does *besides* damage - a
 shove, a riposte - hangs off the figure `Strike` returns, so a blow that came to nothing does nothing.
 
 **A relic is the one thing on the board the fog does not hide, and that is the whole of it.** Its
@@ -204,26 +204,18 @@ Rogue under it is drawn exactly as an empty tile is. It is placed from the map a
 never from where anyone stands - a relic that rose fairly between the fighters would tell each
 which way the others were.
 
-**An order to strike never moves the striker.** A blade that finds its tile empty stays where it
-is: the first answer to "walking away from a sword ends the fight" carried the striker onto the
-tile, and it came out after being played, because a careful swing from ground you meant to keep
-was then no longer possible. What a blade does instead is the parting blow (`PartingBlow`) - a
-foe who *walked* out from under it is still caught, for `partingBlowPercent` of the blow, keyed on
-reach (`ClassDef.CatchesRetreat`) and never on class. A skill that moves someone gets them clear,
-which is what makes those skills worth having; do not extend it to them. Anything that does move
-a fighter is an order that says so - a move, a dash, a charge - or a shove.
-
-**A charge is aimed at how far to run, and strikes one tile past where it stopped.** `RunCharges`
-runs it after the walkers have settled, because what stops it is whoever is on its line once they
-have moved - that is the skill. The view and the bots each work the struck tile out again from the
-turn (`BattleView.ChargeAhead`, `BotBrain.ChargeRun`), so a change to where a charge stops or what
-it hits is three edits that must agree, and nothing about it is on the wire.
+**An order to strike never moves the striker, and a rule everyone has belongs on a sheet.** Six
+rules were built for 0.5.0 and taken out again after being played - SETUP.md's *Tried and taken
+out* has each one, what it measured, and why it went. Two of the reasons are the owner's taste
+rather than a number, and apply to whatever is tried next: a melee blow that carried the striker
+onto an empty tile was refused for moving a fighter who had only been told to strike, and health
+back for a kill for being a rule on every class that no character sheet showed. Read that table
+before proposing a mechanic; the code for all six is in the branch's history.
 
 **A class's skills live in `ClassDef.Skills`, capped at `ClassLibrary.MaxSkills`.** Read a slot
 through `SkillAt`, never by indexing — it returns null for an empty or half-authored slot instead of
 throwing mid-resolution. Each `SkillKind` is handled in exactly one resolve step, named in the
-comment beside the enum member - but for `Charge`, which is a move and a blow and is resolved as
-each, and says so there. What a skill does is a field on the skill, never a test on the class
+comment beside the enum member. What a skill does is a field on the skill, never a test on the class
 holding it — cover-piercing used to be `Class == Mage` inside the blast branch, which meant a second
 cover-piercing skill needed resolver surgery instead of a tick in the Inspector. How terrain meets a
 blow is now one such field, `SkillDef.Cover`, and **one field rather than a pair of flags on

@@ -509,58 +509,6 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The ring direction of the straight run from <paramref name="from"/> through
-        /// <paramref name="to"/>, or -1 when <paramref name="to"/> is not on one of the eight
-        /// lines out of it. <see cref="RingDirection"/> for tiles that are not neighbours: a
-        /// charge is aimed down a line, and the blow at the end of it lands one more step along.
-        /// </summary>
-        public int Heading(int from, int to)
-        {
-            int dx = X(to) - X(from), dy = Y(to) - Y(from);
-            if (dx == 0 && dy == 0) return -1;
-            if (dx != 0 && dy != 0 && Mathf.Abs(dx) != Mathf.Abs(dy)) return -1;
-
-            int sx = dx == 0 ? 0 : dx > 0 ? 1 : -1, sy = dy == 0 ? 0 : dy > 0 ? 1 : -1;
-            for (int i = 0; i < RingLength; i++)
-                if (RingX[i] == sx && RingY[i] == sy) return i;
-
-            return -1;
-        }
-
-        /// <summary>
-        /// Steps a straight run takes between two tiles on one line. Counted as a walk is, a
-        /// step a tile whichever way it points - not as <see cref="Distance"/> measures reach,
-        /// which charges a diagonal half as much again.
-        /// </summary>
-        public int Strides(int from, int to)
-        {
-            return Mathf.Max(Mathf.Abs(X(to) - X(from)), Mathf.Abs(Y(to) - Y(from)));
-        }
-
-        /// <summary>
-        /// Every tile on the eight lines out of <paramref name="start"/>, up to
-        /// <paramref name="strides"/> steps along each. Geometry and nothing else, for the reason
-        /// <see cref="CellsInRange"/> is: a line that stopped short at a crag nobody had scouted
-        /// would be the highlight reporting the crag.
-        /// </summary>
-        public void LineCells(int start, int strides, List<int> result)
-        {
-            result.Clear();
-            if (!InBounds(start)) return;
-
-            for (int direction = 0; direction < RingLength; direction++)
-            {
-                int at = start;
-                for (int step = 0; step < strides; step++)
-                {
-                    at = RingStep(at, direction);
-                    if (at < 0) break;
-                    result.Add(at);
-                }
-            }
-        }
-
-        /// <summary>
         /// Cells within range - the octagon <see cref="Distance"/> draws - regardless of what is in the way. **What every targeting surface
         /// offers**, and the only shape a range highlight is allowed to have.
         ///

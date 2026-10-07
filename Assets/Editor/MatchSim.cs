@@ -453,15 +453,8 @@ public static class MatchSim
 
             for (int i = 0; i < count; i++)
             {
-                if ((turn.Marks[i] & MatchController.MarkAmbush) != 0) tally.Ambushes++;
                 if ((turn.Marks[i] & MatchController.MarkRiposte) != 0) tally.Ripostes++;
                 if ((turn.Marks[i] & MatchController.MarkBurned) != 0) tally.Burns++;
-                if ((turn.Marks[i] & MatchController.MarkLastBreath) != 0) tally.LastBreaths++;
-                if ((turn.Marks[i] & MatchController.MarkParting) != 0) tally.Partings++;
-
-                SkillDef cast = ClassLibrary.Get(match.Units[i].Class)
-                    .SkillAt(ClassLibrary.SkillSlot(turn.Acting[i].Type));
-                if (cast != null && cast.Kind == SkillKind.Charge && turn.StartAlive[i] != 0) tally.Charges++;
             }
         }
 
@@ -471,7 +464,7 @@ public static class MatchSim
     /// <summary>
     /// Applied to every harness match after the Game scene's knobs, and null unless a caller sets
     /// it. What makes "the same rules with and without" one call each rather than an edit to the
-    /// scene and back: <c>MatchSim.Tweak = m => m.partingBlowPercent = 0;</c>, measure, then set
+    /// scene and back: <c>MatchSim.Tweak = m => m.relicEveryTurns = 0;</c>, measure, then set
     /// it to null again - it is static, and outlives the snippet that set it.
     /// </summary>
     public static System.Action<MatchController> Tweak;
@@ -533,7 +526,7 @@ public static class MatchSim
         readonly int[] endedAtRadius = new int[4];
 
         public int RelicsRisen, RelicsTaken, RelicsTakenRipe, RelicsLost, LastRipeTurn = -1;
-        public int Ambushes, Ripostes, Burns, LastBreaths, Partings, Charges;
+        public int Ripostes, Burns;
 
         public Tally(int classes)
         {
@@ -621,9 +614,7 @@ public static class MatchSim
                           + ", wider: " + Percent(endedAtRadius[3], matches));
             sb.AppendLine("relics per match: risen " + Per(RelicsRisen) + ", taken " + Per(RelicsTaken)
                           + " (" + Percent(RelicsTakenRipe, RelicsTaken) + " of those on the turn they ripened), lost to the mist "
-                          + Per(RelicsLost) + "   ambushes " + Per(Ambushes) + "  ripostes " + Per(Ripostes)
-                          + "  burns " + Per(Burns) + "  last breaths " + Per(LastBreaths)
-                          + "  parting blows " + Per(Partings) + "  charges " + Per(Charges));
+                          + Per(RelicsLost) + "   ripostes " + Per(Ripostes) + "  burns " + Per(Burns));
             sb.AppendLine("Class".PadRight(10) + "Win".PadLeft(8) + "Place".PadLeft(7) + "Dealt".PadLeft(7)
                           + "Taken".PadLeft(7) + "Kills".PadLeft(7) + "Lasted".PadLeft(8) + "ToBlows".PadLeft(9)
                           + "ToMist".PadLeft(8) + "Relics".PadLeft(8));

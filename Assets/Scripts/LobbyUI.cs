@@ -176,7 +176,6 @@ namespace TilesSkirmish
             public int relicEveryTurns = 5;
             public int relicWarmTurns = 3;
             public int relicHeal = 8;
-            public int partingBlowPercent = 50;
         }
 
         [Tooltip("Copied from the Match object by TilesSkirmish/Rebuild How To Play. Re-run it after " +
@@ -923,8 +922,8 @@ namespace TilesSkirmish
             // Kept short: this column holds about four sections of this length and no more, and
             // a fifth ran on under the page buttons.
             sb.Append(Heading("LAST ONE STANDING"));
-            sb.AppendLine("The match ends when a single fighter is left alive. If the last blows fell "
-                          + "everyone at once, whoever was hurt least is left standing.");
+            sb.AppendLine("The match ends when a single fighter is left alive. Outfight the others, outlast "
+                          + "them, or simply be the one still standing when the mist has taken the rest.");
             sb.AppendLine();
             sb.Append(Heading("THE MIST CLOSES IN"));
             sb.AppendLine("Safe ground shrinks as the match goes on, and standing outside it costs health every "
@@ -990,40 +989,23 @@ namespace TilesSkirmish
             // The skills that are a way of moving, read off their kind, so the sentence names what a
             // player will actually find on the sheet and drops one that stops being a move.
             string travel = SkillsWhere(s => s.Kind == SkillKind.Dash || s.Kind == SkillKind.Teleport
-                                             || s.Kind == SkillKind.Vanish || s.Kind == SkillKind.Charge);
+                                             || s.Kind == SkillKind.Vanish);
 
             var sb = new StringBuilder();
-            // Four sections, and this column holds no more: the first two used to be separate and
-            // were folded together to make room for the blade's, which ran on under the page
-            // buttons as a fifth. Look at the page after editing it - the text does not shrink.
-            sb.Append(Heading("ONE ORDER, THEN EVERYONE AT ONCE"));
+            sb.Append(Heading("ONE ORDER, THEN A TILE"));
             sb.AppendLine("Each turn you have " + Seconds(guideRules.turnSeconds) + " seconds to pick an order and "
-                          + "the tile to aim it at; give none and your fighter holds. Then every order resolves "
-                          + "together: guards go up, fighters move, attacks and skills land, the mist bites.");
+                          + "the tile to aim it at. Give no order and your fighter holds.");
+            sb.AppendLine();
+            sb.Append(Heading("EVERYONE AT ONCE"));
+            sb.AppendLine("When the clock runs out, every order resolves together, always in the same "
+                          + "sequence: guards go up, fighters move, attacks and skills land, the mist bites.");
             sb.AppendLine();
             sb.Append(Heading("MOVES ALWAYS COME FIRST"));
             sb.AppendLine("Every fighter finishes moving before " + Ink.Bold("any attack or skill lands")
                           + (travel.Length > 0 ? " - " + travel + " included" : string.Empty)
-                          + ". Step off a tile and the blow hits empty ground; step on and it hits you. "
-                          + "A fighter who falls still lands their own blow.");
-
-            // Named by who actually does it, read off the classes, so the sentence goes if no
-            // class fights at arm's length and never lists one that does not - and goes with the
-            // rule, if the Match object switches it off.
-            string blades = ClassesWhere(d => d.CatchesRetreat);
-            if (blades.Length > 0 && guideRules.partingBlowPercent > 0)
-            {
-                string share = guideRules.partingBlowPercent == 50
-                    ? "half"
-                    : guideRules.partingBlowPercent + "%";
-
-                sb.AppendLine();
-                sb.Append(Heading("A BLADE FOLLOWS"));
-                sb.AppendLine("Walk out from under a blow struck at arm's length and it " + Ink.Bold("still "
-                              + "catches you, for " + share) + ": step back from the " + blades + " and you are "
-                              + "hurt less, not spared."
-                              + (travel.Length > 0 ? " A skill that moves you gets clear." : string.Empty));
-            }
+                          + ". A blow strikes whoever stands on its tile once the moving is done: step off "
+                          + "and it hits empty ground, step on and it hits you. Damage is dealt all at once, "
+                          + "so a fighter who falls still lands their own blow.");
             sb.AppendLine();
             sb.Append(Heading("TWO FIGHTERS, ONE TILE"));
             sb.Append("If both step into the same tile, the higher " + Ink.Bold("Strength") + " takes it and the "
@@ -1785,7 +1767,7 @@ namespace TilesSkirmish
 
             int row = 0;
 
-            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, AttackText(def, guideRules.partingBlowPercent));
+            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, AttackText(def));
 
             for (int slot = 0; slot < def.SkillCount; slot++)
             {
@@ -1829,14 +1811,10 @@ namespace TilesSkirmish
             return details.Length > 0 ? summary + "\n" + Ink.Tint(Ink.Mute, details) : summary;
         }
 
-        static string AttackText(ClassDef def, int partingPercent)
+        static string AttackText(ClassDef def)
         {
-            string numbers = Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
-                             + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
-
-            // What the attack does besides its numbers, from the rule rather than typed here.
-            string parting = def.PartingClause(partingPercent);
-            return parting.Length > 0 ? numbers + "\n" + Ink.Tint(Ink.Mute, parting) : numbers;
+            return Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
+                   + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
         }
 
         /// <summary>Fills one row and returns the next free index, or the same index if the sheet is full.</summary>

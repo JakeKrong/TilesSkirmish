@@ -40,6 +40,24 @@ MonoBehaviour:
     Look: 0
     Icon: {fileID: 21300000, guid: a9b782d9849f58149a31b3fa25266b84, type: 3}
     Sound: 0
+  - Name: Charge
+    Kind: 8
+    Text: 
+    Range: 2
+    Radius: 0
+    Shape: 0
+    Damage: 0
+    Cover: 0
+    Cooldown: 4
+    Shove: 0
+    Linger: 0
+    LingerDamage: 0
+    Ambush: 0
+    Riposte: 0
+    PoseAs: 0
+    Look: 0
+    Icon: {fileID: 21300000, guid: cd776c8ed59132e4c903b19cbe8ae87e, type: 3}
+    Sound: 0
   Passive: 1
   ExtraAbilities: []
   Icon: {fileID: 21300000, guid: d0c37209f3f212f459fb114823ee56f8, type: 3}

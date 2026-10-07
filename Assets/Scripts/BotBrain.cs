@@ -53,6 +53,15 @@ namespace TilesSkirmish
         const float FlinchStay = 0.4f;
         const float ChaseShare = 0.7f;
 
+        /// <summary>
+        /// How likely a foe is to hold its ground when it cannot reach the bot from where it
+        /// stands. Far less than <see cref="FlinchStay"/>: a blade out of its own reach has
+        /// nothing to do on the tile it is on, and is coming. Priced at the flinch, an Archer
+        /// shot at the tile a Knight was on every turn of its walk in, missed every one, and met
+        /// it at full health - bot Knights took nearly nine duels in ten off bot Archers.
+        /// </summary>
+        const float ClosingStay = 0.15f;
+
         /// <summary>Upper bound on the noise added to each score, in hit points.</summary>
         const float Noise = 0.6f;
 
@@ -94,6 +103,20 @@ namespace TilesSkirmish
 
         /// <summary>How likely a guard that is ready goes up against a blow from the next tile. See <see cref="RiposteRisk"/>.</summary>
         const float GuardGuess = 0.3f;
+
+        /// <summary>
+        /// How likely a fighter with a blade, standing beside the bot and able to see it, swings
+        /// at the tile the bot is on - which is what makes walking off that tile cost a parting
+        /// blow. See <see cref="ThreatAt"/>.
+        /// </summary>
+        const float SwingChance = 0.7f;
+
+        /// <summary>
+        /// Of the times a foe leaves the tile a blade is swung at, how often it does so by a
+        /// skill that gets it clear - a dash, a blink, a step into shadow - when it has one
+        /// ready. The rest of the time it walks, and the parting blow finds it.
+        /// </summary>
+        const float CleanStepShare = 0.4f;
 
         class Sighting
         {
@@ -179,6 +202,13 @@ namespace TilesSkirmish
         /// </summary>
         int unaccounted;
 
+        /// <summary>
+        /// Whether the order being scored leaves the bot's tile by a plain step, which is the
+        /// one way of leaving that a blade beside it still answers. Dropped while a dash, a
+        /// blink, a step into shadow or a charge is being weighed - see <see cref="ThreatAt"/>.
+        /// </summary>
+        bool plainStep = true;
+
         Order best;
         float bestScore;
 
@@ -217,6 +247,7 @@ namespace TilesSkirmish
             unseenBlow = UnseenBlow(index);
             PickWander();
             MapSafety();
+            MapHeart();
             MapRelic();
             cornered = Cornered();
 
@@ -366,8 +397,12 @@ namespace TilesSkirmish
             for (int s = 0; s < ClassLibrary.MaxSkills; s++)
             {
                 SkillDef skill = def.SkillAt(s);
-                if (skill != null && skill.Damage > 0 && skill.Kind != SkillKind.Bolt
-                    && MatchController.SkillReady(unit, s))
+                if (skill == null || !MatchController.SkillReady(unit, s)) continue;
+
+                // A charge carries the attack as far as it runs, and lands it one tile further.
+                if (skill.Kind == SkillKind.Charge)
+                    reach = Mathf.Max(reach, skill.Range + def.AttackRange);
+                else if (skill.Damage > 0 && skill.Kind != SkillKind.Bolt)
                     reach = Mathf.Max(reach, skill.Range + skill.Radius);
             }
             return reach;
@@ -479,6 +514,52 @@ namespace TilesSkirmish
                         if (stepsToSafety[next] >= 0 || !map.IsPassable(next)) continue;
 
                         stepsToSafety[next] = stepsToSafety[cell] + 1;
+                        frontier.Enqueue(next);
+                    }
+            }
+        }
+
+        int[] stepsToHeart = new int[0];
+
+        /// <summary>
+        /// Walking steps from every tile to the centre of the ring, or -1 where no path gets
+        /// there. The same sweep as <see cref="MapSafety"/>, from the one tile the mist never
+        /// takes.
+        ///
+        /// It is what tells a bot that ground inside the ring is still a bad place to be. Safety
+        /// was measured as the crow flies, so a spit of land in the Fens three tiles from the
+        /// centre read as three tiles of margin - and an Archer walked to the end of one, was
+        /// nine steps round the water from anywhere the mist would leave, and died there on full
+        /// health with the only fighter it had to beat on twelve.
+        /// </summary>
+        void MapHeart()
+        {
+            BattleMap map = match.Map;
+            if (stepsToHeart.Length != map.CellCount) stepsToHeart = new int[map.CellCount];
+            for (int cell = 0; cell < stepsToHeart.Length; cell++) stepsToHeart[cell] = -1;
+
+            int heart = match.ZoneCenter;
+            if (!map.InBounds(heart)) return;
+
+            frontier.Clear();
+            stepsToHeart[heart] = 0;
+            frontier.Enqueue(heart);
+
+            while (frontier.Count > 0)
+            {
+                int cell = frontier.Dequeue();
+                int cx = map.X(cell), cy = map.Y(cell);
+
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int nx = cx + dx, ny = cy + dy;
+                        if ((dx == 0 && dy == 0) || !map.InBounds(nx, ny)) continue;
+
+                        int next = map.Index(nx, ny);
+                        if (stepsToHeart[next] >= 0 || !map.IsPassable(next)) continue;
+
+                        stepsToHeart[next] = stepsToHeart[cell] + 1;
                         frontier.Enqueue(next);
                     }
             }
@@ -652,9 +733,22 @@ namespace TilesSkirmish
 
         // ------------------------------------------------------------ candidates
 
+        /// <summary>
+        /// Where every order a bot weighs is written down while this is set, with its score -
+        /// null in play, and set by <c>MatchSim.Trace</c> for the one turn somebody wants
+        /// explained. A table says that bots lose a pairing; this says what the bot thought it
+        /// was choosing between when it did the thing that lost it.
+        /// </summary>
+        public System.Text.StringBuilder Ledger;
+
         void Offer(OrderType type, int cell, float score)
         {
             score += Random.Range(0f, Noise);
+
+            if (Ledger != null)
+                Ledger.AppendLine("      " + me.Class + " " + type + " " + match.Map.X(cell) + "," + match.Map.Y(cell)
+                                  + "  " + score.ToString("0.0"));
+
             if (score <= bestScore) return;
 
             bestScore = score;
@@ -714,47 +808,57 @@ namespace TilesSkirmish
                         }
                 }
 
-                // Only a blow with somebody to land on. A blade that finds its tile empty carries
-                // the bot onto it, so priced for the press alone an attack on bare ground was a
-                // slower way to walk - and bots "attacked" empty tiles all match to get about.
-                if (value <= 0f) continue;
+                // And what the blade still takes from a foe who walks out from under it.
+                value += PartingValue(target, blow);
 
-                // With someone to swing at, the press is the other half of the same order:
-                // swinging at a foe who is likely to step away is also how to stay on them.
-                Offer(OrderType.Attack, target, stay + value + PressValue(target, stay - AmbushBonus()));
+                if (value > 0f) Offer(OrderType.Attack, target, stay + value);
             }
         }
 
         /// <summary>
-        /// What being carried onto <paramref name="target"/> is worth, at the chance the blow finds
-        /// it empty: the difference between ending the turn there and ending it here, which is
-        /// <paramref name="here"/>. Negative when the tile is a worse place to stand - the press is
-        /// not a choice, so a blow that would drag the bot somewhere bad is a worse blow.
+        /// What a blade swung at <paramref name="target"/> is worth for the times the foe the bot
+        /// can see standing there walks away from it: the parting blow, at the chance it leaves
+        /// and leaves on foot. The figure is the resolver's own
+        /// (<see cref="MatchController.PartingDamage"/>), so a retune of the rule retunes the bot.
         ///
-        /// Asked of the resolver's own <see cref="MatchController.HarmAt"/>, so a bot never counts
-        /// on a press the turn refuses.
+        /// Without it a blow at somebody likely to step was priced at the chance they stayed and
+        /// nothing else, which is how it was before the rule existed.
         /// </summary>
-        float PressValue(int target, float here)
+        float PartingValue(int target, int blow)
         {
-            BattleMap map = match.Map;
-            if (!def.Presses || map.Distance(me.Cell, target) > 1 || !map.IsPassable(target)) return 0f;
-            if (match.HarmAt(target, me.ActorNumber) && !match.HarmAt(me.Cell, me.ActorNumber)) return 0f;
+            if (!def.CatchesRetreat || match.Map.Distance(me.Cell, target) > 1) return 0f;
 
-            float held = 0f;
-            for (int i = 0; i < foes.Count; i++) held += Whereabouts(foes[i], target);
+            for (int i = 0; i < foes.Count; i++)
+            {
+                Foe foe = foes[i];
+                if (foe.Age != 0 || foe.Hidden || foe.Cell != target) continue;
 
-            float empty = Mathf.Clamp01(1f - held);
-            if (empty <= 0f) return 0f;
+                float gone = 1f - Whereabouts(foe, target);
+                if (HasCleanStep(foe)) gone *= 1f - CleanStepShare;
+                if (gone <= 0f) return 0f;
 
-            float there = Position(target, 1f, false);
+                int whole = match.DamageAfterCover(blow, me.Cell, target, CoverRule.AlongTheLine, false);
+                int caught = match.PartingDamage(whole);
+                if (caught <= 0) return 0f;
 
-            // Pressed onto a ripening relic's tile, the bot holds it but arrived after the blows,
-            // which is too late to lift it this turn - so most of what the tile is worth to a
-            // walker is not on offer to a presser.
-            if (match.Relic.Present && target == match.Relic.Cell && match.RelicTurnsLeft <= 1)
-                there -= Mathf.Max(0f, RelicPull(target)) * 0.6f;
+                float value = gone * Mathf.Min(caught, foe.Unit.Hp);
+                if (caught >= foe.Unit.Hp) value += gone * KillBonus;
+                return cornered ? value * CorneredStrike : value;
+            }
+            return 0f;
+        }
 
-            return empty * (there - here);
+        /// <summary>Whether a foe has a skill ready that takes it off its tile without walking.</summary>
+        static bool HasCleanStep(Foe foe)
+        {
+            for (int slot = 0; slot < ClassLibrary.MaxSkills; slot++)
+            {
+                SkillDef skill = foe.Def.SkillAt(slot);
+                if (skill == null || !MatchController.SkillReady(foe.Unit, slot)) continue;
+                if (skill.Kind == SkillKind.Dash || skill.Kind == SkillKind.Teleport
+                    || skill.Kind == SkillKind.Vanish || skill.Kind == SkillKind.Charge) return true;
+            }
+            return false;
         }
 
         void ConsiderSkill(int slot)
@@ -871,9 +975,12 @@ namespace TilesSkirmish
                 case SkillKind.Dash:
                 case SkillKind.Teleport:
                 {
+                    // Gets clear of a blade beside it, which a walk does not - see plainStep.
+                    plainStep = false;
                     match.CellsForOrder(me, order, candidates);
                     for (int i = 0; i < candidates.Count; i++)
                         Offer(order, candidates[i], Landing(candidates[i], HiddenNextTurn()) - cost);
+                    plainStep = true;
                     return;
                 }
 
@@ -884,9 +991,27 @@ namespace TilesSkirmish
                     // first blow in, and Position now credits that.
                     if (me.Hidden || foes.Count == 0) return;
 
+                    plainStep = false;
                     match.CellsForOrder(me, order, candidates);
                     for (int i = 0; i < candidates.Count; i++)
                         Offer(order, candidates[i], Landing(candidates[i], true) - cost);
+                    plainStep = true;
+                    return;
+                }
+
+                case SkillKind.Charge:
+                {
+                    // Worth nothing with nobody to run at: it is the attack, brought somewhere.
+                    if (foes.Count == 0) return;
+
+                    plainStep = false;
+                    match.CellsForOrder(me, order, candidates);
+                    for (int i = 0; i < candidates.Count; i++)
+                    {
+                        float score = ChargeScore(candidates[i], skill);
+                        if (score > float.MinValue) Offer(order, candidates[i], score);
+                    }
+                    plainStep = true;
                     return;
                 }
 
@@ -928,17 +1053,7 @@ namespace TilesSkirmish
             for (int i = 0; i < foes.Count; i++)
             {
                 float whereabouts = Whereabouts(foes[i], cell);
-                if (whereabouts <= 0f) continue;
-
-                float odds = chance * whereabouts;
-                int dealt = match.DamageAfterCover(damage, me.Cell, cell, cover, false);
-                if (dealt <= 0) continue;
-
-                value += odds * Mathf.Min(dealt, foes[i].Unit.Hp);
-
-                // A kill is worth the kill and the heart taken from it.
-                if (dealt >= foes[i].Unit.Hp)
-                    value += odds * (KillBonus + Mathf.Max(0, Mathf.Min(match.killHeal, def.MaxHp - me.Hp)));
+                if (whereabouts > 0f) value += FoeStrike(foes[i], cell, damage, cover, chance * whereabouts, me.Cell);
             }
 
             // And the one tile worth a blow at nobody: the relic's, on the turn it ripens.
@@ -946,6 +1061,153 @@ namespace TilesSkirmish
             if (guess > 0f) value += guess * match.DamageAfterCover(damage, me.Cell, cell, cover, false);
 
             return cornered ? value * CorneredStrike : value;
+        }
+
+        /// <summary>
+        /// What a blow from <paramref name="from"/> onto <paramref name="cell"/> is worth against
+        /// one foe, at the <paramref name="odds"/> it is standing there when the blow lands: the
+        /// damage, and a bonus for a blow that should finish it.
+        /// </summary>
+        float FoeStrike(Foe foe, int cell, int damage, CoverRule cover, float odds, int from)
+        {
+            int dealt = match.DamageAfterCover(damage, from, cell, cover, false);
+            if (dealt <= 0) return 0f;
+
+            float value = odds * Mathf.Min(dealt, foe.Unit.Hp);
+            if (dealt >= foe.Unit.Hp) value += odds * KillBonus;
+            return value;
+        }
+
+        readonly List<int> chargeSweep = new List<int>();
+        readonly List<int> chargeSteps = new List<int>();
+
+        /// <summary>
+        /// What a charge aimed at <paramref name="target"/> is worth: where the run is likely to
+        /// end, and what the blow at the end of it is likely to find.
+        ///
+        /// A charge is stopped by whoever is on its line once they have moved, so where it ends
+        /// and what it hits both depend on the same step of the same foe. Each foe in sight is
+        /// therefore tried on every tile it may end the turn on, and the run walked again for
+        /// each - through <see cref="ChargeRun"/> and <see cref="ChargeSweep"/>, which follow the
+        /// resolver's rules on the board as the bot can see it. A foe it only remembers, or one
+        /// it watched vanish, is a guess at the tiles in front of where the run would rest.
+        /// </summary>
+        float ChargeScore(int target, SkillDef skill)
+        {
+            BattleMap map = match.Map;
+            int heading = map.Heading(me.Cell, target);
+            if (heading < 0) return float.MinValue;
+
+            int strides = map.Strides(me.Cell, target);
+
+            // Where the run ends if everyone the bot can see stays where they are.
+            int rest = ChargeRun(heading, strides, -1, -1);
+
+            float value = 0f;
+            for (int k = 0; k < foes.Count; k++)
+            {
+                Foe foe = foes[k];
+
+                if (foe.Age > 0 || foe.Hidden)
+                {
+                    ChargeSweep(rest, heading, chargeSweep);
+                    for (int c = 0; c < chargeSweep.Count; c++)
+                    {
+                        float there = Whereabouts(foe, chargeSweep[c]);
+                        if (there > 0f)
+                            value += FoeStrike(foe, chargeSweep[c], def.AttackDamage, CoverRule.AlongTheLine,
+                                HitChance * there, rest);
+                    }
+                    continue;
+                }
+
+                map.CellsInRange(foe.Cell, foe.Def.MoveRange, chargeSteps);
+                chargeSteps.Add(foe.Cell);
+
+                for (int s = 0; s < chargeSteps.Count; s++)
+                {
+                    int ends = chargeSteps[s];
+                    float there = Whereabouts(foe, ends);
+                    if (there <= 0f) continue;
+
+                    int landed = ChargeRun(heading, strides, k, ends);
+                    ChargeSweep(landed, heading, chargeSweep);
+                    if (chargeSweep.Contains(ends))
+                        value += FoeStrike(foe, ends, def.AttackDamage, CoverRule.AlongTheLine, HitChance * there, landed);
+                }
+            }
+
+            if (cornered) value *= CorneredStrike;
+
+            // Where it leaves the bot standing. Somebody on the line who stays is where the run
+            // stops; if they go, it carries on to wherever the line next ends.
+            float standing = Position(rest, 1f, false);
+            int ahead = map.RingStep(rest, heading);
+            int blocker = rest != target && ahead >= 0 ? SeenStandingOn(ahead, -1, -1) : -1;
+
+            if (blocker >= 0)
+            {
+                float stays = Whereabouts(foes[blocker], foes[blocker].Cell);
+                int beyond = ChargeRun(heading, strides, blocker, -1);
+                if (stays < 1f && beyond != rest)
+                    standing = stays * standing + (1f - stays) * Position(beyond, 1f, false);
+            }
+
+            // Spent like any damaging skill when there is a blow in it, and held like a dash
+            // when it would only be a quicker way to walk.
+            float cost = value > 0f ? -0.5f : 0.3f + skill.Cooldown * 0.25f;
+            return standing + value - cost;
+        }
+
+        /// <summary>
+        /// Where a charge down <paramref name="heading"/> ends, as the bot can foresee it: a step
+        /// at a time until ground nobody can stand on or a fighter it can see in the way, the
+        /// same two things that stop one in <c>MatchController.RunCharges</c>. Foe
+        /// <paramref name="moved"/> is taken to be standing on <paramref name="movedTo"/> rather
+        /// than where it is - or nowhere, for -1 - which is how each step it might take is tried.
+        /// </summary>
+        int ChargeRun(int heading, int strides, int moved, int movedTo)
+        {
+            BattleMap map = match.Map;
+            int at = me.Cell;
+
+            for (int step = 0; step < strides; step++)
+            {
+                int next = map.RingStep(at, heading);
+                if (next < 0 || !map.IsPassable(next) || SeenStandingOn(next, moved, movedTo) >= 0) break;
+                at = next;
+            }
+            return at;
+        }
+
+        /// <summary>
+        /// The foe the bot can see standing on <paramref name="cell"/>, as an index into foes, or
+        /// -1. Only one in sight: a fighter it has lost track of, or one that has vanished, stops
+        /// a run exactly as well, and the bot finds that out by running into them.
+        /// </summary>
+        int SeenStandingOn(int cell, int moved, int movedTo)
+        {
+            for (int k = 0; k < foes.Count; k++)
+            {
+                if (foes[k].Age != 0 || foes[k].Hidden) continue;
+                if ((k == moved ? movedTo : foes[k].Cell) == cell) return k;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// The tiles the blow at the end of a charge strikes from <paramref name="rest"/>: the
+        /// one ahead and no other, cleave or no cleave - or none, where that tile is off the
+        /// board or a crag, which is where the resolver strikes nothing. A list of one, so that
+        /// a charge which one day strikes wider is an edit here and nowhere in the scoring.
+        /// </summary>
+        void ChargeSweep(int rest, int heading, List<int> into)
+        {
+            into.Clear();
+            BattleMap map = match.Map;
+
+            int ahead = map.RingStep(rest, heading);
+            if (ahead >= 0 && map.CoverBetween(rest, ahead) < 100) into.Add(ahead);
         }
 
         /// <summary>
@@ -1101,9 +1363,11 @@ namespace TilesSkirmish
 
             // Nowhere to go, so it holds whether it likes the odds or not.
             if (total == 0) return staying ? 1f : 0f;
-            if (staying) return FlinchStay;
 
-            float moving = 1f - FlinchStay;
+            float holds = closing ? ClosingStay : FlinchStay;
+            if (staying) return holds;
+
+            float moving = 1f - holds;
             if (!closing || nearestCount == total) return moving / total;
 
             bool towards = map.Distance(cell, me.Cell) == nearest;
@@ -1187,6 +1451,13 @@ namespace TilesSkirmish
                 float margin = radius - fromCentre;
                 float wanted = match.TurnsUntilShrink < 0 ? 0f : match.TurnsUntilShrink <= 1 ? 2f : 1f;
                 if (margin < wanted) score -= (wanted - margin) * 1.5f;
+
+                // And on foot, not only as the crow flies: ground further from the centre by
+                // its own paths than the ring is wide is ground the mist reaches before the
+                // walk out of it is done. Nothing on open ground, where a walk is never longer
+                // than the straight line. See MapHeart.
+                int walk = stepsToHeart[cell] < 0 ? 12 : stepsToHeart[cell];
+                if (walk > radius) score -= (walk - radius) * 1.5f;
             }
 
             // ---- burning ground: certain, like the mist, and it is gone in a turn or two
@@ -1321,7 +1592,19 @@ namespace TilesSkirmish
                 for (int s = 0; s < ClassLibrary.MaxSkills; s++)
                 {
                     SkillDef skill = foe.Def.SkillAt(s);
-                    if (skill == null || skill.Damage <= 0 || !MatchController.SkillReady(foe.Unit, s)) continue;
+                    if (skill == null || !MatchController.SkillReady(foe.Unit, s)) continue;
+
+                    // A charge brings the foe's own attack as far as it runs and one tile on, down
+                    // one of the eight lines out of it and onto nothing beside that line - so a
+                    // tile off those lines is out of it, which is the whole of how to stand
+                    // against one. It strikes from the next tile when it gets there, so only the
+                    // cover of the tile itself counts, which is what "from above" measures.
+                    if (skill.Kind == SkillKind.Charge && map.Heading(foe.Cell, cell) >= 0
+                        && map.Strides(foe.Cell, cell) <= skill.Range + 1)
+                        worst = Mathf.Max(worst, 0.8f * match.DamageAfterCover(
+                            foe.Def.AttackDamage, cell, cell, CoverRule.FromAbove, false));
+
+                    if (skill.Damage <= 0) continue;
 
                     if (skill.Kind == SkillKind.AreaBlast && distance <= skill.Range + skill.Radius)
                         worst = Mathf.Max(worst, match.DamageAfterCover(skill.Damage, foe.Cell, cell, skill.Cover, false));
@@ -1343,7 +1626,20 @@ namespace TilesSkirmish
                 // edge of a Mage's range saw a step closer as walking into the fire, stood where it
                 // was, and was shot on every turn it waited.
                 if (cell != me.Cell && SeesMe(foe))
+                {
                     worst = Mathf.Max(worst * LeadChance, BlastSpill(foe, cell));
+
+                    // Unless it is a blade, standing beside the bot. That one follows a plain
+                    // step off this tile - the parting blow - so walking away from it is cheaper
+                    // than standing under it and no longer free. A skill that gets clear is.
+                    if (plainStep && foe.Age == 0 && !foe.Hidden && foe.Def.CatchesRetreat
+                        && map.Distance(foe.Cell, me.Cell) <= 1)
+                    {
+                        int whole = match.DamageAfterCover(foe.Def.AttackDamage, foe.Cell, me.Cell,
+                            CoverRule.AlongTheLine, false);
+                        worst = Mathf.Max(worst, match.PartingDamage(whole) * SwingChance);
+                    }
+                }
 
                 // People aim at what they can see. A hidden bot, or a tile out of that enemy's sight,
                 // is far less likely to be where the blow goes.

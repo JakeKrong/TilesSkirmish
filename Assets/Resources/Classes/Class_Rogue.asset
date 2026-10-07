@@ -15,7 +15,7 @@ MonoBehaviour:
   Id: 3
   Name: Rogue
   Blurb: Fast. Hits hardest, dies fastest.
-  MaxHp: 24
+  MaxHp: 22
   MoveRange: 1
   AttackRange: 1
   AttackDamage: 12

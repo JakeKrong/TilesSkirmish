@@ -33,13 +33,30 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   starts a real match with no connection, and `MatchSim.Shot("name")` photographs the Game view to
   `Temp/Shots`. `MatchController.Instance.SimSeeAll = true` lifts that screen's fog so a playback can
   be watched whole. This is the way to *look* at a change; the camera-capture tools do not draw the HUD.
+  A playback is over in a second and a snippet takes longer than that to arrive, so
+  `MatchSim.Film("name", 0.3f, 0.5f, 0.7f)` photographs the *next* one at those moments of its
+  clock - the only way to see an effect on purpose. To set a moment up rather than wait for it,
+  `Units[i].Cell`, `Relic.Cell` and `Relic.RipeTurn` can simply be written on the host.
+- **`MatchSim.Trace(seed, classes, turns)`** writes one bot match out turn by turn with the fog
+  lifted, and with a fourth argument every order the bots weighed on that turn beside its score.
+  **When a table says bots lose a pairing, read a trace before moving a number**: twice in one
+  session the answer was a bot doing something no person would - dying in the mist at the end of a
+  spit of land, shooting at the tile a Knight had just left - and neither was the class.
+  `MatchSim.Tweak = m => m.partingBlowPercent = 0;` changes a knob for the runs that follow, for
+  measuring the same rules with and without; it is static, so set it back to null.
+
+**Leave play mode before editing a script.** The editor recompiles under a running scene and keeps
+playing, with every listener that was added in code gone: the lobby's buttons then do nothing when
+clicked, and nothing in the console says why.
 
 `Unity_RunCommand` constraints learned the hard way: its snippets cannot name Photon's own types
 (`Hashtable`, `RoomOptions`) - that assembly is not referenced - so anything that needs them goes
 in an editor script and is called from the snippet; the class must be `internal class CommandScript`;
 the validator rejects reflection, so use public API only; `result.Log` only expands `{0}` and `{1}`,
 so build longer messages with a `StringBuilder` and log the finished string; `Image` is ambiguous in
-the wrapper, so write `UnityEngine.UI.Image` in full.
+the wrapper, so write `UnityEngine.UI.Image` in full; `Regex` is not referenced either. The result
+echoes the whole snippet back, so keep them short. Two screenshots asked for in one snippet are
+the same frame - a change made in a snippet is on screen for the *next* one.
 
 The Photon App Id is committed in `PhotonServerSettings.asset` on the understanding that **this repo
 stays private**. A public WebGL build embeds it extractably — that needs a separate Photon app.
@@ -174,9 +191,9 @@ politeness, not correctness.
 **Damage goes through `Strike`, and `Strike` asks `MatchController.IsFriendly` first.** That one
 call is also what kills scouting birds, so anything new that deals damage inherits both the
 friendly-fire rule and bird deaths for free. Don't hand-roll a damage path beside it, and don't
-write `== attacker` — sides are a named rule so teams would be one edit. Burning ground and the
-Knight's Riposte are not thrown at anything and still go through it, as a `BlowKind`: a new way of
-hurting someone is a new kind, never a second path. And what a blow does *besides* damage - a
+write `== attacker` — sides are a named rule so teams would be one edit. Burning ground, the
+Knight's Riposte and the parting blow are not thrown at anything and still go through it, as a
+`BlowKind`: a new way of hurting someone is a new kind, never a second path. And what a blow does *besides* damage - a
 shove, a riposte - hangs off the figure `Strike` returns, so a blow that came to nothing does nothing.
 
 **A relic is the one thing on the board the fog does not hide, and that is the whole of it.** Its
@@ -187,16 +204,26 @@ Rogue under it is drawn exactly as an empty tile is. It is placed from the map a
 never from where anyone stands - a relic that rose fairly between the fighters would tell each
 which way the others were.
 
-**Melee presses; nothing else may quietly move a fighter.** `ResolvePress` carries a fighter whose
-arm's-length blow found its tile empty onto that tile, and it is why walking away from a sword no
-longer ends a fight. It is keyed on reach (`ClassDef.Presses`), resolved on the board the blows and
-shoves left, and never carries anyone into the mist or another's fire. The view derives it - an
-attacker standing somewhere new can only have pressed - so nothing about it is on the wire.
+**An order to strike never moves the striker.** A blade that finds its tile empty stays where it
+is: the first answer to "walking away from a sword ends the fight" carried the striker onto the
+tile, and it came out after being played, because a careful swing from ground you meant to keep
+was then no longer possible. What a blade does instead is the parting blow (`PartingBlow`) - a
+foe who *walked* out from under it is still caught, for `partingBlowPercent` of the blow, keyed on
+reach (`ClassDef.CatchesRetreat`) and never on class. A skill that moves someone gets them clear,
+which is what makes those skills worth having; do not extend it to them. Anything that does move
+a fighter is an order that says so - a move, a dash, a charge - or a shove.
+
+**A charge is aimed at how far to run, and strikes one tile past where it stopped.** `RunCharges`
+runs it after the walkers have settled, because what stops it is whoever is on its line once they
+have moved - that is the skill. The view and the bots each work the struck tile out again from the
+turn (`BattleView.ChargeAhead`, `BotBrain.ChargeRun`), so a change to where a charge stops or what
+it hits is three edits that must agree, and nothing about it is on the wire.
 
 **A class's skills live in `ClassDef.Skills`, capped at `ClassLibrary.MaxSkills`.** Read a slot
 through `SkillAt`, never by indexing — it returns null for an empty or half-authored slot instead of
 throwing mid-resolution. Each `SkillKind` is handled in exactly one resolve step, named in the
-comment beside the enum member. What a skill does is a field on the skill, never a test on the class
+comment beside the enum member - but for `Charge`, which is a move and a blow and is resolved as
+each, and says so there. What a skill does is a field on the skill, never a test on the class
 holding it — cover-piercing used to be `Class == Mage` inside the blast branch, which meant a second
 cover-piercing skill needed resolver surgery instead of a tick in the Inspector. How terrain meets a
 blow is now one such field, `SkillDef.Cover`, and **one field rather than a pair of flags on

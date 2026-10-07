@@ -176,7 +176,7 @@ namespace TilesSkirmish
             public int relicEveryTurns = 5;
             public int relicWarmTurns = 3;
             public int relicHeal = 8;
-            public int killHeal = 5;
+            public int partingBlowPercent = 50;
         }
 
         [Tooltip("Copied from the Match object by TilesSkirmish/Rebuild How To Play. Re-run it after " +
@@ -920,15 +920,11 @@ namespace TilesSkirmish
                           + Count(ClassLibrary.PublicCount) + " classes with its own weapon and skills. There "
                           + "are no teams: everyone else on the board is an enemy.");
             sb.AppendLine();
-            // Kept to three lines: this column holds about four sections of this length and no
-            // more, and a fifth ran on under the page buttons. What a kill gives back is said
-            // here rather than under a heading of its own for that reason.
+            // Kept short: this column holds about four sections of this length and no more, and
+            // a fifth ran on under the page buttons.
             sb.Append(Heading("LAST ONE STANDING"));
-            sb.AppendLine("The match ends when a single fighter is left alive"
-                          + (guideRules.killHeal > 0
-                              ? ", and felling one gives you back " + Ink.Loud(Ink.Good, guideRules.killHeal.ToString()) + " health"
-                              : string.Empty)
-                          + ". If the last blows fell everyone at once, whoever was hurt least is left standing.");
+            sb.AppendLine("The match ends when a single fighter is left alive. If the last blows fell "
+                          + "everyone at once, whoever was hurt least is left standing.");
             sb.AppendLine();
             sb.Append(Heading("THE MIST CLOSES IN"));
             sb.AppendLine("Safe ground shrinks as the match goes on, and standing outside it costs health every "
@@ -994,7 +990,7 @@ namespace TilesSkirmish
             // The skills that are a way of moving, read off their kind, so the sentence names what a
             // player will actually find on the sheet and drops one that stops being a move.
             string travel = SkillsWhere(s => s.Kind == SkillKind.Dash || s.Kind == SkillKind.Teleport
-                                             || s.Kind == SkillKind.Vanish);
+                                             || s.Kind == SkillKind.Vanish || s.Kind == SkillKind.Charge);
 
             var sb = new StringBuilder();
             // Four sections, and this column holds no more: the first two used to be separate and
@@ -1012,15 +1008,21 @@ namespace TilesSkirmish
                           + "A fighter who falls still lands their own blow.");
 
             // Named by who actually does it, read off the classes, so the sentence goes if no
-            // class fights at arm's length and never lists one that does not.
-            string pressing = ClassesWhere(d => d.Presses);
-            if (pressing.Length > 0)
+            // class fights at arm's length and never lists one that does not - and goes with the
+            // rule, if the Match object switches it off.
+            string blades = ClassesWhere(d => d.CatchesRetreat);
+            if (blades.Length > 0 && guideRules.partingBlowPercent > 0)
             {
+                string share = guideRules.partingBlowPercent == 50
+                    ? "half"
+                    : guideRules.partingBlowPercent + "%";
+
                 sb.AppendLine();
                 sb.Append(Heading("A BLADE FOLLOWS"));
-                sb.AppendLine("A blow at arm's length that finds its tile empty " + Ink.Bold("carries the striker "
-                              + "onto it") + ": step back from the " + pressing + " and you dodge the blow, not the "
-                              + "fighter. Nobody is carried into the mist or a fire.");
+                sb.AppendLine("Walk out from under a blow struck at arm's length and it " + Ink.Bold("still "
+                              + "catches you, for " + share) + ": step back from the " + blades + " and you are "
+                              + "hurt less, not spared."
+                              + (travel.Length > 0 ? " A skill that moves you gets clear." : string.Empty));
             }
             sb.AppendLine();
             sb.Append(Heading("TWO FIGHTERS, ONE TILE"));
@@ -1783,7 +1785,7 @@ namespace TilesSkirmish
 
             int row = 0;
 
-            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, AttackText(def));
+            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, AttackText(def, guideRules.partingBlowPercent));
 
             for (int slot = 0; slot < def.SkillCount; slot++)
             {
@@ -1827,14 +1829,14 @@ namespace TilesSkirmish
             return details.Length > 0 ? summary + "\n" + Ink.Tint(Ink.Mute, details) : summary;
         }
 
-        static string AttackText(ClassDef def)
+        static string AttackText(ClassDef def, int partingPercent)
         {
             string numbers = Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
                              + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
 
             // What the attack does besides its numbers, from the rule rather than typed here.
-            string press = def.PressClause();
-            return press.Length > 0 ? numbers + "\n" + Ink.Tint(Ink.Mute, press) : numbers;
+            string parting = def.PartingClause(partingPercent);
+            return parting.Length > 0 ? numbers + "\n" + Ink.Tint(Ink.Mute, parting) : numbers;
         }
 
         /// <summary>Fills one row and returns the next free index, or the same index if the sheet is full.</summary>

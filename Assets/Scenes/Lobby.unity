@@ -10854,7 +10854,7 @@ MonoBehaviour:
     relicEveryTurns: 5
     relicWarmTurns: 3
     relicHeal: 8
-    killHeal: 5
+    partingBlowPercent: 50
   blurbText: {fileID: 1857843453}
   statValues:
   - {fileID: 1295624203}

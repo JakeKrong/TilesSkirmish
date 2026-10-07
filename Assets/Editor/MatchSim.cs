@@ -119,6 +119,49 @@ public static class MatchSim
         return sb.ToString();
     }
 
+    static string filmName;
+    static float[] filmAt;
+    static int filmNext;
+
+    /// <summary>
+    /// Photographs the next playback at each of the moments in <paramref name="at"/> - the
+    /// resolve clock, 0 to 1, in rising order - to <c>Temp/Shots/&lt;name&gt;-0.png</c> and on.
+    ///
+    /// <see cref="Shot"/> photographs whenever it is called, and a call from outside the editor
+    /// takes longer to arrive than a whole playback takes to run - so anything that only exists
+    /// for a third of a second, which is every effect on the board, could only be caught by
+    /// luck. This waits inside the editor for the moment instead.
+    /// </summary>
+    public static void Film(string name, params float[] at)
+    {
+        filmName = name;
+        filmAt = at;
+        filmNext = 0;
+
+        EditorApplication.update -= FilmTick;
+        EditorApplication.update += FilmTick;
+    }
+
+    static void FilmTick()
+    {
+        MatchController match = MatchController.Instance;
+        bool over = !EditorApplication.isPlaying || match == null || filmAt == null || filmNext >= filmAt.Length;
+
+        // Planning again with frames already taken: the playback it was filming has ended.
+        if (!over && match.Phase != MatchPhase.Resolving) over = filmNext > 0;
+        if (over)
+        {
+            EditorApplication.update -= FilmTick;
+            return;
+        }
+
+        if (match.Phase != MatchPhase.Resolving || match.ResolveT < filmAt[filmNext]) return;
+
+        System.IO.Directory.CreateDirectory("Temp/Shots");
+        ScreenCapture.CaptureScreenshot("Temp/Shots/" + filmName + "-" + filmNext + ".png");
+        filmNext++;
+    }
+
     /// <summary>
     /// Leaves the per-battlefield table off the free-for-all report. For a run of trials, where
     /// the same five rows a dozen times over bury the one row that moved.
@@ -157,6 +200,71 @@ public static class MatchSim
         string report = tally.Report("Free-for-all, one of each class (" + classes + " fighters)");
         Debug.Log(report);
         return report;
+    }
+
+    /// <summary>
+    /// One bot match written out turn by turn: where everyone stood, what each was ordered to
+    /// do, and the whole log with nothing held back by the fog. The tables say that a pairing
+    /// goes one way; this is how to find out why - which is nearly always something a bot does
+    /// that a person would not, and worth knowing before a number is moved to answer it.
+    /// </summary>
+    public static string Trace(int seed, UnitClass[] classes, int turns)
+    {
+        return Trace(seed, classes, turns, -1);
+    }
+
+    /// <summary>
+    /// The same, with every order the bots weighed on turn <paramref name="explain"/> written
+    /// under it beside its score.
+    /// </summary>
+    public static string Trace(int seed, UnitClass[] classes, int turns, int explain)
+    {
+        var sb = new StringBuilder();
+        MatchController match = NewMatch();
+
+        try
+        {
+            match.SimBegin(seed, classes);
+            sb.AppendLine("seed " + seed + ", " + BattleMap.ThemeName(match.Map.Theme) + ", centre "
+                          + match.Map.X(match.ZoneCenter) + "," + match.Map.Y(match.ZoneCenter));
+
+            for (int t = 0; t < turns; t++)
+            {
+                var before = new string[match.Units.Count];
+                for (int i = 0; i < match.Units.Count; i++)
+                {
+                    UnitState u = match.Units[i];
+                    before[i] = u.Class + " " + match.Map.X(u.Cell) + "," + match.Map.Y(u.Cell) + " " + u.Hp + "hp";
+                }
+
+                var ledger = match.TurnNumber == explain ? new StringBuilder() : null;
+                match.SimBots.Ledger = ledger;
+                bool going = match.SimStep();
+                match.SimBots.Ledger = null;
+
+                MatchController.TurnOutcome turn = match.SimLastTurn;
+                if (turn == null) break;
+
+                sb.AppendLine("-- turn " + (match.TurnNumber - 1) + ", ring " + match.ZoneRadius);
+                for (int i = 0; i < match.Units.Count; i++)
+                {
+                    if (turn.StartAlive[i] == 0) continue;
+                    int aim = turn.Acting[i].TargetCell;
+                    sb.AppendLine("   " + before[i] + ": " + turn.Acting[i].Type
+                                  + (match.Map.InBounds(aim) ? " " + match.Map.X(aim) + "," + match.Map.Y(aim) : string.Empty));
+                }
+
+                if (ledger != null) sb.Append(ledger);
+
+                string log = TurnLog.Read(turn.Log, (cell, actor) => true);
+                sb.AppendLine(System.Text.RegularExpressions.Regex.Replace(log, "<.*?>", string.Empty));
+
+                if (!going) break;
+            }
+        }
+        finally { Object.DestroyImmediate(match.gameObject); }
+
+        return sb.ToString();
     }
 
     /// <summary>
@@ -349,11 +457,24 @@ public static class MatchSim
                 if ((turn.Marks[i] & MatchController.MarkRiposte) != 0) tally.Ripostes++;
                 if ((turn.Marks[i] & MatchController.MarkBurned) != 0) tally.Burns++;
                 if ((turn.Marks[i] & MatchController.MarkLastBreath) != 0) tally.LastBreaths++;
+                if ((turn.Marks[i] & MatchController.MarkParting) != 0) tally.Partings++;
+
+                SkillDef cast = ClassLibrary.Get(match.Units[i].Class)
+                    .SkillAt(ClassLibrary.SkillSlot(turn.Acting[i].Type));
+                if (cast != null && cast.Kind == SkillKind.Charge && turn.StartAlive[i] != 0) tally.Charges++;
             }
         }
 
         tally.Add(match, fellOn, fellTo, going);
     }
+
+    /// <summary>
+    /// Applied to every harness match after the Game scene's knobs, and null unless a caller sets
+    /// it. What makes "the same rules with and without" one call each rather than an edit to the
+    /// scene and back: <c>MatchSim.Tweak = m => m.partingBlowPercent = 0;</c>, measure, then set
+    /// it to null again - it is static, and outlives the snippet that set it.
+    /// </summary>
+    public static System.Action<MatchController> Tweak;
 
     /// <summary>
     /// A MatchController of its own, carrying the Game scene's knobs. Hidden and never saved, so a
@@ -381,6 +502,8 @@ public static class MatchSim
         // The scene's board and HUD came across with the knobs, and a headless match has neither.
         match.view = null;
         match.hud = null;
+
+        if (Tweak != null) Tweak(match);
 
         if (opened) EditorSceneManager.CloseScene(game, true);
         return match;
@@ -410,7 +533,7 @@ public static class MatchSim
         readonly int[] endedAtRadius = new int[4];
 
         public int RelicsRisen, RelicsTaken, RelicsTakenRipe, RelicsLost, LastRipeTurn = -1;
-        public int Ambushes, Ripostes, Burns, LastBreaths;
+        public int Ambushes, Ripostes, Burns, LastBreaths, Partings, Charges;
 
         public Tally(int classes)
         {
@@ -499,7 +622,8 @@ public static class MatchSim
             sb.AppendLine("relics per match: risen " + Per(RelicsRisen) + ", taken " + Per(RelicsTaken)
                           + " (" + Percent(RelicsTakenRipe, RelicsTaken) + " of those on the turn they ripened), lost to the mist "
                           + Per(RelicsLost) + "   ambushes " + Per(Ambushes) + "  ripostes " + Per(Ripostes)
-                          + "  burns " + Per(Burns) + "  last breaths " + Per(LastBreaths));
+                          + "  burns " + Per(Burns) + "  last breaths " + Per(LastBreaths)
+                          + "  parting blows " + Per(Partings) + "  charges " + Per(Charges));
             sb.AppendLine("Class".PadRight(10) + "Win".PadLeft(8) + "Place".PadLeft(7) + "Dealt".PadLeft(7)
                           + "Taken".PadLeft(7) + "Kills".PadLeft(7) + "Lasted".PadLeft(8) + "ToBlows".PadLeft(9)
                           + "ToMist".PadLeft(8) + "Relics".PadLeft(8));

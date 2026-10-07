@@ -53,20 +53,20 @@ never opens a scene.
 ## The loop
 
 Each turn you choose exactly one order, then click a highlighted tile to commit it. The three orders
-every class always has hold the number row — `1` Move, `2` Attack, `3` Hold — and skills sit on the
-letters beside them, `Q` then `W`. Split that way, nothing you have learned moves when you change
+every class always has are on `Q` Move, `W` Attack and `Space` Hold, and skills sit on the letters
+beside them, `E` then `R`. Split that way, nothing you have learned moves when you change
 class, and the order bar carries only those three - the skills are cast from their own tiles in the
 unit panel, which already show the art, the cooldown and the key.
 
 | Order | Effect |
 | --- | --- |
 | **Move** | Walk one tile. Terrain-aware pathing, 8-directional. |
-| **Attack** | Strike a tile in range that cover does not wholly block. Seeing it is not required. At arm's length, a blow that finds its tile empty [carries you onto it](#pressing-the-attack). |
-| **Skill Q** | Your class's signature ability, on cooldown. |
-| **Skill W** | A second ability, if the class has one. The button is hidden if it does not. |
+| **Attack** | Strike a tile in range that cover does not wholly block. Seeing it is not required. At arm's length, a foe who walks out from under the blow is [still caught by it](#the-parting-blow), for half. |
+| **Skill E** | Your class's signature ability, on cooldown. |
+| **Skill R** | A second ability, if the class has one. Its tile is hidden if it does not. |
 | **Hold** | Recover 2 HP. |
 
-Resolution order is fixed: guards → movement → attacks and blasts → shoves → pressing → burning
+Resolution order is fixed: guards → movement, then charges → attacks and blasts → shoves → burning
 ground → zone damage → deaths → scouts → the relic. Damage is pooled and applied at the end, so a
 unit that dies this turn still lands its blow. Birds are placed last so a scout cast into a tile
 someone happens to shell that same turn is not thrown away before it has seen anything, and the
@@ -87,8 +87,8 @@ rather roll for it.
 The contest is played out rather than merely settled — see
 [Two fighters, one tile](#two-fighters-one-tile).
 
-Nothing else reads Strength but the same contest in its other form - two fighters
-[pressing](#pressing-the-attack) onto one tile. It is not damage and not a carry limit.
+Nothing else reads Strength but the same contest in its other form - two [charges](#charge) that
+meet on one tile. It is not damage and not a carry limit.
 
 ## Classes
 
@@ -106,14 +106,14 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 
 | Class | HP | Str | Range | Dmg | Sight | Abilities |
 | --- | --- | --- | --- | --- | --- | --- |
-| Knight | 30 | 4 | 1 | 8 | 4 | **Shield Wall** — halve damage taken this turn, and turn a blow from the next tile back for 4 (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
+| Knight | 30 | 4 | 1 | 8 | 4 | **Shield Wall** — halve damage taken this turn, and turn a blow from the next tile back for 4 (cd 3)<br>**Charge** — run up to two tiles down a straight line, then attack the one tile ahead (cd 4)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
 | Archer | 24 | 2 | 5 | 8 | 6 | **Volley** — 3×3 at range 5 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
-| Mage | 20 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover, and leaves the ground burning two turns for 4 (cd 4)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights it (cd 4) |
-| Rogue | 24 | 3 | 1 | 12 | 5 | **Shadowstep** — vanish and step one tile; a blow struck out of it lands for +50% (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
-| Warlock *(secret)* | 25 | 2 | 1 | 8 | 5 | **Eldritch Blast** — a line out to range 4 for 10, striking everyone on it, and driving back one tile each one it actually hurts (cd 3)<br>**Pact Weapon** — a swing two tiles deep straight ahead for 12, ignoring cover (cd 4) |
+| Mage | 21 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover, and leaves the ground burning two turns for 4 (cd 3)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights it (cd 4) |
+| Rogue | 22 | 3 | 1 | 12 | 5 | **Shadowstep** — vanish and step one tile; a blow struck out of it lands for +50% (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
+| Warlock *(secret)* | 28 | 2 | 1 | 8 | 5 | **Eldritch Blast** — a line out to range 4 for 10, striking everyone on it, and driving back one tile each one it actually hurts (cd 2)<br>**Pact Weapon** — a swing two tiles deep straight ahead for 12, ignoring cover (cd 4) |
 
-The Knight, the Rogue and the Warlock fight at arm's length, and anything that does
-[presses its attack](#pressing-the-attack).
+The Knight, the Rogue and the Warlock fight at arm's length, and anything that does still
+[catches a foe who walks out from under its blow](#the-parting-blow).
 
 These numbers live in `Assets/Resources/Classes/Class_*.asset`, one asset per class, along with
 that class's portrait, skill art and per-pose board sprites. Tune them in the Inspector — including
@@ -275,7 +275,8 @@ hitting right       hitting up-right
 
 It applies only to an adjacent target, which for a range-1 class is every target. A class with
 reach and a cleave would be striking three tiles from across the field, which is not what a sword
-does. `BattleMap` carries a compass-ordered ring for this: the neighbour order the BFS already had
+does. **Nor does the blow at the end of a [Charge](#charge) sweep**, though it is the same attack:
+that is the point of the sword and lands on the one tile ahead. `BattleMap` carries a compass-ordered ring for this: the neighbour order the BFS already had
 is arbitrary, and cannot answer what is *beside* a direction.
 
 A cleaving attack plays a **blade arc** instead of the ordinary slash: `fx_cleave` drawn a tile out
@@ -438,47 +439,104 @@ not drawn sitting on the tile during that flight — a bird cast this turn exist
 instant the turn resolves, so without `BattleView.StillInFlight` you got one copy already perched
 and a second still crossing the board.
 
-### Pressing the attack
+### The parting blow
 
-**A blow at arm's length that finds its tile empty carries whoever struck it onto that tile.**
+**A blade swung at a tile its target has just walked out of still catches them, for half.**
 
-Everyone walks one tile a turn and moves land before blows, so a fighter who steps away from a sword
-is never hit by it - and is then exactly as far away as before, free to turn round and shoot.
-Measured over two thousand bot matches before this rule, a Knight landed about one blow a match
-(8.2 damage dealt, at 8 a swing) and a Rogue barely more; five matches in six were settled in the
-last three rings, because that was the first time anyone holding a blade could reach anybody. The
-step is still a dodge - the blow still misses - but it buys a turn rather than the fight.
+Everyone walks one tile a turn and moves land before blows, so a fighter who stepped away from a
+sword was never hit by it - and was then exactly as far away as before, free to turn round and
+shoot. Measured over two thousand bot matches before any of this, a Knight landed about one blow a
+match (8.2 damage dealt, at 8 a swing) and a Rogue barely more; five matches in six were settled in
+the last three rings, because that was the first time anyone holding a blade could reach anybody.
+Now turning your back on a blade costs something. Less than standing under it - the step is still
+the better half of a bad choice - but no longer nothing.
 
-The same rules with and without it, a thousand bot free-for-alls or more each side:
+**The first answer was to carry the striker onto the empty tile** - *pressing the attack*, in this
+version's first draft - and it came out again once it had been played. It moved a fighter who had
+only been told to strike, so a careful swing at a tile that might be empty, from ground you meant
+to keep, was no longer a thing a blade could do. This one leaves the striker where they chose to
+stand.
 
-| | Without | With pressing |
-| --- | --- | --- |
-| Knight's damage dealt a match | 11.5 | 22.8 |
-| Rogue's | 17.0 | 18.4 |
-| First fall, turn | 13.8 | 10.8 |
-| Match length, turns | 26.0 | 23.4 |
-| Matches that ended before the last three rings | 12% | 34% |
+`MatchController.PartingBlow` is the whole of it:
 
-`MatchController.ResolvePress` is the whole of it:
+- **Keyed on reach, not class** - `ClassDef.CatchesRetreat` is `AttackRange <= 1`, the way
+  `AttackCue` guesses a blade from the same number. A sword follows someone turning away and an
+  arrow does not, whoever is holding it. The basic attack only; no skill has one.
+- **Only a plain step.** A dash, a blink, a step into shadow or a charge gets clear (`walkedFrom`
+  records a tile only for a Move that landed), which is what makes those skills a way out of a
+  fight and not only a way across the board.
+- **Only when the swing found nobody.** A tile somebody else walked onto took the blow whole, and a
+  cleave that already caught the walker on a flank tile is not added to.
+- **Half, and always less than the whole** - `partingBlowPercent` on the **Match** object, 50, and
+  `ClassLibrary.PartingDamage` rounds it and keeps it at least one short. A Knight's 8 catches for
+  4, a Rogue's 12 for 6, and an ambush's 18 for 9.
+- **Measured against the tile they left**, since that is where the blade met them: its cover
+  counts, and the tile they reached does not.
+- **Through `Strike`, as `BlowKind.Parting`** - so it is the striker's blow to be credited with and
+  to fell someone by. It lands on the fighter rather than on a tile, so it downs no bird over the
+  tile they fled to.
 
-- **Keyed on reach, not class** - `ClassDef.Presses` is `AttackRange <= 1`, the way `AttackCue` guesses
-  a blade from the same number. A sword presses and a bow does not, whoever is holding it.
-- **Resolved on the board the blows and shoves left.** The tile has to be empty *then*, so nobody
-  presses onto a tile somebody was just driven into, and a fighter who was themselves driven back
-  this turn does not press at all.
-- **Two who press onto one tile settle it as two walkers do**: Strength, and level means neither.
-- **Nobody is carried into harm they were not already standing in** (`HarmAt`): not into the mist as
-  it will stand after this turn's shrink, not into another's fire. The order was to strike that
-  tile, not to die on it. Which leaves the mist as the one place a blade will not follow.
-- **It is logged** - *"Kim finds the tile empty and presses onto it."* - because a fighter ordered to
-  strike who is now standing somewhere else is otherwise a move nobody gave.
+It is logged - *"Kim catches Bo turning away, for 4."* - and witnessed on the tile left as well as
+the one reached, because whoever swung is standing beside the first and may not be able to see the
+second. On the board the walker flushes as any struck fighter does and one pale stroke follows them
+off the tile (`MarkParting`). The character sheet's attack row quotes the figure
+(`ClassDef.PartingClause`), and the guide's *A Turn* page has the rule.
 
-**Nothing about it is on the wire.** An attacker never walks, so one standing somewhere new when the
-turn has resolved can only have pressed; `BattleView.PositionFor` reads exactly that, and draws the
-swing going out as any swing does and then, instead of coming back, carrying on to the tile.
+What each of the two blade rules does - the same numbers with and without, two thousand bot
+free-for-alls a column:
 
-**A press arrives too late to lift a relic.** See [Relics](#relics): standing on the tile *while*
-the blows land is the whole price of one, and a press arrives after them.
+| | Neither | Parting blow | Charge | Both |
+| --- | --- | --- | --- | --- |
+| Knight's damage dealt a match | 8.2 | 12.2 | 15.6 | 20.5 |
+| Rogue's | 16.3 | 27.2 | 13.9 | 22.6 |
+| Knight wins | 19.8% | 18.2% | 24.8% | 26.4% |
+| Rogue wins | 15.1% | 29.9% | 11.9% | 23.7% |
+| First fall, turn | 11.9 | 9.8 | 11.6 | 9.8 |
+| Match length, turns | 24.2 | 22.2 | 23.7 | 22.1 |
+| Ended before the last three rings | 25% | 43% | 27% | 43% |
+
+The parting blow is what moves the fighting forward and what makes a Rogue; the Charge is what makes
+a Knight. 2.4 parting blows land a match.
+
+### Charge
+
+**Run up to two tiles down a straight line, then attack the one tile ahead.** The Knight's second
+skill (`SkillKind.Charge`, cooldown 4).
+
+The tile aimed at is how far to run, not where the blow lands: that is one step further down the
+line, from wherever the run ended. And the run ends early at the first thing in its way - a crag,
+water, or a fighter - so **whoever stops it is who it hits**. A foe three tiles off who stands
+still is reached; one who walks straight back is still on the line, a tile further down it, and is
+what the run then stops against. Stepping *off* the line is the dodge.
+
+- **Aimed down one of the eight lines** (`BattleMap.Heading`, `LineCells`), and counted in steps as
+  a walk is rather than as reach is, so a diagonal charge runs as far as a straight one. The offer
+  is geometry and nothing else, like every range: a line that stopped short at an unscouted crag
+  would be the highlight reporting the crag.
+- **Run after the walkers have settled** (`RunCharges`, at the end of `ResolveMovement`), not in the
+  contest with them. A charge has no tile it is trying to reach, only a line and whatever is on it,
+  and what is on it is not known until everyone else has stopped moving. That costs two things,
+  both accepted: a walker cannot take the tile a charger is leaving, and one charger behind another
+  on the same line is stopped by a tile about to be empty. Two charges onto one tile go to the
+  stronger, and level means neither.
+- **The blow is the class's own attack** - its damage and its cover, struck in `ResolveOffence`
+  with every other blow - so there is no second set of numbers to keep in step. **But on the one
+  tile ahead, cleave or no cleave.** Sweeping three, it caught nearly every way of stepping back
+  from it, and a charge nobody can read is only a better attack.
+- **The one skill kind resolved in two steps**, being a move and a blow. The run leaves its heading
+  in `chargeHeading`, and the blow asks that rather than the cast, whose cooldown is already spent
+  by then.
+- A charge off the edge of the board or into a crag strikes nothing, the way an attack aimed at a
+  crag is blocked.
+
+While aiming, the tile the blow would land on if nothing stops the run is lit in the attack's
+colour, one step past the reticle (`BattleView.RenderChargePreview`) - without it the tile that
+actually gets hit was nowhere on the board, and the natural reading of the reticle was wrong by
+one. In playback the figure crosses the board with every other mover and then swings from where it
+stopped; `ChargeAhead` reads the struck tile back out of the turn, so nothing new is on the wire.
+It is heard as the dash and the blade together.
+
+2.9 are cast a match in bot free-for-alls.
 
 ### Riposte
 
@@ -778,7 +836,6 @@ camping for.
 | Rule | Why |
 | --- | --- |
 | Lifted by whoever is alive on its tile **when the turn has resolved** | A fighter felled on the tile takes nothing with them, and being shoved off it is a way of denying it |
-| **Not by someone who pressed onto it** that turn | They arrived after the blows. Left to count, a fighter beside the tile swung at it and either hit whoever stepped on or walked on unhurt and lifted it - the one certain target on the board, taken without ever being one |
 | Unclaimed, it **lies there** until someone ends a turn on it or the mist takes its tile | One on the field at a time; the next is not sent until it has gone |
 | Placed from **the map and the mist alone** (`PickRelicCell`) | A relic that rose fairly between the fighters would tell each of them which way the others were. It is luck who it rises nearest - and the nearest fighter is the one the whole room now knows where to find |
 | On ground still a tile clear of the mist's edge when it ripens; **none once the ring is under three** | There the fight is already for one known tile, and a relic on it would only heal whoever was winning |
@@ -795,7 +852,10 @@ else reads *"The relic at 8,11 has been taken."* - which is public anyway, the m
 the board, and is the price of taking one: the room now knows somebody is standing on that tile.
 
 The number beside it counts this turn too, so **1** means *when this turn ends*, and a relic with
-no number is one to go and stand on. The light beats faster as it nears. On a phone, where the
+no number is one to go and stand on. The light beats faster as it nears. **Until the turn it can
+be lifted it is drawn as a ghost of itself** - the cup at `relicUnripeAlpha` and its light at
+`relicUnripeLight`, both on the **Board** object - and it comes up solid on the turn that ending
+on its tile would take it, so the change reads on the board without the number. On a phone, where the
 camera follows the fighter, a cup and a chevron on the edge of the view point towards one that is
 off it (`PointAtRelic`) - **not yet tried on a device**.
 
@@ -803,16 +863,8 @@ It is heard by the whole room both ways: a horn a long way off when it is foreto
 (`sfx_relic_rise`, as the planning window it is announced for opens) and a swell when it is lifted
 (`sfx_relic_take`).
 
-In bot free-for-alls 2.6 rise a match, 2.05 are lifted - 57% of those on the turn they ripen - and
-0.5 are lost to the mist. No class takes more than 0.57 a match or fewer than 0.45.
-
-### Second wind
-
-Whoever is credited with felling a fighter (`KillerOf`, the rule the match record counts kills by)
-gets **5 health back**, up to their maximum (`killHeal`). A fight used to leave its winner the
-weakest fighter on the board, for whoever had stayed out of it to finish - so the best play with
-four on the field was to let the other three go first. This is what a kill pays: not enough to
-undo the fight, only enough that winning one is not the same as losing the match.
+In bot free-for-alls 2.5 rise a match, 1.9 are lifted - 57% of those on the turn they ripen - and
+0.5 are lost to the mist. No class takes more than 0.57 a match or fewer than 0.39.
 
 ### A last breath
 
@@ -1142,14 +1194,16 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - Turn length, map size, zone pacing and the final safe radius (`finalZoneRadius`) → the **Match**
   object in the Game scene. `botsOnlyPlanningSeconds` is the shorter window once only bots stand.
 - How often a relic can be taken, how far ahead it is foretold and what it gives (`relicEveryTurns`,
-  `relicWarmTurns`, `relicHeal` - 0 for the first fields none) and what a kill gives back
-  (`killHeal`) → the **Match** object too. The lobby's guide quotes them from its own copy.
+  `relicWarmTurns`, `relicHeal` - 0 for the first fields none) and how much of a blow still
+  catches a fighter walking out from under it (`partingBlowPercent`, 0 for none) → the **Match**
+  object too. The lobby's guide and character sheet quote them from its own copy.
 - What a skill leaves burning, gains from hiding or turns back (`Linger`, `LingerDamage`, `Ambush`,
   `Riposte`) → the skill, on its class asset.
 - Which battlefields there are and what grows on each → `BattleMap.Generate`.
-- The relic's light, the fire's two colours, the wash over each battlefield and the flush a struck
-  fighter takes → the **Board** object (`relicLight`, `fireOuter`, `fireInner`, `themeTints`,
-  `struckTint`).
+- The relic's light, how faint it and its cup are before it can be lifted, the fire's two colours,
+  the wash over each battlefield, the flush a struck fighter takes and how strong the haze over
+  the mist is → the **Board** object (`relicLight`, `relicUnripeAlpha`, `relicUnripeLight`,
+  `fireOuter`, `fireInner`, `themeTints`, `struckTint`, `mistHazeAlpha`).
 - Class stats, skills and passives → `Assets/Resources/Classes/Class_*.asset`, in the Inspector.
 - Terrain density → `BattleMap.Generate`.
 - Room name and player cap → [LobbyUI.cs](Assets/Scripts/LobbyUI.cs).
@@ -1176,8 +1230,9 @@ A resolved turn is not applied instantly. `MatchPhase.Resolving` holds for `reso
   `MatchController.ArriveAt` (40% through) — before any blow lands
 - attackers lunge toward their target and settle back
 - two fighters who wanted one tile collide on it, and the loser is thrown back off
-- a fighter whose arm's-length blow found its tile empty is [carried onto it](#pressing-the-attack):
-  the swing goes out as any swing does and then keeps going
+- a [charge](#charge) crosses the board with the movers, and then swings from where it stopped
+- a fighter [caught walking out from under a blade](#the-parting-blow) flushes as any struck
+  fighter does, with one pale stroke following them off the tile they left
 - units switch to their **attack** or **guard** artwork for the beat
 - hit bursts flash at 42% through the *blow clock*, so the blow lands after the swing — see below
 - a fighter that is struck flushes red and jolts for a fifth of a beat, on the beat the blow lands
@@ -1696,12 +1751,13 @@ gets a blast in its own colour without another branch in the renderer.
 | Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
 | Balk | a step into a held tile leans `balkReach` of the way by t 0.40 and eases back to its own tile by t 1.00 — no overshoot, and silent |
 | Ward | pulses on the guarding unit for the whole beat; struck gold over t 0.42 - 0.74 when the guard turned a blow back |
-| Press | the lunge goes out to t 0.50 like any attack's, then carries on to the tile by t 0.92 |
+| Charge | the run is the walk, over by t 0.40; then one stroke at the tile ahead over t 0.32 - 0.72, with the lunge every attack has. Never the cleave's arc - it strikes one tile |
+| Parting blow | one pale stroke from the tile left towards the walker, t 0.42 - 0.78 |
 | Ambush | the shadow breaking up over t 0.20 - 0.50 where the Rogue stands, then two crossed strokes in violet over t 0.32 - 0.78 |
 | Burning ground | wall clock, not the beat: three tongues round the tile's edge, each on its own hash, over a glow. Ground lit this turn waits for the blast at t 0.42 |
-| Relic | wall clock: light, shaft and cup, beating faster as it nears. Lifted, it bursts and the cup rises over t 0.50 - 0.98 |
+| Relic | wall clock: light, shaft and cup, beating faster as it nears - a ghost of itself until the turn it can be lifted, solid from then. Lifted, it bursts and the cup rises over t 0.50 - 0.98 |
+| Mist haze | wall clock: long low banks over the dead ground, shifting a fifth of a tile over twenty seconds. None within a tile and a half of the ring, full strength three tiles further out, and thinner as the ring closes (`mistHazeAlpha`) |
 | Fall | the figure goes over from t 0.42 to 0.96 and a wisp rises from t 0.50 |
-| Second wind | a green light coming up through the killer from t 0.55 |
 | Blink puff | at the old tile before t 0.40, at the new tile after — it changes tiles as the figure does |
 | Vanish shroud | a cloud and a ring closing *in* on the caster to t 0.45, then a puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
 | Wayward Bolt | a spark gathers on the caster's staff to t 0.24 and is let go upward by t 0.36; over the target, a ring collapses to t 0.38 and lightning falls - three strokes flashed hard, dim, hard, out by t 0.56 |
@@ -1828,7 +1884,7 @@ is red - `-8`, blows and mist together, after cover and guarding - and health re
 green - `+2`, only what was actually recovered, so a unit already at full health holding shows
 nothing. A unit that is hit does not heal by holding, so that is one figure per unit per turn.
 
-A relic lifted or heart taken from a kill is a **second** green figure, a third of a tile above the
+A relic lifted is a **second** green figure, a third of a tile above the
 first (`MatchController.TurnBoons`), rather than added to it: a fighter hit for seven while lifting
 a relic read *"+1"*, which is true and says neither thing.
 
@@ -2439,10 +2495,23 @@ reach, where standing still is right.
   every tile beside it.
 - **Fire.** A bot avoids ground it can see burning, and expects an enemy not to dodge into it -
   which is the fire doing its job (`CouldStepTo`).
-- **Pressing.** A blow at someone likely to step away is also worth what following them is worth
-  (`PressValue`, asked of the resolver's own `HarmAt`). Priced for the press *alone*, an attack on
-  bare ground was a slower way to walk, and bots "attacked" empty tiles all match to get about; a
-  blow now needs somebody to land on.
+- **The parting blow.** A blade swung at a foe likely to step is worth what it still takes from
+  one who walks (`PartingValue`, at the resolver's own `PartingDamage`) - less against a foe with
+  a skill ready that gets it clear. And walking off a tile a blade is standing beside costs the
+  bot the same (`plainStep` in `ThreatAt`), where a dash or a step into shadow does not.
+- **Charge.** Where the run ends and what it hits both hang on the same step of the same foe, so
+  each foe in sight is tried on every tile it may end the turn on and the run walked again for
+  each (`ChargeScore`, through `ChargeRun` and `ChargeSweep`, which follow the resolver's rules on
+  the board as the bot sees it). On the receiving side, a tile on one of a ready charger's eight
+  lines is under threat and a tile off them is not - which is what moves a bot off the line.
+- **A foe that is coming.** A foe that cannot reach the bot from where it stands was expected to
+  hold its ground as often as one under threat (`FlinchStay`), so an Archer shot at the tile a
+  Knight was on every turn of his walk in, and missed every one. It is now expected to keep
+  coming (`ClosingStay`), and the shot goes where it is going.
+- **Ground the mist will reach.** Safety was measured as the crow flies, so a spit of land in the
+  Fens three tiles from the centre read as three tiles of margin, and an Archer died at the end
+  of one on full health. `MapHeart` counts the walk to the centre, and `Position` charges for
+  ground further off on foot than the ring is wide.
 - **Ambush and Riposte.** A hidden bot counts its blow at what it will land for
   (`ClassDef.AmbushDamage`), and a blow at a Knight whose guard is ready is docked a guess at
   being turned back (`RiposteRisk`).
@@ -2469,40 +2538,83 @@ Free-for-alls, one of each of the four, two thousand matches a side:
 
 | | Before (0.4.0) | Now (0.5.0) |
 | --- | --- | --- |
-| Knight wins | 27.4% | 28.3% |
-| Archer wins | 29.9% | 26.9% |
-| Mage wins | 14.5% | 22.1% |
-| Rogue wins | 14.8% | 22.4% |
+| Knight wins | 27.4% | 26.4% |
+| Archer wins | 29.9% | 24.1% |
+| Mage wins | 14.5% | 25.4% |
+| Rogue wins | 14.8% | 23.7% |
 | Nobody left standing | 13.5% | 0.5% |
-| Match length, turns | 25.1 | 23.5 |
-| First fall, turn | about 12 | 10.9 |
-| Ended before the last three rings | 15% | 31% |
+| Match length, turns | 25.1 | 22.1 |
+| First fall, turn | about 12 | 9.8 |
+| Ended before the last three rings | 15% | 43% |
 
-With the Warlock as a fifth, the five came out between 18.9% and 20.9% (he was 10.7%).
+With the Warlock as a fifth: Mage 23.1%, Knight 21.6%, Rogue 19.4%, Archer 19.0%, Warlock 16.6%
+(he was 10.7% at 0.4.0).
 
-The duels are a cycle, and steeper than the free-for-all - the row's share of matches with a winner:
+The duels are steeper than the free-for-all, and not a cycle any more - the row's share of matches
+with a winner:
 
 | | Knight | Archer | Mage | Rogue | Warlock |
 | --- | --- | --- | --- | --- | --- |
-| Knight | - | 63% | 26% | 66% | 40% |
-| Archer | 37% | - | 59% | 17% | 36% |
-| Mage | 74% | 41% | - | 31% | 66% |
-| Rogue | 35% | 84% | 69% | - | 60% |
-| Warlock | 61% | 64% | 34% | 40% | - |
+| Knight | - | 87% | 36% | 49% | 83% |
+| Archer | 13% | - | 49% | 21% | 39% |
+| Mage | 64% | 51% | - | 34% | 63% |
+| Rogue | 51% | 79% | 66% | - | 83% |
+| Warlock | 17% | 61% | 37% | 17% | - |
 
-The Archer against the Rogue is the pairing to watch with people in the seats: 17% is a class that
-cannot get away from a blade once it has closed, and whether a person finds the tools the bot does
-not - the bird, the ground, shooting first - is exactly what the harness cannot say.
+**The Archer against either blade is the pairing to watch with people in the seats.** 13% against
+a Knight and 21% against a Rogue is a class that cannot get away from a blade once it has closed,
+and the [Charge](#charge) is what closed it: without it the Knight takes 63 duels in 100 off the
+Archer, with it 87. Nothing tried eased that without sinking somebody somewhere else - a cooldown
+of 6 left it at 84; a parting blow of a quarter at 77, with the Rogue down to 18% of
+free-for-alls; and a charge of one tile at 63, with the Knight at 21 in 100 against the Mage,
+which is the pairing the Charge was for. A duel in a closing ring always ends at arm's length,
+which is the Archer's worst ground; in a free-for-all, where other people's fights are its
+openings, it holds 24%. Whether a person finds what the bot does not - stepping off the line, the
+bird, the shot as it comes - is exactly what the harness cannot say.
 
-What moved to get there, each a number on a class asset: the Knight's health 34 to 30 (he gained
-the riposte and is who presses and relics favour), the Archer's 22 to 24, the Rogue's attack 13 to
-12 against the ambush's +50%, and the Warlock's health 23 to 25.
+What moved to get there since 0.4.0, each a number on a class asset:
+
+| | Was | Is | Why |
+| --- | --- | --- | --- |
+| Knight's health | 34 | 30 | He gained the riposte and the Charge, and is who relics favour |
+| Archer's health | 22 | 24 | |
+| Mage's health | 20 | 21 | With blades that connect and nothing else moved, he won 14% |
+| Fireball's cooldown | 4 | 3 | More burning ground, which is his answer to a blade |
+| Rogue's attack | 13 | 12 | Against the ambush's +50% |
+| Rogue's health | 24 | 22 | The parting blow is worth most to whoever hits hardest: at 24 the Rogue won 27% |
+| Warlock's health | 23 | 28 | |
+| Eldritch Blast's cooldown | 3 | 2 | His way of keeping a blade off, twice as often |
+
+**Two rules were taken out again after being played.** *Pressing the attack* carried a striker
+onto a tile their blow found empty - see [the parting blow](#the-parting-blow) for why that went.
+*Second wind* gave five health back for a kill, on every class: nobody could see it coming, it
+belonged to no class in particular, and relics are already the way back into a fight.
+
+**To find out why rather than how often:**
+
+```
+MatchSim.Trace(8, new[] { UnitClass.Knight, UnitClass.Archer }, 40)      one match, turn by turn, fog lifted
+MatchSim.Trace(8, new[] { UnitClass.Knight, UnitClass.Archer }, 40, 22)  and every order the bots weighed on turn 22
+MatchSim.Tweak = m => m.partingBlowPercent = 0;                          a knob, for the runs that follow
+```
+
+A table says that bots lose a pairing; a trace says what the bot thought it was choosing between
+when it did the thing that lost it (`BotBrain.Ledger`), which is nearly always something a person
+would not do and is worth knowing before a number is moved to answer it. The Archer's 13% started
+as worse: one trace had it dying in the mist on full health at the end of a spit of land in the
+Fens, and another shooting at the tile a Knight had just left on every turn of his walk in. Both
+were the bot and neither was the class - see [Bots](#bots). `Tweak` is what makes *the same rules
+with and without* one call a side rather than an edit to the scene and back; it is static, so set
+it to null again.
 
 **To look at a change rather than measure it**, `TilesSkirmish > Play Offline Against Bots` (from
 the Lobby scene, in play mode) starts a real match on Photon's offline mode with three bots - no
 second client, no App Id, no network. `MatchSim.Shot("name")` photographs the Game view to
 `Temp/Shots`, and `MatchController.Instance.SimSeeAll = true` lifts that screen's fog so a playback
-can be watched whole. A change of text or layout has to be looked at this way: the How to Play
+can be watched whole. `MatchSim.Film("name", 0.3f, 0.5f, 0.7f)` photographs the *next playback* at
+those moments of its clock: a call from outside the editor takes longer to arrive than a playback
+takes to run, so anything that only exists for a third of a second - which is every effect on the
+board - could otherwise only be caught by luck. A change of text or layout has to be looked at this way: the How to Play
 pages do not shrink their text, and two of them ran on under the page buttons before anyone opened
 them.
 
@@ -2858,9 +2970,15 @@ Shield Wall. It shows the class's `PassiveIcon` with a strip reading **PASSIVE**
 where a skill tile carries its key, and it is neither a button nor a raycast target: there is
 nothing to cast, and a tile that lit up under the pointer like its neighbours would promise that
 there was. `BattleHUD.ShowPassiveTile` slides it up against the last skill the class actually has,
-so a one-skill class shows two tiles side by side rather than a skill, a gap and the passive. A class
-with every skill slot filled *and* a passive would run it past the panel's right edge; none does,
-and the fix then is a wider panel.
+so a one-skill class shows two tiles side by side rather than a skill, a gap and the passive.
+
+**With both skill slots filled, the passive sits beside the class's name instead.** A third tile
+in the row hung 36 units out over the panel's right edge - which nothing did until the Knight was
+given Charge to go with his cleave. A wider panel was the first thought and does not fit: on a
+16:10 screen this one already stops five units short of the board. The right-hand end of the name
+row is empty, and the passive reads there as what it is - a thing the class has, rather than a
+third thing to cast. The phone's bar has a sixth slot for it and is left alone; **that slot has
+not been looked at on a device with a class that fills it.**
 
 Resting the pointer on it hands the inspector a **PASSIVE** view - name, *always on*, and
 `ClassDef.PassiveText()`, the same words the lobby's sheet uses. Both screens read that one method
@@ -3105,10 +3223,13 @@ scenes: the character sheet's ability rows, the unit panel's skill block, and ea
 the order bar all show whichever skill they are actually about. On cooldown the art dims rather
 than disappearing.
 
-**All eight are placeholder**, and they do not agree with each other: five are 512x512, while
+`Charge` is the one drawn for this project: 256x256, painted by a one-off script when the Knight
+was given the skill. It is flat where the others are painterly.
+
+**All of them are placeholder**, and they do not agree with each other: five are 512x512, while
 `Scouting_Bird` is 64x64 and `Swift_Step` and `Sword_Cleave` are 48x48 - below the 256 the importer
 caps at, so those three are soft at the ~50px they display and cannot be shown larger. They also
-read as three different styles beside each other and a fourth beside the flat generated board art.
+read as four different styles beside each other and a fifth beside the flat generated board art.
 
 This is accepted, not overlooked: every art asset in the project is placeholder, and replacement is
 gated on a decision to publish that has not been made. See [CREDITS.md](CREDITS.md) for where each

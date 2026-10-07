@@ -1276,6 +1276,14 @@ namespace TilesSkirmish
         /// Placed from the skill tiles' own positions, so the row keeps whatever pitch Rebuild Unit
         /// Panel gave it. Never interactable: there is nothing to cast, and a tile that lit up under
         /// the pointer like its neighbours would promise that there was.
+        ///
+        /// **Beside the class's name when the row is full.** The landscape panel holds two tiles
+        /// beside the stats and a third hung 36 units out over its right edge - which nothing
+        /// did until the Knight was given a second skill to go with its cleave. The panel cannot
+        /// simply be widened: on a 16:10 screen it already stops five units short of the board.
+        /// So the passive moves up to the right-hand end of the name row, which is empty, and
+        /// reads there as what it is - a thing the class has, rather than a third thing to cast.
+        /// The phone's bar has a sixth slot for it, and is left alone.
         /// </summary>
         void ShowPassiveTile(ClassDef def)
         {
@@ -1301,7 +1309,18 @@ namespace TilesSkirmish
 
             var tile = (RectTransform)passiveTile.root.transform;
             tile.anchoredPosition = first.anchoredPosition + new Vector2(pitch * def.SkillCount, 0f);
+
+            var panel = tile.parent as RectTransform;
+            if (LayoutVariants.IsPortrait || panel == null) return;
+
+            float edge = panel.rect.width - PassiveInset;
+            if (tile.anchoredPosition.x + tile.rect.width > edge)
+                tile.anchoredPosition = new Vector2(edge - tile.rect.width, PassiveByName);
         }
+
+        /// <summary>How far in from the panel's right edge the passive sits beside the name, and how far down from its top.</summary>
+        const float PassiveInset = 14f;
+        const float PassiveByName = -37f;
 
         void HideSkillTiles()
         {

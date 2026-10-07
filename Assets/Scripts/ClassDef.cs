@@ -179,21 +179,26 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Whether this class presses its attack: a blow at arm's length that finds its tile empty
-        /// carries the striker onto it. A fact about reach rather than a field to tick, like
-        /// <see cref="AttackCue"/> - a sword presses and a bow does not, whoever is holding it.
-        /// See MatchController.ResolvePress.
+        /// Whether this class's attack still catches a fighter who walks out from under it - the
+        /// parting blow. A fact about reach rather than a field to tick, like
+        /// <see cref="AttackCue"/>: a sword follows someone turning away and an arrow does not,
+        /// whoever is holding it. See MatchController.PartingBlow.
         /// </summary>
-        public bool Presses { get { return AttackRange <= 1; } }
+        public bool CatchesRetreat { get { return AttackRange <= 1; } }
 
         /// <summary>
-        /// The attack row's line about pressing, or empty for a class that does not. Worded here
-        /// for the reason <see cref="PassiveText"/> is: it is a real rule, and the sheet should
-        /// say it from the thing that decides it.
+        /// The attack row's line about the parting blow, or empty for a class without one.
+        /// <paramref name="percent"/> is the match's own knob, handed in because a class asset
+        /// does not hold it. Worded here for the reason <see cref="PassiveText"/> is: it is a
+        /// real rule, and the sheet should quote the figure the resolver will deal.
         /// </summary>
-        public string PressClause()
+        public string PartingClause(int percent)
         {
-            return Presses ? "A blow that finds its tile empty carries you onto it." : string.Empty;
+            int caught = ClassLibrary.PartingDamage(AttackDamage, percent);
+            if (!CatchesRetreat || caught <= 0) return string.Empty;
+
+            return "A foe who walks out from under it is still caught, for "
+                   + Ink.Loud(Ink.Bad, caught.ToString()) + ".";
         }
 
         /// <summary>The attack's damage when struck from hiding, rounded as the resolver rounds it.</summary>

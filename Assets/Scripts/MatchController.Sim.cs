@@ -88,10 +88,16 @@ namespace TilesSkirmish
         /// sees it - for watching a playback that the fog would otherwise cut to one fighter's
         /// view. It lifts this screen's fog and nothing else: the bots still see through their
         /// own, and the log is still read as that fighter would read it.
+        ///
+        /// Not serialized: this half of the class is not in a build, and a public field the
+        /// editor saved into the Game scene was a line there that a player's build never reads.
         /// </summary>
-        public bool SimSeeAll;
+        [System.NonSerialized] public bool SimSeeAll;
 
         partial void LiftFog(ref bool lifted) { lifted = SimSeeAll; }
+
+        /// <summary>The bots' own minds, for a harness that wants one of their turns explained. See <see cref="BotBrain.Ledger"/>.</summary>
+        public BotBrain SimBots { get { return bots; } }
 
         /// <summary>
         /// Gives the local fighter's order as committing it on the board would, so a match being

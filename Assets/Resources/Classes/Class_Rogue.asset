@@ -24,8 +24,7 @@ MonoBehaviour:
   Skills:
   - Name: Shadowstep
     Kind: 5
-    Text: Slip out of sight as you step, or on the spot. You stay hidden for 3 turns,
-      or until you strike or are struck.
+    Text: Step out of sight, or vanish on the spot.
     Range: 1
     Radius: 0
     Shape: 0

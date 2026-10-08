@@ -281,22 +281,52 @@ namespace TilesSkirmish
         {
             if (!Burns) return string.Empty;
 
-            string turns = Linger + (Linger == 1 ? " turn" : " turns");
+            string lasts = Lasts(Linger);
             return Rule("burning" + Linger + "-" + LingerDamage, spelled ? "Burning ground" : "burning",
                 "Burning ground",
-                (spelled ? "Lasts " + turns + " after the blast. " : string.Empty)
+                (spelled ? "Lasts " + lasts + " after the blast. " : string.Empty)
                 + Ink.Loud(Ink.Bad, LingerDamage.ToString()) + " to any enemy who ends a turn in it.", spelled,
-                "Leaves the ground ", " for " + turns + ".");
+                "Leaves the ground ", " for " + lasts + ".");
         }
 
-        /// <summary>What a guard turns back on whoever strikes it from the next tile. Empty for a guard that only absorbs.</summary>
+        /// <summary>
+        /// What a guard turns back on whoever strikes it from the next tile. Empty for a guard that only absorbs.
+        ///
+        /// The name is all the skill's own sentence says of it; that it is a counterattack, and
+        /// what it costs whom, is what the name stands for. "A blow struck from the next tile
+        /// costs whoever struck it" was that rule put exactly and read as a tax, not as the guard
+        /// hitting back.
+        /// </summary>
         public string RiposteClause(bool spelled = false)
         {
             if (Kind != SkillKind.SelfGuard || Riposte <= 0) return string.Empty;
 
             return Rule("riposte" + Riposte, "Riposte", "Riposte",
-                "A blow struck from the next tile costs whoever struck it "
+                "A counterattack while the guard is up: whoever strikes you from the next tile takes "
                 + Ink.Loud(Ink.Bad, Riposte.ToString()) + ".", spelled);
+        }
+
+        /// <summary>
+        /// What a Vanish gives: the hiding as a named thing, and how long it lasts. The length is
+        /// the resolver's own constant, for the reason every clause here is derived - the skill's
+        /// authored sentence used to say "3 turns" itself, and would have gone on saying it.
+        /// </summary>
+        public string VanishClause(bool spelled = false)
+        {
+            if (Kind != SkillKind.Vanish) return string.Empty;
+
+            string lasts = Lasts(MatchController.VanishTurns);
+            return Rule("invisibility", "Invisibility", "Invisibility",
+                (spelled ? "Lasts " + lasts + ". " : string.Empty)
+                + "Enemies cannot see you, or tell your tile from an empty one. "
+                + "Ends when you strike or are struck.", spelled,
+                string.Empty, " for " + lasts + ".");
+        }
+
+        /// <summary>A length in turns, as the hourglass and a number.</summary>
+        static string Lasts(int turns)
+        {
+            return Glossary.Stat(Glossary.Duration, Ink.Cool, turns.ToString());
         }
 
         /// <summary>
@@ -391,7 +421,10 @@ namespace TilesSkirmish
 
             // Up to radius 1 an area is a true square. Past that its corners are cut (see
             // BattleMap.Distance), and "5x5" would promise four tiles it does not cover.
-            if (Radius >= 2)
+            //
+            // Sight is a radius at any size. A fighter's own is one number beside the same eye,
+            // and "3x3" under it for the bolt was a second way of saying how far something sees.
+            if (Radius >= 2 || shown)
                 return Glossary.Stat(icon, Ink.Cool, "radius " + Radius, Glossary.Round, Radius, meaning);
 
             return Glossary.Stat(icon, Ink.Cool, "3x3", meaning);
@@ -418,14 +451,18 @@ namespace TilesSkirmish
             else if (Kind == SkillKind.Beam) parts.Add("Strikes everyone in the line.");
 
             string text = string.IsNullOrEmpty(Text) ? string.Empty : Text.Trim();
-            string riposte = RiposteClause(spelled);
 
-            // A guard's riposte is part of what raising it does, so it is said in the same breath
-            // rather than as a rule tacked on after the full stop.
-            if (riposte.Length > 0 && text.Length > 0 && !spelled)
+            // What casting it gives the caster - a guard's riposte, a hiding. Part of what the
+            // skill does, so it is said in the same breath, "... and gain Riposte.", rather than
+            // as a rule tacked on after the full stop. No skill gives two.
+            string gained = RiposteClause(spelled);
+            if (gained.Length == 0) gained = VanishClause(spelled);
+
+            if (gained.Length > 0 && text.Length > 0 && !spelled)
             {
-                parts.Add(text.TrimEnd('.') + " and activates " + riposte);
-                riposte = string.Empty;
+                // A sentence that already turns on a comma takes one before the "and" as well.
+                parts.Add(text.TrimEnd('.') + (text.IndexOf(',') >= 0 ? ", and gain " : " and gain ") + gained);
+                gained = string.Empty;
             }
             else if (text.Length > 0) parts.Add(text);
 
@@ -436,7 +473,7 @@ namespace TilesSkirmish
             string linger = LingerClause(spelled);
             if (linger.Length > 0) rules.Add(linger);
 
-            if (riposte.Length > 0) rules.Add(riposte);
+            if (gained.Length > 0) rules.Add(gained);
 
             string clause = CoverClause(spelled);
             if (clause.Length > 0) rules.Add(clause);

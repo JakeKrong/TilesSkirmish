@@ -1148,7 +1148,7 @@ namespace TilesSkirmish
                 lines += "\n" + Ink.Loud(yours ? Ink.Warn : Ink.Bad, yours ? "Your fire" : "Burning")
                          + "  " + Glossary.Stat(Glossary.Damage, Ink.Bad, fire.Damage.ToString())
                          + Ink.Tint(Ink.Mute, yours ? " to enemies" : string.Empty)
-                         + Ink.Tint(Ink.Mute, "  ·  " + (fire.Turns <= 1 ? "last turn" : fire.Turns + " turns left"));
+                         + "  " + Glossary.Stat(Glossary.Duration, Ink.Cool, fire.Turns.ToString());
             }
 
             return lines;

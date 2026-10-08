@@ -369,9 +369,10 @@ declines to draw it, so a modified client could see through it. Same caveat, sam
 The Mage's second skill has **no range at all** — it strikes any tile on the map for 7, seen or
 not, and lights that tile and the ground round it for a moment afterwards (`UnitState.RevealCell` /
 `RevealTurns`, revealed out to the skill's own `Radius` - 1, so the 3×3). The radius is what the
-bolt *shows*, never what it hits: the blow is still the one tile, and the character sheet says
-*Lights 3x3* rather than *Area* so the two are not confused. It was radius 0, the struck tile
-alone, before.
+bolt *shows*, never what it hits: the blow is still the one tile, and the character sheet puts it
+under the eye rather than the area icon so the two are not confused - *radius 1*, as the bird's is
+*radius 2* and a fighter's own sight is one number beside the same eye. It read *3x3* for a while,
+a second way of saying how far something sees. It was radius 0, the struck tile alone, before.
 
 It is mostly a way to buy information, and it is the answer to hiding: damage drops a unit out of
 the shadows whether or not the blow was aimed at something the caster could see. Aiming it washes
@@ -494,6 +495,12 @@ not answer an arrow; only a blow that landed, for the reason a shove hangs off t
 It goes back through `Strike` with the two fighters swapped (`BlowKind.Riposte`), so it is the
 guard's blow in every way that matters - theirs to be credited with, and theirs to fell someone by.
 The ward flashes gold on the Knight for as long as a parry takes.
+
+The sheet says only that the guard **gains** it - *"Halve all damage taken this turn and gain
+Riposte."* - and the name's own pop-up says what it is: *"A counterattack while the guard is up:
+whoever strikes you from the next tile takes 4."* It was put as *"a blow struck from the next tile
+costs whoever struck it 4"*, which is the rule exactly and read as a tax rather than as the guard
+hitting back.
 
 ### Burning ground
 
@@ -2208,8 +2215,8 @@ It used to be scene text reading TILE whatever the panel held.
 
 Above the rule are the skill's figures as icons on one line - **damage, reach, area, cooldown**,
 in that order for every skill, leaving out any the skill does not have. Below the rule is the
-description, and under it each rule the skill carries by name, **written out**: *"Riposte - A blow
-struck from the next tile costs whoever struck it 4."* The lobby's sheet only names those and
+description, and under it each rule the skill carries by name, **written out**: *"Riposte - A
+counterattack while the guard is up: whoever strikes you from the next tile takes 4."* The lobby's sheet only names those and
 answers when the name is pointed at; this panel is itself what pointing gets you, so nothing in it
 can be asked a second question, and it carries no underlines for the same reason. A bolt's range
 reads *anywhere* rather than a digit, a reach of one reads *Melee*, and a kind whose range is a
@@ -2923,8 +2930,14 @@ or press and hold it, and a pop-up gives its name and the sentence it stands for
   two things - the eye is a fighter's sight on their sheet, ground revealed on a skill, and
   see-through on a tile - so the link carries the meaning, not the picture.
 - **A named rule** (`Glossary.Term`) keeps the sentence the description used to spell out, quoting
-  the skill's own numbers, so it is derived like everything else on the sheet. Shield Wall reads
-  *"Halves all damage taken this turn and activates Riposte."*
+  the skill's own numbers, so it is derived like everything else on the sheet. What casting a skill
+  gives its caster is said in the skill's own sentence, as a thing gained: *"Halve all damage taken
+  this turn and gain Riposte."*, *"Step out of sight, or vanish on the spot, and gain Invisibility
+  for ⌛3."* (`SkillDef.Details`; a sentence that already turns on a comma takes one before the
+  *and*).
+- **How long a thing lasts is the hourglass and a number** (`Glossary.Duration`), wherever it is
+  said: *"Leaves the ground burning for ⌛2."*, the hiding above, the turns a burning tile has left
+  in the battle inspector. The clock stays the cooldown.
 - **A shape that is not a plain square** is named and underlined beside the area icon - *cross*,
   *radius 2*, *line 4*, and the Knight's *sweep* - and its pop-up **draws it** as a little board,
   lit where it strikes, with the caster's tile marked where it is measured from them. What is lit

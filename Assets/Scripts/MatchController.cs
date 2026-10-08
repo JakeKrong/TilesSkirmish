@@ -373,8 +373,12 @@ namespace TilesSkirmish
         /// <summary>
         /// Both counters tick down on the turn they are set, so the number is inclusive of the cast
         /// itself: 3 is the turn it was cast plus the two after it.
+        ///
+        /// <see cref="VanishTurns"/> is public for the one reader outside a turn: the skill's own
+        /// description quotes it, so the sheet cannot go on promising three turns of a hiding that
+        /// was tuned to two.
         /// </summary>
-        const int VanishTurns = 3;
+        public const int VanishTurns = 3;
         const int RevealTurns = 2;
 
         /// <summary>

@@ -133,9 +133,12 @@ namespace TilesSkirmish
         public Color previewHighlight = new Color(0.78f, 0.52f, 0.95f, 0.22f);
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
-        [Tooltip("Outline on the tiles your own scouting bird is watching. Faint, and the gold of " +
-                 "the bird's own ring - it says where the sight comes from, not where to aim.")]
-        public Color birdWatchColor = new Color(1f, 0.85f, 0.30f, 0.20f);
+        [Tooltip("The line round the ground your own scouting bird is watching. Faint, and the gold " +
+                 "of the bird's own ring - it says where the sight comes from, not where to aim.")]
+        public Color birdWatchColor = new Color(1f, 0.85f, 0.30f, 0.30f);
+
+        [Tooltip("How thick that line is, as a fraction of a tile.")]
+        [Range(0.02f, 0.12f)] public float birdWatchWidth = 0.04f;
 
         [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
                  "range highlight has already outlined, so it has to read as brighter, not fainter.")]
@@ -363,16 +366,26 @@ namespace TilesSkirmish
 
         static Sprite rimSprite;
 
+        /// <summary>A plain white square one unit across, so a bar's scale is its size.</summary>
+        static Sprite BarSprite
+        {
+            get
+            {
+                if (rimSprite == null)
+                    rimSprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 4f, 4f), new Vector2(0.5f, 0.5f), 4f);
+                return rimSprite;
+            }
+        }
+
+        Transform worldRim;
+
         /// <summary>
         /// A thin line round the whole board. The board's size is no secret, so unlike almost
         /// everything else drawn here it does not ask the fog.
         /// </summary>
         void DrawWorldRim()
         {
-            if (rimSprite == null)
-                rimSprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 4f, 4f), new Vector2(0.5f, 0.5f), 4f);
-
-            Transform rim = EnsureChild("WorldRim");
+            Transform rim = worldRim = EnsureChild("WorldRim");
             float thick = RimThickness * tileSize;
             float halfW = width * tileSize * 0.5f + RimGap * tileSize + thick * 0.5f;
             float halfH = height * tileSize * 0.5f + RimGap * tileSize + thick * 0.5f;
@@ -394,7 +407,7 @@ namespace TilesSkirmish
             }
 
             var sr = bar.GetComponent<SpriteRenderer>();
-            sr.sprite = rimSprite;
+            sr.sprite = BarSprite;
             sr.color = worldRimColor;
             sr.sortingOrder = 1;
             bar.localPosition = at;
@@ -453,10 +466,21 @@ namespace TilesSkirmish
         {
             if (tiles == null || match.Map == null) return;
 
+            // The rim says where the world stops for someone still finding their way round it.
+            // Under the result screen it is a box drawn round a board nobody is playing on.
+            bool inBattle = InBattle(match);
+            if (worldRim != null && worldRim.gameObject.activeSelf != inBattle)
+                worldRim.gameObject.SetActive(inBattle);
+
             RenderTiles(match, fog);
             RenderOverlays(match, fog);
             RenderUnits(match, fog);
             RenderHealthPopups(match, fog);
+        }
+
+        static bool InBattle(MatchController match)
+        {
+            return match.Phase == MatchPhase.Planning || match.Phase == MatchPhase.Resolving;
         }
 
         /// <summary>
@@ -474,8 +498,7 @@ namespace TilesSkirmish
         /// </summary>
         void RenderHealthPopups(MatchController match, FogOfWar fog)
         {
-            bool inBattle = match.Phase == MatchPhase.Planning || match.Phase == MatchPhase.Resolving;
-            if (!inBattle || aimFont == null)
+            if (!InBattle(match) || aimFont == null)
             {
                 popups.Clear();
                 HidePopups(0);
@@ -631,10 +654,39 @@ namespace TilesSkirmish
         {
             int used = 0;
 
-            RenderZone(match, fog, ref used);
             RenderMist(match, fog, ref used);
             RenderFires(match, fog, ref used);
             RenderRelic(match, ref used);
+
+            // Everything that is there to help give an order - the doomed band, the bird's patch,
+            // ranges, the hover outline, the cursor, the aim line. Once the match is over there is
+            // no order to give, and the mouse went on outlining tiles under the result screen.
+            if (InBattle(match)) RenderAiming(match, fog, ref used);
+
+            if (match.Phase == MatchPhase.Resolving && match.BlowT >= hitFlashStart)
+            {
+                float t = Mathf.InverseLerp(hitFlashStart, 1f, match.BlowT);
+                float scale = 0.75f + 0.55f * Mathf.Sin(t * Mathf.PI);
+                var flash = new Color(1f, 0.78f, 0.32f, 1f - t * 0.7f);
+
+                for (int i = 0; i < match.HitCells.Count; i++)
+                {
+                    int cell = match.HitCells[i];
+                    if (!fog.IsVisible(cell)) continue;
+                    Paint(overlayRoot, hitSprite, ref used, cell, flash, 6, scale);
+                }
+            }
+
+            RenderBirds(match, fog, ref used);
+            RenderEffects(match, fog, ref used);
+            RenderAftermath(match, fog, ref used);
+
+            for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
+        }
+
+        void RenderAiming(MatchController match, FogOfWar fog, ref int used)
+        {
+            RenderZone(match, fog, ref used);
             RenderBirdWatch(match, ref used);
 
             Color tint = HighlightColorFor(match.PendingType);
@@ -674,26 +726,6 @@ namespace TilesSkirmish
                 Paint(overlayRoot, highlightSprite, ref used, match.PendingTarget, confirmedHighlight, 3, 1f);
 
             RenderAim(match, fog, ref used);
-
-            if (match.Phase == MatchPhase.Resolving && match.BlowT >= hitFlashStart)
-            {
-                float t = Mathf.InverseLerp(hitFlashStart, 1f, match.BlowT);
-                float scale = 0.75f + 0.55f * Mathf.Sin(t * Mathf.PI);
-                var flash = new Color(1f, 0.78f, 0.32f, 1f - t * 0.7f);
-
-                for (int i = 0; i < match.HitCells.Count; i++)
-                {
-                    int cell = match.HitCells[i];
-                    if (!fog.IsVisible(cell)) continue;
-                    Paint(overlayRoot, hitSprite, ref used, cell, flash, 6, scale);
-                }
-            }
-
-            RenderBirds(match, fog, ref used);
-            RenderEffects(match, fog, ref used);
-            RenderAftermath(match, fog, ref used);
-
-            for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
         }
 
         /// <summary>
@@ -1246,19 +1278,32 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The ground your own bird is watching, outlined faintly for as long as it is up. Sight
-        /// you have by standing somewhere explains itself; sight a bird lends does not, and
-        /// without this there is no telling which of the lit tiles go dark when it is shot down.
+        /// The ground your own bird is watching, with one faint line round the whole of it for as
+        /// long as it is up. Sight you have by standing somewhere explains itself; sight a bird
+        /// lends does not, and without this there is no telling which of the lit tiles go dark
+        /// when it is shot down.
         ///
-        /// Only your own. The patch is drawn from <see cref="FogOfWar.CellsAround"/>, the call that
-        /// opens it, so the outline cannot claim a tile the bird does not see - and it waits for
-        /// the bird to land, like the bird itself does.
+        /// Round the patch, not round each tile of it. Twenty-one outlined tiles was a second
+        /// range wash on a board that already has one while you aim; the edge alone says the same
+        /// thing and stays out of the way. A side is drawn wherever the tile past it is not
+        /// watched, the board's own edge included.
+        ///
+        /// Only your own. The patch is <see cref="FogOfWar.CellsAround"/>, the call that opens it,
+        /// so the line cannot claim a tile the bird does not see - and it waits for the bird to
+        /// land, like the bird itself does.
         /// </summary>
         void RenderBirdWatch(MatchController match, ref int used)
         {
             if (match.Birds.Count == 0 || match.Map == null) return;
 
             int localActor = match.LocalActorNumber;
+            float thick = tileSize * birdWatchWidth;
+            float half = tileSize * 0.5f;
+
+            // Long enough to meet the next side at a corner rather than leave a notch there.
+            var across = new Vector2(tileSize + thick, thick);
+            var upright = new Vector2(thick, tileSize + thick);
+
             for (int i = 0; i < match.Birds.Count; i++)
             {
                 BirdState bird = match.Birds[i];
@@ -1266,8 +1311,26 @@ namespace TilesSkirmish
 
                 FogOfWar.CellsAround(match.Map, bird.Cell, match.BirdVisionFor(localActor), birdWatch);
                 for (int c = 0; c < birdWatch.Count; c++)
-                    Paint(overlayRoot, highlightSprite, ref used, birdWatch[c], birdWatchColor, 1, 1f);
+                {
+                    int cell = birdWatch[c];
+                    int x = cell % width, y = cell / width;
+                    Vector3 at = CellToWorld(cell);
+
+                    if (!Watched(x - 1, y))
+                        PaintAt(overlayRoot, BarSprite, ref used, at + new Vector3(-half, 0f), birdWatchColor, 1, upright, 0f);
+                    if (!Watched(x + 1, y))
+                        PaintAt(overlayRoot, BarSprite, ref used, at + new Vector3(half, 0f), birdWatchColor, 1, upright, 0f);
+                    if (!Watched(x, y - 1))
+                        PaintAt(overlayRoot, BarSprite, ref used, at + new Vector3(0f, -half), birdWatchColor, 1, across, 0f);
+                    if (!Watched(x, y + 1))
+                        PaintAt(overlayRoot, BarSprite, ref used, at + new Vector3(0f, half), birdWatchColor, 1, across, 0f);
+                }
             }
+        }
+
+        bool Watched(int x, int y)
+        {
+            return x >= 0 && y >= 0 && x < width && y < height && birdWatch.Contains(y * width + x);
         }
 
         readonly List<int> birdWatch = new List<int>();

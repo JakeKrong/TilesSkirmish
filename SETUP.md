@@ -421,12 +421,24 @@ damage cannot quietly forget they exist.
 A bird obeys the fog like everything else, so an enemy can only shoot the one they can see. Your
 own is always visible, because it lights its own tile.
 
-Nothing is previewed while you aim one. Once it has landed, the tiles it is watching are **outlined
-faintly in the gold of its ring** (`BattleView.RenderBirdWatch`, `birdWatchColor`) for as long as it
-is up - on its owner's screen only. Sight you have by standing somewhere explains itself; sight a
-bird lends does not, and the outline is what says which lit tiles go dark when it is shot down. The
-patch comes from `FogOfWar.CellsAround`, the call that opens it, so the outline cannot claim a tile
-the bird does not see.
+Nothing is previewed while you aim one. Once it has landed, the ground it is watching has **one
+faint line round the whole of it, in the gold of its ring** (`BattleView.RenderBirdWatch`,
+`birdWatchColor`, `birdWatchWidth`) for as long as it is up - on its owner's screen only. Sight you
+have by standing somewhere explains itself; sight a bird lends does not, and the line is what says
+which lit tiles go dark when it is shot down. The patch comes from `FogOfWar.CellsAround`, the call
+that opens it, so the line cannot claim a tile the bird does not see.
+
+It is the patch's edge and not an outline on each tile. The first version outlined all twenty-one,
+which was a second range wash on a board that already has one while you aim. A side is drawn
+wherever the tile past it is not watched, the board's own edge included.
+
+### Nothing to aim with once the match is over
+
+The world's rim and everything drawn to help give an order - ranges, the hover outline, the cursor,
+the committed tile, the aim line, the doomed band, the bird's line - are drawn only while a match
+is being played (`BattleView.InBattle`: planning or resolving). They used to carry on under the
+result screen, where the mouse went on outlining tiles on a board nobody was playing. What happened
+on the board - fires, the relic, birds, the last blow's aftermath - stays.
 
 It is drawn flying rather than perched: three frames of a wingbeat cycled 0-1-2-1, a third of a
 tile above the ground, with its owner's ring on the tile below. The ring is the bird's shadow and
@@ -1087,7 +1099,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
   `aimBadgeOffset`, `aimLabelScale`)
 - How far the blast footprint outshines the range wash it sits on → the **Board** object
   (`blastPreviewLift`, `blastPreviewBoost`)
-- How strongly a scouting bird's watched tiles are outlined → the **Board** object (`birdWatchColor`)
+- How strong and how thick the line round a scouting bird's watched ground is → the **Board**
+  object (`birdWatchColor`, `birdWatchWidth`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneDoomedColor`).
 - How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`),

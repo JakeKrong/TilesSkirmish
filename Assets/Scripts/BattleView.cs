@@ -133,6 +133,22 @@ namespace TilesSkirmish
         public Color previewHighlight = new Color(0.78f, 0.52f, 0.95f, 0.22f);
         public Color hoverColor = new Color(1f, 1f, 1f, 0.28f);
 
+        [Tooltip("The line round the ground your own scouting bird is watching. Faint, and the gold " +
+                 "of the bird's own ring - it says where the sight comes from, not where to aim.")]
+        public Color birdWatchColor = new Color(1f, 0.85f, 0.30f, 0.30f);
+
+        // The three below are ui_highlight's own measurements - its stroke, how far that sits in
+        // from the tile's edge, and the turn of its corner - so the line round the patch is the
+        // tile highlight with the sides between watched tiles left out, not a second kind of line.
+        [Tooltip("How thick that line is, as a fraction of a tile. The tile highlight's stroke.")]
+        [Range(0.02f, 0.12f)] public float birdWatchWidth = 0.075f;
+
+        [Tooltip("How far inside the watched tiles the line runs, as a fraction of a tile.")]
+        [Range(0f, 0.2f)] public float birdWatchInset = 0.0625f;
+
+        [Tooltip("How far each corner of that line is rounded off, as a fraction of a tile.")]
+        [Range(0f, 0.4f)] public float birdWatchRound = 0.14f;
+
         [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
                  "range highlight has already outlined, so it has to read as brighter, not fainter.")]
         [Range(0f, 1f)] public float blastPreviewLift = 0.5f;
@@ -359,16 +375,26 @@ namespace TilesSkirmish
 
         static Sprite rimSprite;
 
+        /// <summary>A plain white square one unit across, so a bar's scale is its size.</summary>
+        static Sprite BarSprite
+        {
+            get
+            {
+                if (rimSprite == null)
+                    rimSprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 4f, 4f), new Vector2(0.5f, 0.5f), 4f);
+                return rimSprite;
+            }
+        }
+
+        Transform worldRim;
+
         /// <summary>
         /// A thin line round the whole board. The board's size is no secret, so unlike almost
         /// everything else drawn here it does not ask the fog.
         /// </summary>
         void DrawWorldRim()
         {
-            if (rimSprite == null)
-                rimSprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 4f, 4f), new Vector2(0.5f, 0.5f), 4f);
-
-            Transform rim = EnsureChild("WorldRim");
+            Transform rim = worldRim = EnsureChild("WorldRim");
             float thick = RimThickness * tileSize;
             float halfW = width * tileSize * 0.5f + RimGap * tileSize + thick * 0.5f;
             float halfH = height * tileSize * 0.5f + RimGap * tileSize + thick * 0.5f;
@@ -390,7 +416,7 @@ namespace TilesSkirmish
             }
 
             var sr = bar.GetComponent<SpriteRenderer>();
-            sr.sprite = rimSprite;
+            sr.sprite = BarSprite;
             sr.color = worldRimColor;
             sr.sortingOrder = 1;
             bar.localPosition = at;
@@ -449,10 +475,21 @@ namespace TilesSkirmish
         {
             if (tiles == null || match.Map == null) return;
 
+            // The rim says where the world stops for someone still finding their way round it.
+            // Under the result screen it is a box drawn round a board nobody is playing on.
+            bool inBattle = InBattle(match);
+            if (worldRim != null && worldRim.gameObject.activeSelf != inBattle)
+                worldRim.gameObject.SetActive(inBattle);
+
             RenderTiles(match, fog);
             RenderOverlays(match, fog);
             RenderUnits(match, fog);
             RenderHealthPopups(match, fog);
+        }
+
+        static bool InBattle(MatchController match)
+        {
+            return match.Phase == MatchPhase.Planning || match.Phase == MatchPhase.Resolving;
         }
 
         /// <summary>
@@ -470,8 +507,7 @@ namespace TilesSkirmish
         /// </summary>
         void RenderHealthPopups(MatchController match, FogOfWar fog)
         {
-            bool inBattle = match.Phase == MatchPhase.Planning || match.Phase == MatchPhase.Resolving;
-            if (!inBattle || aimFont == null)
+            if (!InBattle(match) || aimFont == null)
             {
                 popups.Clear();
                 HidePopups(0);
@@ -627,10 +663,41 @@ namespace TilesSkirmish
         {
             int used = 0;
 
-            RenderZone(match, fog, ref used);
             RenderMist(match, fog, ref used);
             RenderFires(match, fog, ref used);
             RenderRelic(match, ref used);
+
+            // Everything that is there to help give an order - the doomed band, the bird's patch,
+            // ranges, the hover outline, the cursor, the aim line. Once the match is over there is
+            // no order to give, and the mouse went on outlining tiles under the result screen.
+            if (InBattle(match)) RenderAiming(match, fog, ref used);
+
+            if (match.Phase == MatchPhase.Resolving && match.BlowT >= hitFlashStart)
+            {
+                float t = Mathf.InverseLerp(hitFlashStart, 1f, match.BlowT);
+                float scale = 0.75f + 0.55f * Mathf.Sin(t * Mathf.PI);
+                var flash = new Color(1f, 0.78f, 0.32f, 1f - t * 0.7f);
+
+                for (int i = 0; i < match.HitCells.Count; i++)
+                {
+                    int cell = match.HitCells[i];
+                    if (!fog.IsVisible(cell)) continue;
+                    Paint(overlayRoot, hitSprite, ref used, cell, flash, 6, scale);
+                }
+            }
+
+            RenderBirds(match, fog, ref used);
+            RenderBirdFalls(match, fog, ref used);
+            RenderEffects(match, fog, ref used);
+            RenderAftermath(match, fog, ref used);
+
+            for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
+        }
+
+        void RenderAiming(MatchController match, FogOfWar fog, ref int used)
+        {
+            RenderZone(match, fog, ref used);
+            RenderBirdWatch(match, ref used);
 
             Color tint = HighlightColorFor(match.PendingType);
 
@@ -669,26 +736,6 @@ namespace TilesSkirmish
                 Paint(overlayRoot, highlightSprite, ref used, match.PendingTarget, confirmedHighlight, 3, 1f);
 
             RenderAim(match, fog, ref used);
-
-            if (match.Phase == MatchPhase.Resolving && match.BlowT >= hitFlashStart)
-            {
-                float t = Mathf.InverseLerp(hitFlashStart, 1f, match.BlowT);
-                float scale = 0.75f + 0.55f * Mathf.Sin(t * Mathf.PI);
-                var flash = new Color(1f, 0.78f, 0.32f, 1f - t * 0.7f);
-
-                for (int i = 0; i < match.HitCells.Count; i++)
-                {
-                    int cell = match.HitCells[i];
-                    if (!fog.IsVisible(cell)) continue;
-                    Paint(overlayRoot, hitSprite, ref used, cell, flash, 6, scale);
-                }
-            }
-
-            RenderBirds(match, fog, ref used);
-            RenderEffects(match, fog, ref used);
-            RenderAftermath(match, fog, ref used);
-
-            for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
         }
 
         /// <summary>
@@ -1170,18 +1217,14 @@ namespace TilesSkirmish
         /// resolver strikes through - a preview that worked the square out for itself would drift
         /// from what actually lands, and drift in *this* is the one thing it must not do.
         ///
-        /// A scouting bird gets the same treatment for the patch it would watch. The range says
-        /// where it can be sent; what it is sent *for* is the ground around that tile, and whether
-        /// it will see past the woods to the one tile you care about is exactly the single-tile
-        /// judgement this preview exists for. That patch comes from <see cref="FogOfWar.CellsAround"/>,
-        /// the call that reveals it once the bird is up.
+        /// A scouting bird is not previewed here. Its patch is shown once it is up instead - see
+        /// <see cref="RenderBirdWatch"/>.
         /// </summary>
         void RenderBlastPreview(MatchController match, FogOfWar fog, ref int used)
         {
             SkillDef skill = match.PendingSkill;
             if (skill == null || match.Map == null) return;
-            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Scout
-                && skill.Kind != SkillKind.Beam) return;
+            if (skill.Kind != SkillKind.AreaBlast && skill.Kind != SkillKind.Beam) return;
 
             UnitState me = match.LocalUnit();
             if (me == null || !me.Alive) return;
@@ -1197,9 +1240,7 @@ namespace TilesSkirmish
             var lit = Color.Lerp(tint, Color.white, blastPreviewLift);
             lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
 
-            if (skill.Kind == SkillKind.Scout)
-                FogOfWar.CellsAround(match.Map, at, match.BirdVisionFor(me.ActorNumber), blastPreview);
-            else if (skill.Kind == SkillKind.Beam)
+            if (skill.Kind == SkillKind.Beam)
                 KnownBeam(match, fog, skill, me.Cell, at, blastPreview);
             else
                 match.BlastCells(skill, at, blastPreview);
@@ -1247,6 +1288,154 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// The ground your own bird is watching, with one faint line round the whole of it for as
+        /// long as it is up. Sight you have by standing somewhere explains itself; sight a bird
+        /// lends does not, and without this there is no telling which of the lit tiles go dark
+        /// when it is shot down.
+        ///
+        /// Round the patch, not round each tile of it. Twenty-one outlined tiles was a second
+        /// range wash on a board that already has one while you aim; the edge alone says the same
+        /// thing and stays out of the way. A side is drawn wherever the tile past it is not
+        /// watched, the board's own edge included.
+        ///
+        /// Only your own. The patch is <see cref="FogOfWar.CellsAround"/>, the call that opens it,
+        /// so the line cannot claim a tile the bird does not see - and it waits for the bird to
+        /// land, like the bird itself does.
+        /// </summary>
+        void RenderBirdWatch(MatchController match, ref int used)
+        {
+            if (match.Birds.Count == 0 || match.Map == null) return;
+
+            int localActor = match.LocalActorNumber;
+            int reach = match.BirdVisionFor(localActor);
+            float thick = tileSize * birdWatchWidth;
+            float round = tileSize * birdWatchRound;
+            float inset = tileSize * birdWatchInset;
+
+            for (int i = 0; i < match.Birds.Count; i++)
+            {
+                BirdState bird = match.Birds[i];
+                if (bird.OwnerActor != localActor || StillInFlight(match, bird)) continue;
+
+                FogOfWar.CellsAround(match.Map, bird.Cell, reach, birdWatch);
+
+                // Walked by the corners between tiles rather than by the tiles: corner (x, y) is
+                // the bottom-left of tile (x, y), and a side of the patch runs from one corner to
+                // the next, drawn a little inside the watched tile it belongs to - where that
+                // tile's own highlight would be. Each side is cut short wherever the line turns,
+                // and the turn is filled with a quarter circle.
+                int ox = bird.Cell % width, oy = bird.Cell / width;
+                for (int y = oy - reach; y <= oy + reach + 1; y++)
+                {
+                    for (int x = ox - reach; x <= ox + reach + 1; x++)
+                    {
+                        Vector3 here = CornerToWorld(x, y);
+                        int turn = TurnAt(x, y);
+
+                        if (Watched(x, y - 1) != Watched(x, y))
+                            WatchSide(ref used, here, CornerToWorld(x + 1, y),
+                                new Vector3(0f, Watched(x, y) ? inset : -inset),
+                                round + inset * turn, round + inset * TurnAt(x + 1, y), turn, TurnAt(x + 1, y), thick);
+                        if (Watched(x - 1, y) != Watched(x, y))
+                            WatchSide(ref used, here, CornerToWorld(x, y + 1),
+                                new Vector3(Watched(x, y) ? inset : -inset, 0f),
+                                round + inset * turn, round + inset * TurnAt(x, y + 1), turn, TurnAt(x, y + 1), thick);
+
+                        if (turn != 0) WatchTurn(ref used, x, y, here, turn, inset, round, thick);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// One side of the patch, moved <paramref name="inward"/> off the tiles' shared edge and
+        /// stopping short of either end the line turns at.
+        /// </summary>
+        void WatchSide(ref int used, Vector3 from, Vector3 to, Vector3 inward,
+            float trimFrom, float trimTo, int turnFrom, int turnTo, float thick)
+        {
+            Vector3 along = (to - from).normalized;
+            if (turnFrom != 0) from += along * trimFrom;
+            if (turnTo != 0) to -= along * trimTo;
+
+            WatchStroke(ref used, from + inward, to + inward, thick);
+        }
+
+        const int WatchTurnSteps = 5;
+
+        /// <summary>
+        /// The quarter circle at a corner where the line turns. It bends inside the one tile of
+        /// the four round the corner that differs from the other three - the watched one where the
+        /// patch juts out, the unwatched one where it is notched - which is the same curve either way.
+        /// </summary>
+        void WatchTurn(ref int used, int x, int y, Vector3 corner, int turn, float inset, float round, float thick)
+        {
+            bool alone = turn > 0;
+            int sx = 0, sy = 0;
+            for (int dy = -1; dy <= 0; dy++)
+            {
+                for (int dx = -1; dx <= 0; dx++)
+                {
+                    if (Watched(x + dx, y + dy) != alone) continue;
+                    sx = dx < 0 ? -1 : 1;
+                    sy = dy < 0 ? -1 : 1;
+                }
+            }
+
+            // The line runs inside the patch, so its own corner sits in from the tiles' corner:
+            // into the lone watched tile, or away from the lone unwatched one.
+            corner += new Vector3(sx * inset * turn, sy * inset * turn);
+
+            if (round <= 0f) return;
+
+            Vector3 centre = corner + new Vector3(sx * round, sy * round);
+            Vector3 last = corner + new Vector3(sx * round, 0f);
+            for (int step = 1; step <= WatchTurnSteps; step++)
+            {
+                float a = step / (float)WatchTurnSteps * Mathf.PI * 0.5f;
+                Vector3 next = centre + new Vector3(-sx * round * Mathf.Sin(a), -sy * round * Mathf.Cos(a));
+                WatchStroke(ref used, last, next, thick);
+                last = next;
+            }
+        }
+
+        void WatchStroke(ref int used, Vector3 from, Vector3 to, float thick)
+        {
+            Vector3 span = to - from;
+            float length = span.magnitude;
+            if (length <= 0.0001f) return;
+
+            PaintAt(overlayRoot, BarSprite, ref used, (from + to) * 0.5f, birdWatchColor, 1,
+                new Vector2(length, thick), Mathf.Atan2(span.y, span.x) * Mathf.Rad2Deg);
+        }
+
+        /// <summary>The bottom-left corner of tile (x, y), which need not be a tile on the board.</summary>
+        Vector3 CornerToWorld(int x, int y)
+        {
+            return transform.TransformPoint(new Vector3(
+                (x - width * 0.5f) * tileSize, (y - height * 0.5f) * tileSize, 0f));
+        }
+
+        /// <summary>
+        /// Whether the patch's edge turns at this corner, and which way: 1 where one of the four
+        /// tiles round it is watched and the patch juts out, -1 where three are and it is notched,
+        /// 0 where the line runs straight through or does not pass at all.
+        /// </summary>
+        int TurnAt(int x, int y)
+        {
+            int watched = (Watched(x - 1, y - 1) ? 1 : 0) + (Watched(x, y - 1) ? 1 : 0)
+                        + (Watched(x - 1, y) ? 1 : 0) + (Watched(x, y) ? 1 : 0);
+            return watched == 1 ? 1 : watched == 3 ? -1 : 0;
+        }
+
+        bool Watched(int x, int y)
+        {
+            return x >= 0 && y >= 0 && x < width && y < height && birdWatch.Contains(y * width + x);
+        }
+
+        readonly List<int> birdWatch = new List<int>();
+
+        /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.
         ///
         /// A bird obeys the same fog as everything else, which is what makes it killable: an enemy
@@ -1292,6 +1481,68 @@ namespace TilesSkirmish
                     ground + new Vector3(0f, tileSize * (birdAltitude + ride), 0f),
                     Color.white, 9,
                     new Vector2(tileSize * 0.60f * BirdFacing(match, bird), tileSize * 0.60f), 0f);
+            }
+        }
+
+        /// <summary>The beat by which a bird that was brought down has reached the ground and gone.</summary>
+        const float BirdDownBy = 0.94f;
+
+        /// <summary>
+        /// A bird lost this turn, going down: it hovers as it did until the blows land, is flushed
+        /// the way a struck fighter is, then tumbles to its own shadow and fades there.
+        ///
+        /// It is already out of <see cref="MatchController.Birds"/> when the playback starts, so
+        /// <see cref="RenderBirds"/> no longer draws it and this has to draw the hovering part too
+        /// - otherwise it vanished at the start of the beat and reappeared to die.
+        ///
+        /// Seen by whoever can see the tile, and by its owner regardless. The owner's sight of that
+        /// tile was the bird's own, and it is gone from their fog with the bird - but they were
+        /// watching through it when it was hit, and are told it fell in any case.
+        /// </summary>
+        void RenderBirdFalls(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (birdSprites == null || birdSprites.Length == 0) return;
+            if (match.Phase != MatchPhase.Resolving || match.BirdsLost.Count == 0) return;
+
+            int localActor = match.LocalActorNumber;
+            float k = Mathf.InverseLerp(hitFlashStart, BirdDownBy, match.BlowT);
+            if (k >= 1f) return;
+
+            float beats = Time.time * birdFlapRate;
+            bool struck = k > 0f;
+
+            // Wings beating until it is hit, and still once it is.
+            Sprite frame = birdSprites[struck ? 0 : FlapFrame(beats)];
+            float ride = struck ? 0f : Mathf.Sin(beats * Mathf.PI * 2f) * 0.05f;
+
+            // Falling, so slow off the top and fast into the ground; gone over the last third.
+            float height = birdAltitude * (1f - k * k) + ride;
+            float fade = 1f - Mathf.InverseLerp(0.65f, 1f, k);
+            Color body = Color.Lerp(struckTint, Color.white, Mathf.Clamp01(k * 4f));
+            if (!struck) body = Color.white;
+            body.a = fade;
+
+            for (int i = 0; i < match.BirdsLost.Count; i++)
+            {
+                BirdState bird = match.BirdsLost[i];
+                if (bird.OwnerActor != localActor && !fog.IsVisible(bird.Cell)) continue;
+
+                Vector3 ground = CellToWorld(bird.Cell);
+                float facing = BirdFacing(match, bird);
+
+                Color ring = bird.OwnerActor == localActor
+                    ? new Color(1f, 0.85f, 0.30f, 0.75f)
+                    : Ink.PlayerColor(bird.OwnerActor) * new Color(1f, 1f, 1f, 0.75f);
+                ring.a *= 1f - k;
+
+                PaintAt(overlayRoot, markerSprite, ref used, ground + new Vector3(0f, -tileSize * 0.10f, 0f),
+                    ring, 8, new Vector2(tileSize * 0.40f, tileSize * 0.17f), 0f);
+
+                // Turning over forwards, the way it was facing.
+                PaintAt(overlayRoot, frame, ref used,
+                    ground + new Vector3(0f, tileSize * height, 0f),
+                    body, 9,
+                    new Vector2(tileSize * 0.60f * facing, tileSize * 0.60f), -facing * k * 200f);
             }
         }
 

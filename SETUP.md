@@ -107,7 +107,7 @@ moves one tile, so today that changes nothing. The zone is its own true circle a
 | --- | --- | --- | --- | --- | --- | --- |
 | Knight | 34 | 4 | 1 | 8 | 4 | **Shield Wall** — halve damage taken this turn, and turn a blow from the next tile back for 4 (cd 3)<br>**Sword Cleave** *(passive)* — every attack strikes the three tiles facing the target |
 | Archer | 22 | 2 | 5 | 8 | 6 | **Volley** — 3×3 at range 5 for 7, arcs over cover (cd 3)<br>**Scouting Bird** — a radius-2 eye up to 4 tiles away (cd 3) |
-| Mage | 20 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover, and leaves the ground burning two turns for 4 (cd 4)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights it (cd 4) |
+| Mage | 20 | 1 | 2 | 9 | 5 | **Fireball** — a cross of 5 tiles (the target and its four neighbours) at range 4 for 11, ignores cover, and leaves the ground burning two turns for 4 (cd 4)<br>**Wayward Bolt** — 7 damage to any tile on the map, called down from above, and lights the 3×3 round it (cd 4) |
 | Rogue | 24 | 3 | 1 | 13 | 5 | **Shadowstep** — vanish and step one tile (cd 4)<br>**Swift Step** — run up to two tiles in a straight line; a crag or water on the line blocks it (cd 1) |
 | Warlock *(secret)* | 23 | 2 | 1 | 8 | 5 | **Eldritch Blast** — a line out to range 4 for 10, striking everyone on it, and driving back one tile each one it actually hurts (cd 3)<br>**Pact Weapon** — a swing two tiles deep straight ahead for 12, ignoring cover (cd 4) |
 
@@ -306,10 +306,8 @@ enemies and one is usually a single tile of placement.
 
 So the whole footprint lights up as you move the cursor, and stays lit once the order is in.
 
-A **scouting bird** gets the same preview for the patch it would watch - the range says where it can
-be sent, and what it is sent *for* is the ground around that tile. The patch comes from
-`FogOfWar.CellsAround`, the call that reveals it once the bird is up, so the preview cannot promise
-a tile the bird then fails to see.
+A **scouting bird** had the same preview for the patch it would watch, and lost it: the patch is
+outlined once the bird is up instead - see [Scouting birds](#scouting-birds).
 
 The footprint's outline is the skill's own `SkillDef.Shape`: `Round` is everything within the
 radius, `Cross` keeps only the tiles in line with the centre. Fireball is a `Cross` - the target and
@@ -369,8 +367,11 @@ declines to draw it, so a modified client could see through it. Same caveat, sam
 ### Wayward Bolt
 
 The Mage's second skill has **no range at all** — it strikes any tile on the map for 7, seen or
-not, and lights that tile for a moment afterwards (`UnitState.RevealCell` / `RevealTurns`, revealed
-at radius 0, so the one cell and nothing around it).
+not, and lights that tile and the ground round it for a moment afterwards (`UnitState.RevealCell` /
+`RevealTurns`, revealed out to the skill's own `Radius` - 1, so the 3×3). The radius is what the
+bolt *shows*, never what it hits: the blow is still the one tile, and the character sheet says
+*Lights 3x3* rather than *Area* so the two are not confused. It was radius 0, the struck tile
+alone, before.
 
 It is mostly a way to buy information, and it is the answer to hiding: damage drops a unit out of
 the shadows whether or not the blow was aimed at something the caster could see. Aiming it washes
@@ -389,7 +390,7 @@ unlimited range, near-immunity to cover, and the reveal, which is still a real a
 narrower one than it was. Worth watching in a playtest rather than pre-emptively rebalancing.
 
 The reveal grew back some of that once blind blows stopped reporting what they found (see
-[Blows are witnessed where they land](#blows-are-witnessed-where-they-land)). The lit tile is in
+[Blows are witnessed where they land](#blows-are-witnessed-where-they-land)). The lit ground is in
 your fog when the turn's log is read, so the bolt is the one blow thrown into the dark that comes
 back with an answer - by the ordinary rule, not an exception to it.
 
@@ -420,8 +421,49 @@ damage cannot quietly forget they exist.
 A bird obeys the fog like everything else, so an enemy can only shoot the one they can see. Your
 own is always visible, because it lights its own tile.
 
-While you aim one, the patch it would watch is lit around the cursor - see
-[Aiming a blast shows the square it lands on](#aiming-a-blast-shows-the-square-it-lands-on).
+Nothing is previewed while you aim one. Once it has landed, the ground it is watching has **one
+faint line round the whole of it, in the gold of its ring** (`BattleView.RenderBirdWatch`,
+`birdWatchColor`, `birdWatchWidth`) for as long as it is up - on its owner's screen only. Sight you
+have by standing somewhere explains itself; sight a bird lends does not, and the line is what says
+which lit tiles go dark when it is shot down. The patch comes from `FogOfWar.CellsAround`, the call
+that opens it, so the line cannot claim a tile the bird does not see.
+
+It is the patch's edge and not an outline on each tile. The first version outlined all twenty-one,
+which was a second range wash on a board that already has one while you aim. A side is drawn
+wherever the tile past it is not watched, the board's own edge included.
+
+**It is the tile highlight with the inner sides left out, not a second kind of line.** A hairline
+on the gap between tiles with wide round corners was tried first and looked like something else
+drawn on the board. So the stroke, how far it sits inside the tile and the turn of its corner are
+`ui_highlight`'s own measurements (`birdWatchWidth` 0.075, `birdWatchInset` 0.0625,
+`birdWatchRound` 0.14, all fractions of a tile) - change the sprite and these follow by hand.
+
+The line is walked by the corners between tiles: it turns wherever an odd number of the four tiles
+round a corner are watched, each side stops short of a turn, and the turn is filled with five short
+strokes bending inside the one tile of the four that differs from the rest - the same curve whether
+the patch juts out there or is notched.
+
+**A bird that is lost goes down rather than blinking out.** A dead bird is simply absent from the
+turn's payload, so it used to vanish on the first frame of the playback, before the blow that
+killed it had been thrown. `MatchController.BirdsLost` is the birds that were up when the turn
+began and are not after it - compared against the last payload's birds, not against `Birds`, which
+on the host is already the outcome when its own result arrives. `BattleView.RenderBirdFalls` draws
+each one hovering as before until the blows land (`hitFlashStart`), flushed like a struck fighter,
+then tumbling forward to its own shadow and fading by `t 0.94`. Shot down, taken by the mist and
+fallen with its Archer all play the same. A bird its owner *replaced* is not in the list - that
+one was called back, not killed - and still simply goes.
+
+It is seen by whoever can see the tile, and by its owner regardless: the owner's sight of that tile
+was the bird's own and leaves their fog with it, but they were watching through it when it was hit
+and the log tells them it fell in any case.
+
+### Nothing to aim with once the match is over
+
+The world's rim and everything drawn to help give an order - ranges, the hover outline, the cursor,
+the committed tile, the aim line, the doomed band, the bird's line - are drawn only while a match
+is being played (`BattleView.InBattle`: planning or resolving). They used to carry on under the
+result screen, where the mouse went on outlining tiles on a board nobody was playing. What happened
+on the board - fires, the relic, birds, the last blow's aftermath - stays.
 
 It is drawn flying rather than perched: three frames of a wingbeat cycled 0-1-2-1, a third of a
 tile above the ground, with its owner's ring on the tile below. The ring is the bird's shadow and
@@ -1082,6 +1124,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
   `aimBadgeOffset`, `aimLabelScale`)
 - How far the blast footprint outshines the range wash it sits on → the **Board** object
   (`blastPreviewLift`, `blastPreviewBoost`)
+- How strong the line round a scouting bird's watched ground is, and its stroke, inset and corner →
+  the **Board** object (`birdWatchColor`, `birdWatchWidth`, `birdWatchInset`, `birdWatchRound`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneDoomedColor`).
 - How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`),
@@ -1613,6 +1657,7 @@ gets a blast in its own colour without another branch in the renderer.
 | Slash | sweeps through 64 degrees at the target over t 0.32 - 0.72 |
 | Cleave arc | a tapered blade swept 90 degrees across the three struck tiles, t 0.18 - 0.78 |
 | Bird launch | flies straight to the scouted tile over t 0.08 - 0.68, mirrored to its heading but never rotated - a banking bird flying west would be upside down |
+| Bird lost | hovers until t 0.42, flushed as it is struck, tumbles forward to its shadow and fades by t 0.94 |
 | Blast | a white core snapping open at t 0.42, two shockwaves out to t 0.86, embers thrown clear, and fire on every covered tile burning down to smoke by t 0.94 |
 | Volley | the shot climbs away over t 0.04 - 0.20, then one arrow falls on each struck tile, landing over t 0.32 - 0.46 and standing in the ground until t 0.68 |
 | Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
@@ -2431,6 +2476,12 @@ The duels - the row's share of matches with a winner:
 
 The two bot fixes are worth two or three points a class: with both switched off the same matches
 come out Knight 33.0%, Mage 20.4%, Archer 19.9%, Rogue 16.8%. See [Bots](#bots) for what they are.
+
+**Wayward Bolt's light going from the struck tile to the 3×3 round it moved nothing a bot can
+show.** A thousand free-for-alls either side: Mage 22.4% to 22.3%, Knight 30.0% to 30.3%, Archer
+20.2% to 20.5%, Rogue 15.4% unchanged, and no duel pairing by more than half a point. A bot spends
+the bolt on damage and barely reads the glimpse; a person hunting a hidden Rogue will, so this one
+wants a playtest rather than a table.
 
 ### Tried and taken out
 

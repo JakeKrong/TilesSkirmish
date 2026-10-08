@@ -2160,10 +2160,42 @@ namespace TilesSkirmish
         void UnpackBirds(int[] owners, int[] cells)
         {
             Birds.Clear();
-            if (owners == null || cells == null) return;
+            if (owners != null && cells != null)
+            {
+                for (int i = 0; i < owners.Length && i < cells.Length; i++)
+                    Birds.Add(new BirdState { OwnerActor = owners[i], Cell = cells[i] });
+            }
 
-            for (int i = 0; i < owners.Length && i < cells.Length; i++)
-                Birds.Add(new BirdState { OwnerActor = owners[i], Cell = cells[i] });
+            birdsBefore.Clear();
+            birdsBefore.AddRange(Birds);
+        }
+
+        /// <summary>
+        /// Birds that were up when the turn now playing began and are not after it - shot down,
+        /// lost to the mist, or fallen with their Archer. A bird that died is simply absent from
+        /// the payload, so without this the view had nothing to play and it blinked out on the
+        /// first frame of the playback, before the blow that killed it had been thrown.
+        ///
+        /// A bird its owner replaced is not here: that one was called back, not killed.
+        /// </summary>
+        public readonly List<BirdState> BirdsLost = new List<BirdState>();
+
+        // The birds as the last payload left them. Compared with what the next one carries rather
+        // than with Birds itself, for the reason PrevCells travels: on the host Birds is already
+        // the turn's outcome by the time its own result arrives.
+        readonly List<BirdState> birdsBefore = new List<BirdState>();
+
+        void NoteBirdsLost(int[] owners)
+        {
+            BirdsLost.Clear();
+            for (int i = 0; i < birdsBefore.Count; i++)
+            {
+                bool stillFlying = false;
+                for (int j = 0; owners != null && j < owners.Length; j++)
+                    if (owners[j] == birdsBefore[i].OwnerActor) stillFlying = true;
+
+                if (!stillFlying) BirdsLost.Add(birdsBefore[i]);
+            }
         }
 
         // ------------------------------------------------------------ simulation (master only)
@@ -3349,6 +3381,21 @@ namespace TilesSkirmish
         /// </summary>
         public int BirdVisionFor(int ownerActor)
         {
+            return SightRadiusFor(ownerActor, SkillKind.Scout);
+        }
+
+        /// <summary>
+        /// How far round the tile it struck a bolt's light reaches, off the Bolt skill's own
+        /// <see cref="SkillDef.Radius"/> for the reason a bird's sight is. The blow itself is still
+        /// the one tile - on a bolt the radius is what it shows, never what it hits.
+        /// </summary>
+        public int BoltLightFor(int ownerActor)
+        {
+            return SightRadiusFor(ownerActor, SkillKind.Bolt);
+        }
+
+        int SightRadiusFor(int ownerActor, SkillKind kind)
+        {
             for (int i = 0; i < Units.Count; i++)
             {
                 if (Units[i].ActorNumber != ownerActor) continue;
@@ -3357,7 +3404,7 @@ namespace TilesSkirmish
                 for (int s = 0; s < ClassLibrary.MaxSkills; s++)
                 {
                     SkillDef skill = def.SkillAt(s);
-                    if (skill != null && skill.Kind == SkillKind.Scout) return skill.Radius;
+                    if (skill != null && skill.Kind == kind) return skill.Radius;
                 }
             }
             return 0;
@@ -3856,6 +3903,7 @@ namespace TilesSkirmish
                     fellOnTurn[Units[i].ActorNumber] = TurnNumber;
             }
 
+            NoteBirdsLost((int[])d[13]);
             UnpackBirds((int[])d[13], (int[])d[14]);
             UnpackMarks((int[])d[15]);
             if (d.Length > 18) UnpackTallies((int[])d[18]);
@@ -4088,9 +4136,9 @@ namespace TilesSkirmish
                     if (Birds[i].OwnerActor == actor)
                         Fog.RevealAround(Map, Birds[i].Cell, BirdVisionFor(actor));
 
-                // The tile a Wayward Bolt lit, for as long as the flash lasts. Radius 0 is the one
-                // cell it struck and nothing around it.
-                if (me.RevealTurns > 0) Fog.RevealAround(Map, me.RevealCell, 0);
+                // The ground a Wayward Bolt lit, for as long as the flash lasts: the tile it struck
+                // and as far round it as the skill's radius says.
+                if (me.RevealTurns > 0) Fog.RevealAround(Map, me.RevealCell, BoltLightFor(actor));
             }
         }
 

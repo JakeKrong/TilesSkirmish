@@ -2071,7 +2071,7 @@ terrain, with "No cover" and "Passable" spelled out on nearly every tile of the 
 it read "30% cover, crossed or stood in", which is the rule stated correctly and four extra words on
 a line you read on every tile you point at. That the figure counts both ways is what the amber is
 already saying, and it is written out once here rather than on every hover. What else lies on the
-tile is a short line each: *In the mist*, *Relic - in 3 turns · +8 health, refresh skills*,
+tile is a short line each: *In the mist*, *Relic - in 3 turns · +8 health, refresh skills CD*,
 *Burning [damage]4 ⌛2*.
 
 What the panel does *not* carry is the cover on the shot you are lining up. That reads on the board
@@ -2263,9 +2263,19 @@ The header caption says which job it is doing — **TILE** with the coordinates 
 passive tile, and **INSPECT** over *"Hover a tile or skill"* before any of them.
 It used to be scene text reading TILE whatever the panel held.
 
-Beside the skill's name is whether it can be cast: *ready*, or the turns it still has to cool with
-the clock that means cooldown everywhere else - *2 [clock] CD* (`BattleHUD.ReadyLabel`). It read
-*"ready in 2"*, the sheet's cooldown figure said a second way, in words, a line above the same clock.
+Beside the skill's name is whether it can be cast: *ready*, or *On CD: 2 ⌛* - that it is cooling,
+and the turns that has left to run (`BattleHUD.ReadyLabel`). The hourglass and not the clock, on
+purpose: the clock on the line below is the skill's cooldown, the figure that never changes, and
+this is a wait already under way, counted down like a fire's turns left. Under one picture they
+would be two different numbers both labelled "cooldown". It read *"ready in 2"*, which named the
+state it was not in.
+
+That word - *ready*, *On CD*, a passive's *passive* - is set at 70% of the name's size and kept in
+one piece (`BattleHUD.Status`). It has to be: the name's line is 218 units wide, and at the name's
+own size *"Scouting Bird   ready in 3"* was already a line and a word, the figure wrapped down onto
+the row of icons underneath. That was true of the three longest skill names - Scouting Bird,
+Wayward Bolt, Eldritch Blast - and went unseen because it takes casting one and then pointing at it.
+**A new skill name longer than those needs measuring against that line**, in the running game.
 
 Above the rule are the skill's figures as icons on one line - **damage, reach, area, cooldown**,
 in that order for every skill, leaving out any the skill does not have. Below the rule is the

@@ -32,10 +32,11 @@ namespace TilesSkirmish
         public const string Strength = "strength";
 
         /// <summary>
-        /// How many turns a thing lasts once it has begun: ground left burning, a hiding. The
-        /// hourglass, where <see cref="Cooldown"/> is the clock - one counts down to a thing
-        /// ending and the other to its being ready again, and one picture for both would leave
-        /// the reader to work out which from the sentence round it.
+        /// How many turns a thing lasts once it has begun: ground left burning, a hiding, a skill
+        /// still cooling. The hourglass, where <see cref="Cooldown"/> is the clock - this is a
+        /// count that is running down or will, and that is how long a skill takes to come back,
+        /// the figure on its sheet. One picture for both would leave the reader to work out
+        /// which from the sentence round it.
         /// </summary>
         public const string Duration = "duration";
 

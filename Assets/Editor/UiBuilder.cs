@@ -1049,7 +1049,7 @@ public static partial class UiBuilder
         // below 30 of the 86px it has to grow into. The value box is cut close for the reason the
         // inspector's are - it is the drawn gap that groups an icon with its number.
         RectTransform damageIcon = Place(panel, "DamageIcon", 96f, -135f, 22f, 22f, topLeft, topLeft);
-        Sprite(damageIcon, canvas, "icon_attack");
+        Sprite(damageIcon, canvas, "icon_damage");
         RectTransform damageValue = Place(panel, "DamageValue", 126f, -136f, 42f, 24f, topLeft, topLeft);
         Label(damageValue, body, 19, "", TextAlignmentOptions.Left, StatInk);
 
@@ -1330,7 +1330,7 @@ public static partial class UiBuilder
         float[] iconX = { 0f, 76f, 140f, 186f };
         float[] valueX = { 22f, 98f, 162f, 208f };
         float[] valueW = { 52f, 22f, 24f, 24f };
-        string[] art = { "icon_hp", "icon_strength", "icon_attack", "icon_range" };
+        string[] art = { "icon_hp", "icon_strength", "icon_damage", "icon_range" };
         string[] names = { "Hp", "Strength", "Damage", "Range" };
 
         for (int i = 0; i < names.Length; i++)

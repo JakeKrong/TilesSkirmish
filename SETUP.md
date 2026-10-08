@@ -2225,16 +2225,26 @@ same rule, or the panel would describe a tile nothing on screen is pointing at.
 
 ## Icons
 
-Fourteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
-them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area, cover, tick. They appear on the
-order buttons, the stat rows in your unit panel, the top bar, and the class strip in the lobby.
-Strength is a flexed arm, and a lean one: its bicep was once a ball as wide as the arm is long.
+Sixteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
+them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area,
+cover, tick, damage, duration. They appear on the order buttons, the stat rows in your unit panel,
+the top bar, and the class strip in the lobby. Strength is a flexed arm, and a lean one: its bicep
+was once a ball as wide as the arm is long.
 
-**Nine of them are also drawn inside text.** `GlyphSheet.Build` (`TilesSkirmish/Build Glyph Sheet`,
+**One picture means one thing.** Three of them were doing two jobs, and each read as the wrong one:
+
+| Glyph | Was | Why it moved |
+| --- | --- | --- |
+| **damage** - three raked cuts | the Attack button's sword | a skill's damage figure read as "its basic attack". The sword is an order; this is what any blow takes off |
+| **area** - the jagged outline of a blast | nine tiles in a grid | beside *cross* or *line 4* the picture went on saying 3x3. It has to mean "covers ground" and leave which ground to the word next to it. Uneven spikes, turned off the vertical, no dot in the middle: even and upright it was a cog |
+| **duration** - the hourglass | (the Hold button's glyph) | how many turns a thing lasts, beside the clock that is how long until it is ready again |
+| **hold** - a raised palm | the hourglass | the hourglass went to duration, and on the one order that spends no time it had been the same picture meaning two things |
+
+**Ten of them are also drawn inside text.** `GlyphSheet.Build` (`TilesSkirmish/Build Glyph Sheet`,
 and the last step of `Regenerate Art and Audio`) reads those PNGs back into one sheet,
 `Assets/Art/glyph_sheet.png`, and fills the TextMeshPro sprite asset
 `Assets/Resources/Sprite Assets/Glyphs.asset`, which a text finds by the name in the tag -
-`<sprite="Glyphs" name="range" tint=1>` - so no text needs one assigned. Which nine, and in what
+`<sprite="Glyphs" name="range" tint=1>` - so no text needs one assigned. Which ten, and in what
 order, is `Glossary.Icons`. See [Icons and underlined words](#icons-and-underlined-words).
 Terrain and class icons are not separate assets - the inspector reuses the tile and character
 sprites directly. Replace the `icon_*.png` files to restyle without touching code.

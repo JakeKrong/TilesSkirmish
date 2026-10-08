@@ -1681,11 +1681,45 @@ public static class TilesSkirmishSetup
         skill.Capsule(-0.50f, 0.50f, 0.50f, -0.50f, 0.05f, w);
         skill.Ellipse(0f, 0f, 0.21f, 0.21f, w);
 
+        // Hold: a raised palm - "hold!". It was the hourglass, which is a length of time and now
+        // says so in the descriptions (the duration glyph below); on the order that spends no
+        // time at all it was the same picture meaning two things, the way the sword was.
+        //
+        // The fingers are four lengths, as a hand's are, and stand clear of each other by a
+        // pixel and a half: at one height or touching, it is a mitten.
         var hold = new Canvas2D(TileSize);
-        hold.Tri(new Vector2(-0.44f, 0.60f), new Vector2(0.44f, 0.60f), new Vector2(0f, 0.02f), w);
-        hold.Tri(new Vector2(-0.44f, -0.60f), new Vector2(0.44f, -0.60f), new Vector2(0f, -0.02f), w);
-        hold.Capsule(-0.56f, 0.70f, 0.56f, 0.70f, 0.09f, w);
-        hold.Capsule(-0.56f, -0.70f, 0.56f, -0.70f, 0.09f, w);
+        hold.Box(0.04f, -0.36f, 0.42f, 0.34f, 0.20f, w);                     // palm
+        hold.Box(0.04f, -0.80f, 0.28f, 0.14f, 0.06f, w);                     // wrist
+        hold.Capsule(-0.27f, -0.20f, -0.27f, 0.58f, 0.094f, w);              // index
+        hold.Capsule(-0.035f, -0.20f, -0.035f, 0.78f, 0.094f, w);            // middle
+        hold.Capsule(0.20f, -0.20f, 0.20f, 0.68f, 0.094f, w);                // ring
+        hold.Capsule(0.43f, -0.24f, 0.43f, 0.42f, 0.088f, w);                // little
+        hold.Capsule(-0.36f, -0.50f, -0.70f, -0.08f, 0.105f, w);             // thumb, held out
+
+        // Duration: the hourglass. How long a thing lasts, beside the clock that is how long
+        // until it is ready again.
+        var duration = new Canvas2D(TileSize);
+        duration.Tri(new Vector2(-0.44f, 0.60f), new Vector2(0.44f, 0.60f), new Vector2(0f, 0.02f), w);
+        duration.Tri(new Vector2(-0.44f, -0.60f), new Vector2(0.44f, -0.60f), new Vector2(0f, -0.02f), w);
+        duration.Capsule(-0.56f, 0.70f, 0.56f, 0.70f, 0.09f, w);
+        duration.Capsule(-0.56f, -0.70f, 0.56f, -0.70f, 0.09f, w);
+
+        // Damage: three cuts, raked down across the tile. It was the Attack button's sword, and
+        // then a skill's damage figure read as "its basic attack" - the sword is an order, this
+        // is what any blow takes off. Each cut is one tapered polygon, fat a third of the way
+        // down and drawn to a point at both ends, the middle one longest.
+        var damage = new Canvas2D(TileSize);
+        Vector2 rake = new Vector2(-0.50f, -0.866f), across = new Vector2(0.866f, -0.50f);
+        for (int cut = -1; cut <= 1; cut++)
+        {
+            Vector2 mid = across * (cut * 0.47f);
+            float reach = cut == 0 ? 0.90f : 0.72f, fat = 0.155f;
+            Vector2 belly = mid - rake * (reach * 0.30f);
+            damage.Polygon(new[]
+            {
+                mid - rake * reach, belly + across * fat, mid + rake * reach, belly - across * fat,
+            }, w);
+        }
 
         var hp = new Canvas2D(TileSize);
         hp.Ellipse(-0.30f, 0.26f, 0.36f, 0.34f, w);
@@ -1741,19 +1775,24 @@ public static class TilesSkirmishSetup
         strength.Ellipse(0.21f, 0.50f, 0.25f, 0.23f, w);                     // fist
         strength.Ellipse(-0.03f, 0.44f, 0.10f, 0.12f, w);                    // thumb
 
-        // Area: nine tiles. The ground a skill covers is counted in tiles and nothing else on the
-        // sheet is a grid, so the grid is the picture.
+        // Area: a blast - the jagged edge of one, round the point it went off at. It was nine
+        // tiles in a grid, and beside "cross" or "line 4" the picture went on saying 3x3: the
+        // icon has to mean "covers ground" and leave which ground to the word next to it. An
+        // outline with the middle open, so it is not a second sparkle beside the skill glyph.
+        //
+        // The spikes are uneven lengths and the whole of it is turned off the vertical. Even,
+        // upright and with a dot in the middle it was drawn first, and at the size text is read
+        // at that was a cog.
         var area = new Canvas2D(TileSize);
-        for (int gy = -1; gy <= 1; gy++)
-            for (int gx = -1; gx <= 1; gx++)
-            {
-                float cx = gx * 0.58f, cy = gy * 0.58f, h = 0.21f;
-                area.Polygon(new[]
-                {
-                    new Vector2(cx - h, cy - h), new Vector2(cx + h, cy - h),
-                    new Vector2(cx + h, cy + h), new Vector2(cx - h, cy + h),
-                }, w);
-            }
+        float[] spikes = { 0.99f, 0.72f, 0.93f, 0.68f, 0.99f, 0.76f, 0.90f, 0.70f };
+        var burst = new Vector2[spikes.Length * 2];
+        for (int i = 0; i < burst.Length; i++)
+        {
+            float radius = i % 2 == 1 ? 0.44f : spikes[i / 2];
+            float angle = Mathf.Deg2Rad * (79f + i * 180f / spikes.Length);
+            burst[i] = new Vector2(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius);
+        }
+        area.PolygonRim(burst, 0.19f, w);
 
         // Cover: a shield, solid. What stands between you and a shot.
         var cover = new Canvas2D(TileSize);
@@ -1772,6 +1811,8 @@ public static class TilesSkirmishSetup
         Encode("icon_tick", TileSize, tick.Pixels, TileSize);
         Encode("icon_area", TileSize, area.Pixels, TileSize);
         Encode("icon_cover", TileSize, cover.Pixels, TileSize);
+        Encode("icon_damage", TileSize, damage.Pixels, TileSize);
+        Encode("icon_duration", TileSize, duration.Pixels, TileSize);
 
         return new[]
         {

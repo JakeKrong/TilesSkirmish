@@ -31,8 +31,19 @@ namespace TilesSkirmish
         public const string Health = "hp";
         public const string Strength = "strength";
 
+        /// <summary>
+        /// How many turns a thing lasts once it has begun: ground left burning, a hiding. The
+        /// hourglass, where <see cref="Cooldown"/> is the clock - one counts down to a thing
+        /// ending and the other to its being ready again, and one picture for both would leave
+        /// the reader to work out which from the sentence round it.
+        /// </summary>
+        public const string Duration = "duration";
+
         /// <summary>The icons, in the order they sit on the sheet. The editor's sheet builder reads this.</summary>
-        public static readonly string[] Icons = { Damage, Range, Area, Cooldown, Cover, Sight, Move, Health, Strength };
+        public static readonly string[] Icons =
+        {
+            Damage, Range, Area, Cooldown, Cover, Sight, Move, Health, Strength, Duration,
+        };
 
         const string StatPrefix = "stat:";
         const string ShapePrefix = "shape:";
@@ -125,6 +136,7 @@ namespace TilesSkirmish
                 case Range: title = "Range"; body = "How many tiles away it can be aimed."; return true;
                 case Area: title = "Area"; body = "The ground it covers."; return true;
                 case Cooldown: title = "Cooldown"; body = "Turns before it can be used again."; return true;
+                case Duration: title = "Duration"; body = "How many turns it lasts."; return true;
                 case Cover: title = "Cover"; body = "What a shot loses crossing this tile or ending on it."; return true;
                 case Sight: title = "Sight"; body = "How many tiles they can see."; return true;
                 case Move: title = "Movement"; body = "How many tiles it carries you."; return true;

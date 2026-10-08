@@ -9,9 +9,9 @@ using UnityEngine.TextCore;
 /// Packs the interface icons a description uses into one sheet and the TextMeshPro sprite asset
 /// that lets a text draw them inline: <c>&lt;sprite="Glyphs" name="range"&gt;</c>.
 ///
-/// The icons are the ones the generator already paints - the sword on the Attack button is the
-/// damage figure's icon - read back from their PNGs, so there is one drawing of each and a
-/// restyled icon restyles the text with it. Which icons, and in what order, is
+/// The icons are the ones the generator already paints - the heart beside a health figure in
+/// the HUD is the heart in a sentence - read back from their PNGs, so there is one drawing of
+/// each and a restyled icon restyles the text with it. Which icons, and in what order, is
 /// <see cref="Glossary.Icons"/>.
 ///
 /// The asset lives under <c>Resources/Sprite Assets</c>, which is where TMP looks a sprite asset
@@ -126,10 +126,13 @@ public static class GlyphSheet
         AssetDatabase.SaveAssetIfDirty(asset);
     }
 
-    /// <summary>The PNG an icon is read from. Damage is the Attack button's sword and cooldown the turn clock.</summary>
+    /// <summary>
+    /// The PNG an icon is read from: its own name, except cooldown, which is the turn clock.
+    /// Damage was the Attack button's sword until a skill's damage figure began to read as
+    /// "its basic attack" - a figure and an order sharing a picture is two meanings for it.
+    /// </summary>
     static string File(string icon)
     {
-        if (icon == Glossary.Damage) return "attack";
         if (icon == Glossary.Cooldown) return "clock";
         return icon;
     }

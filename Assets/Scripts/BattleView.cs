@@ -137,12 +137,17 @@ namespace TilesSkirmish
                  "of the bird's own ring - it says where the sight comes from, not where to aim.")]
         public Color birdWatchColor = new Color(1f, 0.85f, 0.30f, 0.30f);
 
-        [Tooltip("How thick that line is, as a fraction of a tile.")]
-        [Range(0.02f, 0.12f)] public float birdWatchWidth = 0.04f;
+        // The three below are ui_highlight's own measurements - its stroke, how far that sits in
+        // from the tile's edge, and the turn of its corner - so the line round the patch is the
+        // tile highlight with the sides between watched tiles left out, not a second kind of line.
+        [Tooltip("How thick that line is, as a fraction of a tile. The tile highlight's stroke.")]
+        [Range(0.02f, 0.12f)] public float birdWatchWidth = 0.075f;
 
-        [Tooltip("How far each corner of that line is rounded off, as a fraction of a tile. 0 is the " +
-                 "square-cornered staircase; 0.5 leaves no straight run between two corners.")]
-        [Range(0f, 0.5f)] public float birdWatchRound = 0.4f;
+        [Tooltip("How far inside the watched tiles the line runs, as a fraction of a tile.")]
+        [Range(0f, 0.2f)] public float birdWatchInset = 0.0625f;
+
+        [Tooltip("How far each corner of that line is rounded off, as a fraction of a tile.")]
+        [Range(0f, 0.4f)] public float birdWatchRound = 0.14f;
 
         [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
                  "range highlight has already outlined, so it has to read as brighter, not fainter.")]
@@ -1304,6 +1309,7 @@ namespace TilesSkirmish
             int reach = match.BirdVisionFor(localActor);
             float thick = tileSize * birdWatchWidth;
             float round = tileSize * birdWatchRound;
+            float inset = tileSize * birdWatchInset;
 
             for (int i = 0; i < match.Birds.Count; i++)
             {
@@ -1314,36 +1320,44 @@ namespace TilesSkirmish
 
                 // Walked by the corners between tiles rather than by the tiles: corner (x, y) is
                 // the bottom-left of tile (x, y), and a side of the patch runs from one corner to
-                // the next. Each side is cut short wherever the line turns, and the turn is filled
-                // with a quarter circle - a patch whose corners are cut reads as a staircase with
-                // square ones, and as the round thing it is meant to be with these.
+                // the next, drawn a little inside the watched tile it belongs to - where that
+                // tile's own highlight would be. Each side is cut short wherever the line turns,
+                // and the turn is filled with a quarter circle.
                 int ox = bird.Cell % width, oy = bird.Cell / width;
                 for (int y = oy - reach; y <= oy + reach + 1; y++)
                 {
                     for (int x = ox - reach; x <= ox + reach + 1; x++)
                     {
                         Vector3 here = CornerToWorld(x, y);
-                        bool turns = Turns(x, y);
+                        int turn = TurnAt(x, y);
 
                         if (Watched(x, y - 1) != Watched(x, y))
-                            WatchSide(ref used, here, CornerToWorld(x + 1, y), turns, Turns(x + 1, y), round, thick);
+                            WatchSide(ref used, here, CornerToWorld(x + 1, y),
+                                new Vector3(0f, Watched(x, y) ? inset : -inset),
+                                round + inset * turn, round + inset * TurnAt(x + 1, y), turn, TurnAt(x + 1, y), thick);
                         if (Watched(x - 1, y) != Watched(x, y))
-                            WatchSide(ref used, here, CornerToWorld(x, y + 1), turns, Turns(x, y + 1), round, thick);
+                            WatchSide(ref used, here, CornerToWorld(x, y + 1),
+                                new Vector3(Watched(x, y) ? inset : -inset, 0f),
+                                round + inset * turn, round + inset * TurnAt(x, y + 1), turn, TurnAt(x, y + 1), thick);
 
-                        if (turns && round > 0f) WatchTurn(ref used, x, y, here, round, thick);
+                        if (turn != 0) WatchTurn(ref used, x, y, here, turn, inset, round, thick);
                     }
                 }
             }
         }
 
-        /// <summary>One side of the patch, stopping short of either end the line turns at.</summary>
-        void WatchSide(ref int used, Vector3 from, Vector3 to, bool turnsAtFrom, bool turnsAtTo, float round, float thick)
+        /// <summary>
+        /// One side of the patch, moved <paramref name="inward"/> off the tiles' shared edge and
+        /// stopping short of either end the line turns at.
+        /// </summary>
+        void WatchSide(ref int used, Vector3 from, Vector3 to, Vector3 inward,
+            float trimFrom, float trimTo, int turnFrom, int turnTo, float thick)
         {
             Vector3 along = (to - from).normalized;
-            if (turnsAtFrom) from += along * round;
-            if (turnsAtTo) to -= along * round;
+            if (turnFrom != 0) from += along * trimFrom;
+            if (turnTo != 0) to -= along * trimTo;
 
-            WatchStroke(ref used, from, to, thick);
+            WatchStroke(ref used, from + inward, to + inward, thick);
         }
 
         const int WatchTurnSteps = 5;
@@ -1353,11 +1367,9 @@ namespace TilesSkirmish
         /// the four round the corner that differs from the other three - the watched one where the
         /// patch juts out, the unwatched one where it is notched - which is the same curve either way.
         /// </summary>
-        void WatchTurn(ref int used, int x, int y, Vector3 corner, float round, float thick)
+        void WatchTurn(ref int used, int x, int y, Vector3 corner, int turn, float inset, float round, float thick)
         {
-            int watched = (Watched(x - 1, y - 1) ? 1 : 0) + (Watched(x, y - 1) ? 1 : 0)
-                        + (Watched(x - 1, y) ? 1 : 0) + (Watched(x, y) ? 1 : 0);
-            bool alone = watched == 1;
+            bool alone = turn > 0;
             int sx = 0, sy = 0;
             for (int dy = -1; dy <= 0; dy++)
             {
@@ -1368,6 +1380,12 @@ namespace TilesSkirmish
                     sy = dy < 0 ? -1 : 1;
                 }
             }
+
+            // The line runs inside the patch, so its own corner sits in from the tiles' corner:
+            // into the lone watched tile, or away from the lone unwatched one.
+            corner += new Vector3(sx * inset * turn, sy * inset * turn);
+
+            if (round <= 0f) return;
 
             Vector3 centre = corner + new Vector3(sx * round, sy * round);
             Vector3 last = corner + new Vector3(sx * round, 0f);
@@ -1397,10 +1415,16 @@ namespace TilesSkirmish
                 (x - width * 0.5f) * tileSize, (y - height * 0.5f) * tileSize, 0f));
         }
 
-        /// <summary>Whether the patch's edge turns at this corner: an odd number of the four tiles round it are watched.</summary>
-        bool Turns(int x, int y)
+        /// <summary>
+        /// Whether the patch's edge turns at this corner, and which way: 1 where one of the four
+        /// tiles round it is watched and the patch juts out, -1 where three are and it is notched,
+        /// 0 where the line runs straight through or does not pass at all.
+        /// </summary>
+        int TurnAt(int x, int y)
         {
-            return Watched(x - 1, y - 1) ^ Watched(x, y - 1) ^ Watched(x - 1, y) ^ Watched(x, y);
+            int watched = (Watched(x - 1, y - 1) ? 1 : 0) + (Watched(x, y - 1) ? 1 : 0)
+                        + (Watched(x - 1, y) ? 1 : 0) + (Watched(x, y) ? 1 : 0);
+            return watched == 1 ? 1 : watched == 3 ? -1 : 0;
         }
 
         bool Watched(int x, int y)

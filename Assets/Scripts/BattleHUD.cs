@@ -413,7 +413,7 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// A roster line at a third of its strength. Every colour in it is given the alpha, because a colour
+        /// A roster line at under a quarter of its strength. Every colour in it is given the alpha, because a colour
         /// tag sets all four channels and would put back what an alpha tag before it took away.
         /// Ink's colours are six digits, so the two more go straight after them.
         /// </summary>
@@ -423,7 +423,7 @@ namespace TilesSkirmish
             var dim = new StringBuilder(line);
             for (int at = line.LastIndexOf(open, System.StringComparison.Ordinal); at >= 0;
                  at = at > 0 ? line.LastIndexOf(open, at - 1, System.StringComparison.Ordinal) : -1)
-                dim.Insert(at + open.Length + 6, "55");
+                dim.Insert(at + open.Length + 6, "38");
             return dim.ToString();
         }
 

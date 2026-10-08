@@ -2625,45 +2625,66 @@ namespace TilesSkirmish
             }
         }
 
-        /// <summary>How many tongues each of a burning tile's two rows carries.</summary>
-        const int FireRow = 4;
+        /// <summary>How many tongues each of a burning tile's three layers carries.</summary>
+        const int FireRow = 6;
 
+        /// <summary>
+        /// One tile of fire: a white-hot bed along the ground and three banks of flame standing
+        /// on it, each lower and paler than the one behind - dark red tips at the back, orange
+        /// through the middle, yellow licking up off the bed.
+        ///
+        /// A body of fire rather than flames. It began as three tongues round the tile and then
+        /// two rows of them, and both were a count of candles: what makes fire read as fire is
+        /// that it is brightest and unbroken at the bottom and only comes apart at the top. So
+        /// the tongues are wide enough to overlap into one mass, they share a base that runs to
+        /// both edges of the tile, and tiles side by side join into a single line of it.
+        /// </summary>
         void PaintFire(int cell, float strength, ref int used)
         {
             if (strength <= 0.02f) return;
 
             float time = Time.time;
             Vector3 centre = CellToWorld(cell);
+            Vector3 foot = centre + new Vector3(0f, -0.34f, 0f) * tileSize;
 
             if (glowSprite != null)
+            {
                 PaintAt(overlayRoot, glowSprite, ref used, centre,
                     new Color(fireOuter.r, fireOuter.g, fireOuter.b,
-                        (0.34f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.7f, 0f);
+                        (0.36f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.8f, 0f);
 
-            for (int tongue = 0; tongue < FireRow * 2; tongue++)
+                // The bed: wide, flat and nearly white, under everything standing on it.
+                PaintAt(overlayRoot, glowSprite, ref used, foot + new Vector3(0f, 0.10f, 0f) * tileSize,
+                    new Color(1f, 0.93f, 0.66f, 0.85f * strength), 8,
+                    new Vector2(tileSize * 1.45f, tileSize * 0.50f), 0f);
+            }
+
+            for (int layer = 0; layer < 3; layer++)
             {
-                bool back = tongue < FireRow;
-                float phase = Scatter(cell, 40 + tongue) * Mathf.PI * 2f;
-                float flick = 0.5f + 0.5f * Mathf.Sin(time * (8f + Scatter(cell, 60 + tongue) * 6f) + phase);
-                float lean = Mathf.Sin(time * 4.3f + phase) * 11f;
+                // Back to front: tall and red, then orange, then short and yellow.
+                Color tint = layer == 0 ? new Color(0.86f, 0.17f, 0.05f, 0.92f) : layer == 1 ? fireOuter : fireInner;
+                float tall = layer == 0 ? 0.74f : layer == 1 ? 0.56f : 0.36f;
 
-                // Evenly along the row and then shaken off the spot, so the row is ragged without
-                // leaving a gap, and the row itself wanders rather than running ruler-straight.
-                float along = ((tongue % FireRow) + 0.5f + (Scatter(cell, 50 + tongue) - 0.5f) * 0.8f) / FireRow - 0.5f;
-                float row = (back ? 0.22f : -0.30f) + (Scatter(cell, 70 + tongue) - 0.5f) * 0.16f;
-                Vector3 seat = centre + new Vector3(along, row, 0f) * tileSize;
+                for (int tongue = 0; tongue < FireRow; tongue++)
+                {
+                    int key = layer * FireRow + tongue;
+                    float phase = Scatter(cell, 40 + key) * Mathf.PI * 2f;
+                    float flick = 0.5f + 0.5f * Mathf.Sin(time * (7f + Scatter(cell, 60 + key) * 7f) + phase);
+                    float lean = Mathf.Sin(time * 3.7f + phase) * 12f + (Scatter(cell, 100 + key) - 0.5f) * 14f;
 
-                float size = tileSize * (0.30f + Scatter(cell, 80 + tongue) * 0.14f + flick * 0.12f) * strength;
-                Vector3 lift = new Vector3(0f, size * 0.42f, 0f);
+                    // Evenly along the tile and then shaken off the spot. Each layer is shifted
+                    // half a step against the one behind it, so a gap in one is a peak in the next.
+                    float along = (tongue + 0.5f + (layer % 2) * 0.5f - 0.25f
+                                   + (Scatter(cell, 50 + key) - 0.5f) * 0.7f) / FireRow - 0.5f;
 
-                // The row behind a fighter is drawn dimmer and under the one in front of them.
-                Color outer = fireOuter;
-                if (back) outer.a *= 0.8f;
+                    float height = tileSize * tall * (0.62f + Scatter(cell, 80 + key) * 0.38f)
+                                   * (0.78f + flick * 0.32f) * strength;
+                    float wide = tileSize * (0.30f + Scatter(cell, 120 + key) * 0.10f);
 
-                PaintAt(overlayRoot, flameSprite, ref used, seat + lift, outer, back ? 8 : 9,
-                    new Vector2(size * 0.86f, size), lean);
-                PaintAt(overlayRoot, flameSprite, ref used, seat + lift * 0.78f, fireInner, back ? 8 : 9,
-                    new Vector2(size * 0.44f, size * 0.58f), lean * 0.6f);
+                    PaintAt(overlayRoot, flameSprite, ref used,
+                        foot + new Vector3(along * tileSize * 1.04f, height * 0.42f, 0f), tint, 8 + (layer > 0 ? 1 : 0),
+                        new Vector2(wide, height), lean);
+                }
             }
 
             // Sparks going up off it. Each climbs on its own clock and is gone at the top.
@@ -2672,7 +2693,7 @@ namespace TilesSkirmish
             {
                 float life = Mathf.Repeat(time * (0.55f + Scatter(cell, 90 + spark) * 0.35f) + Scatter(cell, 93 + spark), 1f);
                 Vector3 at = centre + new Vector3((Scatter(cell, 96 + spark) - 0.5f) * 0.8f
-                    + Mathf.Sin(time * 3f + spark) * 0.04f, -0.2f + life * 0.85f, 0f) * tileSize;
+                    + Mathf.Sin(time * 3f + spark) * 0.04f, -0.1f + life * 0.85f, 0f) * tileSize;
 
                 PaintAt(overlayRoot, glowSprite, ref used, at,
                     new Color(fireInner.r, fireInner.g, fireInner.b, (1f - life) * 0.9f * strength), 9,
@@ -2752,17 +2773,18 @@ namespace TilesSkirmish
 
             // Quicker as it nears, and steady once it can be taken: the pulse is the countdown
             // for anyone not reading the number.
-            // Whether ending this turn on its tile would lift it. Until then it is a place being
-            // pointed out rather than a thing to take, and it is drawn as one: the cup a ghost
-            // of itself and its light held down. On the turn it can be had, both come up full -
-            // a change of state on the board, for anyone not reading the number beside it.
-            bool ready = left <= 1;
+            // Whether it is lying there to be taken. Until then it is a place being pointed out
+            // rather than a thing to take, and it is drawn as one: the cup a ghost of itself and
+            // its light held down. That lasts through the turn its count reads 1, too. Ending
+            // that turn on its tile does lift it, and it came up solid for that turn once - which
+            // read as a relic you could already have, a turn before anyone could.
+            bool ready = left <= 0;
             float ripe = ready ? 1f : relicUnripeLight;
 
             // Held dead steady until then. It used to pulse the whole time, quicker as the turn
             // neared, and a ghost that brightens and dims reads as one that is coming and going -
             // the number over it is the countdown, and the one change is the one that matters.
-            float rate = left <= 0 ? 2.2f : 7f;
+            const float rate = 2.2f;
             float beat = ready ? 0.5f + 0.5f * Mathf.Sin(time * rate) : 0.5f;
             float alive = 1f - leaving;
 
@@ -2789,7 +2811,7 @@ namespace TilesSkirmish
             float rise = taken ? leaving * 0.9f : 0f;
             // The cup fills about half its sprite, so a tile's worth of sprite is half a tile of
             // cup - which is the size a fighter's head is, and about the least that reads.
-            float cupSize = tileSize * (ready ? 1.0f : 0.86f) * (1f + (left == 1 ? beat * 0.08f : 0f));
+            float cupSize = tileSize * (ready ? 1.0f : 0.86f) * (1f + (ready ? beat * 0.04f : 0f));
 
             PaintAt(overlayRoot, relicSprite, ref used,
                 ground + new Vector3(0f, tileSize * (RelicHeight + bob + rise), 0f),

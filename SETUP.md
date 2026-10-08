@@ -519,10 +519,12 @@ whoever wanted it.
 
 **Only on tiles the viewer can see**, on the board and in the inspector alike - it is an effect, and
 an effect obeys the fog. The inspector says whose it is: *"Burning 4 · 2 turns left"*, or *"Your
-fire 4 to enemies"*. It gutters on its last turn, so "this goes out" reads off the board. Two ragged
-rows of `fx_flame` from one edge of the tile to the other, behind and before where a fighter
-stands, with sparks going up - three tongues round each tile's middle read as a candle per tile
-with clear ground between, and burning tiles lie side by side.
+fire 4 to enemies"*. It gutters on its last turn, so "this goes out" reads off the board. Each tile is one body of
+fire: a white-hot bed along the ground and three banks of `fx_flame` standing on it, dark red at
+the back, orange, then yellow, wide enough to overlap and running to both edges of the tile so
+tiles side by side join into one line of it. It was three tongues round the tile's middle and then
+two rows of them, and both read as a count of candles - fire is brightest and unbroken at the
+bottom and only comes apart at the top.
 
 **A fire is drawn through the whole of its last turn.** The state that arrives with a turn is the
 state after it, so a fire burning down to nothing had already left `Fires` while its last bite was
@@ -791,8 +793,10 @@ no number is one to go and stand on. **Until the turn it can
 be lifted it is drawn as a ghost of itself, and held dead steady** - it used to pulse the whole
 time, quicker as the turn neared, and a ghost that brightens and dims reads as one coming and
 going - - the cup at `relicUnripeAlpha` and its light at
-`relicUnripeLight`, both on the **Board** object - and it comes up solid on the turn that ending
-on its tile would take it, so the change reads on the board without the number. On a phone, where the
+`relicUnripeLight`, both on the **Board** object - and it comes up solid only once it is lying
+there to be taken, the count gone. Through the turn the count reads **1** it is still a ghost:
+ending that turn on its tile does lift it, and it was drawn solid for that turn once, which read as
+a relic you could already have a turn before anyone could. On a phone, where the
 camera follows the fighter, a cup and a chevron on the edge of the view point towards one that is
 off it (`PointAtRelic`) - **not yet tried on a device**.
 
@@ -1680,7 +1684,7 @@ gets a blast in its own colour without another branch in the renderer.
 | Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
 | Balk | a step into a held tile leans `balkReach` of the way by t 0.40 and eases back to its own tile by t 1.00 — no overshoot, and silent |
 | Ward | pulses on the guarding unit for the whole beat; struck gold over t 0.42 - 0.74 when the guard turned a blow back |
-| Burning ground | wall clock, not the beat: two rows of tongues across the tile, each on its own hash, over a glow, with sparks rising. Ground lit this turn waits for the blast at t 0.42; ground that went out this turn burns on to the end of it |
+| Burning ground | wall clock, not the beat: a bright bed and three banks of flame across the tile, each tongue on its own hash, over a glow, with sparks rising. Ground lit this turn waits for the blast at t 0.42; ground that went out this turn burns on to the end of it |
 | Relic | wall clock: light, shaft and cup, beating faster as it nears - a ghost of itself until the turn it can be lifted, solid from then. Lifted, it bursts and the cup rises over t 0.50 - 0.98 |
 | Mist haze | wall clock: long low banks over the dead ground, shifting a fifth of a tile over twenty seconds. None within a tile and a half of the ring, full strength three tiles further out, and thinner as the ring closes (`mistHazeAlpha`) |
 | Fall | the figure goes over from t 0.42 to 0.96 and a wisp rises from t 0.50 |

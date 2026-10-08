@@ -68,7 +68,9 @@ namespace TilesSkirmish
         public static string Stat(string icon, string colour, string label, string shape, int size, string meaning = null)
         {
             return Ink.Tint(colour, Icon(icon, meaning)) + Gap
-                   + "<link=\"" + ShapePrefix + shape + ":" + size + "\"><u>" + Ink.Loud(colour, label) + "</u></link>";
+                   // The colour goes outside the underline: TMP draws a rule in whatever colour was in
+                   // force where it opened, and opened first it came out in the row's amber or grey.
+                   + "<link=\"" + ShapePrefix + shape + ":" + size + "\">" + Ink.Loud(colour, "<u>" + label + "</u>") + "</link>";
         }
 
         /// <summary>A named rule, underlined, with the sentence it stands for kept for whoever asks.</summary>

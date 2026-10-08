@@ -452,6 +452,11 @@ namespace TilesSkirmish
 
             string text = string.IsNullOrEmpty(Text) ? string.Empty : Text.Trim();
 
+            // The vision a bolt grants runs out, and how soon is the resolver's number rather
+            // than the sentence's: it said "for a moment", which is a length nobody can plan on.
+            if (Kind == SkillKind.Bolt && text.Length > 0)
+                text = text.TrimEnd('.') + " for " + Lasts(MatchController.RevealTurns) + ".";
+
             // What casting it gives the caster - a guard's riposte, a hiding. Part of what the
             // skill does, so it is said in the same breath, "... and gain Riposte.", rather than
             // as a rule tacked on after the full stop. No skill gives two.

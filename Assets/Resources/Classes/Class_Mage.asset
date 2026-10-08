@@ -41,7 +41,7 @@ MonoBehaviour:
     Sound: 0
   - Name: Wayward Bolt
     Kind: 6
-    Text: Strikes any tile, seen or not, and lights the ground around it for a moment.
+    Text: Strikes any tile, seen or not, and grants vision around it.
     Range: 0
     Radius: 1
     Shape: 0

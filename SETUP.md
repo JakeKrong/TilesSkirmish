@@ -405,8 +405,12 @@ declines to draw it, so a modified client could see through it. Same caveat, sam
 ### Wayward Bolt
 
 The Mage's second skill has **no range at all** — it strikes any tile on the map for 7, seen or
-not, and lights that tile and the ground round it for a moment afterwards (`UnitState.RevealCell` /
-`RevealTurns`, revealed out to the skill's own `Radius` - 1, so the 3×3). The radius is what the
+not, and grants vision of that tile and the ground round it for two turns, the one it is cast on
+included (`UnitState.RevealCell` / `RevealTurns`, revealed out to the skill's own `Radius` - 1, so
+the 3×3). The sheet says so in those words - *"...and grants vision around it for ⌛2."* - with the
+two read off `MatchController.RevealTurns`; it said *"lights the ground around it for a moment"*,
+which is a length nobody can plan on and a different verb from the bird's for the same thing
+(see [Icons and underlined words](#icons-and-underlined-words)). The radius is what the
 bolt *shows*, never what it hits: the blow is still the one tile, and the character sheet puts it
 under the eye rather than the area icon so the two are not confused - *radius 1*, as the bird's is
 *radius 2* and a fighter's own sight is one number beside the same eye. It read *3x3* for a while,
@@ -3026,6 +3030,13 @@ or press and hold it, and a pop-up gives its name and the sentence it stands for
   picture of the first left the second to be found out on the board. Both sit in the same frame -
   the eight tiles round the fighter, who is in the middle - so they can be told apart at a glance.
 - **A reach of one is *Melee***, for a skill and for the basic attack alike.
+- **Sight a skill hands out is "vision", and the skill "grants" it.** The eye beside a skill's
+  radius answers *Grants vision - Ground it shows you, through fog* (`Glossary.Watch`; it was
+  titled *Lights*), and the two skills that do it say it the same way in their own sentences:
+  Scouting Bird *"Grants vision around where it lands, through woods and crags, until it is struck
+  down."*, Wayward Bolt *"Strikes any tile, seen or not, and grants vision around it for ⌛2."*
+  One *watched* and the other *lit*, which were two words for one thing and neither of them the
+  word a player would use for it.
 
 The pop-up is a copy of the stat tip, made at runtime, so the two look alike. The screen hands it
 the texts to watch each frame - the sheet's rows, or the guide's cards while the guide is up,

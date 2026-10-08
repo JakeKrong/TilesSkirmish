@@ -151,14 +151,18 @@ namespace TilesSkirmish
                 case Move: title = "Movement"; body = "How many tiles it carries you."; return true;
                 case Health: title = "Health"; return true;
                 case Strength: title = "Strength"; body = "Who wins a tile two fighters step into."; return true;
-                case Watch: title = "Lights"; body = "Ground it shows you, through fog."; return true;
+                case Watch: title = "Grants vision"; body = "Ground it shows you, through fog."; return true;
                 case SeenThrough: title = "Line of sight"; body = "Whether you can see past this tile."; return true;
                 case Footing: title = "Footing"; body = "Whether a fighter can stand on this tile."; return true;
                 default: title = null; return false;
             }
         }
 
-        /// <summary>The eye, on a skill: ground revealed rather than a fighter's sight.</summary>
+        /// <summary>
+        /// The eye, on a skill: vision it grants rather than a fighter's own sight. "Grants
+        /// vision" and not "Lights", which is what the bolt does to get there and said nothing of
+        /// a bird - the two skills hand out the same thing, and their sentences name it the same way.
+        /// </summary>
         public const string Watch = "watch";
 
         /// <summary>The eye, on a tile: whether it can be seen past.</summary>

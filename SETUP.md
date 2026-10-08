@@ -2671,7 +2671,10 @@ second client, no App Id, no network. `MatchSim.Shot("name")` photographs the Ga
 can be watched whole. `MatchSim.Film("name", 0.3f, 0.5f, 0.7f)` photographs the *next playback* at
 those moments of its clock: a call from outside the editor takes longer to arrive than a playback
 takes to run, so anything that only exists for a third of a second - which is every effect on the
-board - could otherwise only be caught by luck. A change of text or layout has to be looked at this way: the How to Play
+board - could otherwise only be caught by luck. For a moment that has to be *held* rather than
+caught - an aim, a pop-up - raise `planningSeconds` to minutes before the muster, put the cursor
+where it is wanted with `SimAim(order, cell)`, and let the turn go with `SimEndPlanning()` when
+the photograph is taken. A change of text or layout has to be looked at this way: the How to Play
 pages do not shrink their text, and two of them ran on under the page buttons before anyone opened
 them.
 

@@ -432,6 +432,13 @@ It is the patch's edge and not an outline on each tile. The first version outlin
 which was a second range wash on a board that already has one while you aim. A side is drawn
 wherever the tile past it is not watched, the board's own edge included.
 
+**Its corners are rounded** (`birdWatchRound`, a fraction of a tile). A patch with its corners cut
+is a staircase when the line turns square at every step, and reads as the round thing it is meant
+to be when each turn is a quarter circle. The line is walked by the corners between tiles: it turns
+wherever an odd number of the four tiles round a corner are watched, each side stops short of a
+turn, and the turn is filled with five short strokes bending inside the one tile of the four that
+differs from the rest - the same curve whether the patch juts out there or is notched.
+
 ### Nothing to aim with once the match is over
 
 The world's rim and everything drawn to help give an order - ranges, the hover outline, the cursor,
@@ -1099,8 +1106,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
   `aimBadgeOffset`, `aimLabelScale`)
 - How far the blast footprint outshines the range wash it sits on → the **Board** object
   (`blastPreviewLift`, `blastPreviewBoost`)
-- How strong and how thick the line round a scouting bird's watched ground is → the **Board**
-  object (`birdWatchColor`, `birdWatchWidth`)
+- How strong, how thick and how rounded the line round a scouting bird's watched ground is → the
+  **Board** object (`birdWatchColor`, `birdWatchWidth`, `birdWatchRound`)
 - Ring colours, mist strength and burn range → the **Board** object in the Game scene
   (`outsideZoneStrength`, `outsideZoneBurn`, `zoneDoomedColor`).
 - How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`),

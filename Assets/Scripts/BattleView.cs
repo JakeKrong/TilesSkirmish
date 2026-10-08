@@ -140,6 +140,10 @@ namespace TilesSkirmish
         [Tooltip("How thick that line is, as a fraction of a tile.")]
         [Range(0.02f, 0.12f)] public float birdWatchWidth = 0.04f;
 
+        [Tooltip("How far each corner of that line is rounded off, as a fraction of a tile. 0 is the " +
+                 "square-cornered staircase; 0.5 leaves no straight run between two corners.")]
+        [Range(0f, 0.5f)] public float birdWatchRound = 0.4f;
+
         [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
                  "range highlight has already outlined, so it has to read as brighter, not fainter.")]
         [Range(0f, 1f)] public float blastPreviewLift = 0.5f;
@@ -1297,35 +1301,106 @@ namespace TilesSkirmish
             if (match.Birds.Count == 0 || match.Map == null) return;
 
             int localActor = match.LocalActorNumber;
+            int reach = match.BirdVisionFor(localActor);
             float thick = tileSize * birdWatchWidth;
-            float half = tileSize * 0.5f;
-
-            // Long enough to meet the next side at a corner rather than leave a notch there.
-            var across = new Vector2(tileSize + thick, thick);
-            var upright = new Vector2(thick, tileSize + thick);
+            float round = tileSize * birdWatchRound;
 
             for (int i = 0; i < match.Birds.Count; i++)
             {
                 BirdState bird = match.Birds[i];
                 if (bird.OwnerActor != localActor || StillInFlight(match, bird)) continue;
 
-                FogOfWar.CellsAround(match.Map, bird.Cell, match.BirdVisionFor(localActor), birdWatch);
-                for (int c = 0; c < birdWatch.Count; c++)
-                {
-                    int cell = birdWatch[c];
-                    int x = cell % width, y = cell / width;
-                    Vector3 at = CellToWorld(cell);
+                FogOfWar.CellsAround(match.Map, bird.Cell, reach, birdWatch);
 
-                    if (!Watched(x - 1, y))
-                        PaintAt(overlayRoot, BarSprite, ref used, at + new Vector3(-half, 0f), birdWatchColor, 1, upright, 0f);
-                    if (!Watched(x + 1, y))
-                        PaintAt(overlayRoot, BarSprite, ref used, at + new Vector3(half, 0f), birdWatchColor, 1, upright, 0f);
-                    if (!Watched(x, y - 1))
-                        PaintAt(overlayRoot, BarSprite, ref used, at + new Vector3(0f, -half), birdWatchColor, 1, across, 0f);
-                    if (!Watched(x, y + 1))
-                        PaintAt(overlayRoot, BarSprite, ref used, at + new Vector3(0f, half), birdWatchColor, 1, across, 0f);
+                // Walked by the corners between tiles rather than by the tiles: corner (x, y) is
+                // the bottom-left of tile (x, y), and a side of the patch runs from one corner to
+                // the next. Each side is cut short wherever the line turns, and the turn is filled
+                // with a quarter circle - a patch whose corners are cut reads as a staircase with
+                // square ones, and as the round thing it is meant to be with these.
+                int ox = bird.Cell % width, oy = bird.Cell / width;
+                for (int y = oy - reach; y <= oy + reach + 1; y++)
+                {
+                    for (int x = ox - reach; x <= ox + reach + 1; x++)
+                    {
+                        Vector3 here = CornerToWorld(x, y);
+                        bool turns = Turns(x, y);
+
+                        if (Watched(x, y - 1) != Watched(x, y))
+                            WatchSide(ref used, here, CornerToWorld(x + 1, y), turns, Turns(x + 1, y), round, thick);
+                        if (Watched(x - 1, y) != Watched(x, y))
+                            WatchSide(ref used, here, CornerToWorld(x, y + 1), turns, Turns(x, y + 1), round, thick);
+
+                        if (turns && round > 0f) WatchTurn(ref used, x, y, here, round, thick);
+                    }
                 }
             }
+        }
+
+        /// <summary>One side of the patch, stopping short of either end the line turns at.</summary>
+        void WatchSide(ref int used, Vector3 from, Vector3 to, bool turnsAtFrom, bool turnsAtTo, float round, float thick)
+        {
+            Vector3 along = (to - from).normalized;
+            if (turnsAtFrom) from += along * round;
+            if (turnsAtTo) to -= along * round;
+
+            WatchStroke(ref used, from, to, thick);
+        }
+
+        const int WatchTurnSteps = 5;
+
+        /// <summary>
+        /// The quarter circle at a corner where the line turns. It bends inside the one tile of
+        /// the four round the corner that differs from the other three - the watched one where the
+        /// patch juts out, the unwatched one where it is notched - which is the same curve either way.
+        /// </summary>
+        void WatchTurn(ref int used, int x, int y, Vector3 corner, float round, float thick)
+        {
+            int watched = (Watched(x - 1, y - 1) ? 1 : 0) + (Watched(x, y - 1) ? 1 : 0)
+                        + (Watched(x - 1, y) ? 1 : 0) + (Watched(x, y) ? 1 : 0);
+            bool alone = watched == 1;
+            int sx = 0, sy = 0;
+            for (int dy = -1; dy <= 0; dy++)
+            {
+                for (int dx = -1; dx <= 0; dx++)
+                {
+                    if (Watched(x + dx, y + dy) != alone) continue;
+                    sx = dx < 0 ? -1 : 1;
+                    sy = dy < 0 ? -1 : 1;
+                }
+            }
+
+            Vector3 centre = corner + new Vector3(sx * round, sy * round);
+            Vector3 last = corner + new Vector3(sx * round, 0f);
+            for (int step = 1; step <= WatchTurnSteps; step++)
+            {
+                float a = step / (float)WatchTurnSteps * Mathf.PI * 0.5f;
+                Vector3 next = centre + new Vector3(-sx * round * Mathf.Sin(a), -sy * round * Mathf.Cos(a));
+                WatchStroke(ref used, last, next, thick);
+                last = next;
+            }
+        }
+
+        void WatchStroke(ref int used, Vector3 from, Vector3 to, float thick)
+        {
+            Vector3 span = to - from;
+            float length = span.magnitude;
+            if (length <= 0.0001f) return;
+
+            PaintAt(overlayRoot, BarSprite, ref used, (from + to) * 0.5f, birdWatchColor, 1,
+                new Vector2(length, thick), Mathf.Atan2(span.y, span.x) * Mathf.Rad2Deg);
+        }
+
+        /// <summary>The bottom-left corner of tile (x, y), which need not be a tile on the board.</summary>
+        Vector3 CornerToWorld(int x, int y)
+        {
+            return transform.TransformPoint(new Vector3(
+                (x - width * 0.5f) * tileSize, (y - height * 0.5f) * tileSize, 0f));
+        }
+
+        /// <summary>Whether the patch's edge turns at this corner: an odd number of the four tiles round it are watched.</summary>
+        bool Turns(int x, int y)
+        {
+            return Watched(x - 1, y - 1) ^ Watched(x, y - 1) ^ Watched(x - 1, y) ^ Watched(x, y);
         }
 
         bool Watched(int x, int y)

@@ -443,6 +443,20 @@ round a corner are watched, each side stops short of a turn, and the turn is fil
 strokes bending inside the one tile of the four that differs from the rest - the same curve whether
 the patch juts out there or is notched.
 
+**A bird that is lost goes down rather than blinking out.** A dead bird is simply absent from the
+turn's payload, so it used to vanish on the first frame of the playback, before the blow that
+killed it had been thrown. `MatchController.BirdsLost` is the birds that were up when the turn
+began and are not after it - compared against the last payload's birds, not against `Birds`, which
+on the host is already the outcome when its own result arrives. `BattleView.RenderBirdFalls` draws
+each one hovering as before until the blows land (`hitFlashStart`), flushed like a struck fighter,
+then tumbling forward to its own shadow and fading by `t 0.94`. Shot down, taken by the mist and
+fallen with its Archer all play the same. A bird its owner *replaced* is not in the list - that
+one was called back, not killed - and still simply goes.
+
+It is seen by whoever can see the tile, and by its owner regardless: the owner's sight of that tile
+was the bird's own and leaves their fog with it, but they were watching through it when it was hit
+and the log tells them it fell in any case.
+
 ### Nothing to aim with once the match is over
 
 The world's rim and everything drawn to help give an order - ranges, the hover outline, the cursor,
@@ -1643,6 +1657,7 @@ gets a blast in its own colour without another branch in the renderer.
 | Slash | sweeps through 64 degrees at the target over t 0.32 - 0.72 |
 | Cleave arc | a tapered blade swept 90 degrees across the three struck tiles, t 0.18 - 0.78 |
 | Bird launch | flies straight to the scouted tile over t 0.08 - 0.68, mirrored to its heading but never rotated - a banking bird flying west would be upside down |
+| Bird lost | hovers until t 0.42, flushed as it is struck, tumbles forward to its shadow and fades by t 0.94 |
 | Blast | a white core snapping open at t 0.42, two shockwaves out to t 0.86, embers thrown clear, and fire on every covered tile burning down to smoke by t 0.94 |
 | Volley | the shot climbs away over t 0.04 - 0.20, then one arrow falls on each struck tile, landing over t 0.32 - 0.46 and standing in the ground until t 0.68 |
 | Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |

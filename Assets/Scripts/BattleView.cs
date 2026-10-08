@@ -687,6 +687,7 @@ namespace TilesSkirmish
             }
 
             RenderBirds(match, fog, ref used);
+            RenderBirdFalls(match, fog, ref used);
             RenderEffects(match, fog, ref used);
             RenderAftermath(match, fog, ref used);
 
@@ -1480,6 +1481,68 @@ namespace TilesSkirmish
                     ground + new Vector3(0f, tileSize * (birdAltitude + ride), 0f),
                     Color.white, 9,
                     new Vector2(tileSize * 0.60f * BirdFacing(match, bird), tileSize * 0.60f), 0f);
+            }
+        }
+
+        /// <summary>The beat by which a bird that was brought down has reached the ground and gone.</summary>
+        const float BirdDownBy = 0.94f;
+
+        /// <summary>
+        /// A bird lost this turn, going down: it hovers as it did until the blows land, is flushed
+        /// the way a struck fighter is, then tumbles to its own shadow and fades there.
+        ///
+        /// It is already out of <see cref="MatchController.Birds"/> when the playback starts, so
+        /// <see cref="RenderBirds"/> no longer draws it and this has to draw the hovering part too
+        /// - otherwise it vanished at the start of the beat and reappeared to die.
+        ///
+        /// Seen by whoever can see the tile, and by its owner regardless. The owner's sight of that
+        /// tile was the bird's own, and it is gone from their fog with the bird - but they were
+        /// watching through it when it was hit, and are told it fell in any case.
+        /// </summary>
+        void RenderBirdFalls(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (birdSprites == null || birdSprites.Length == 0) return;
+            if (match.Phase != MatchPhase.Resolving || match.BirdsLost.Count == 0) return;
+
+            int localActor = match.LocalActorNumber;
+            float k = Mathf.InverseLerp(hitFlashStart, BirdDownBy, match.BlowT);
+            if (k >= 1f) return;
+
+            float beats = Time.time * birdFlapRate;
+            bool struck = k > 0f;
+
+            // Wings beating until it is hit, and still once it is.
+            Sprite frame = birdSprites[struck ? 0 : FlapFrame(beats)];
+            float ride = struck ? 0f : Mathf.Sin(beats * Mathf.PI * 2f) * 0.05f;
+
+            // Falling, so slow off the top and fast into the ground; gone over the last third.
+            float height = birdAltitude * (1f - k * k) + ride;
+            float fade = 1f - Mathf.InverseLerp(0.65f, 1f, k);
+            Color body = Color.Lerp(struckTint, Color.white, Mathf.Clamp01(k * 4f));
+            if (!struck) body = Color.white;
+            body.a = fade;
+
+            for (int i = 0; i < match.BirdsLost.Count; i++)
+            {
+                BirdState bird = match.BirdsLost[i];
+                if (bird.OwnerActor != localActor && !fog.IsVisible(bird.Cell)) continue;
+
+                Vector3 ground = CellToWorld(bird.Cell);
+                float facing = BirdFacing(match, bird);
+
+                Color ring = bird.OwnerActor == localActor
+                    ? new Color(1f, 0.85f, 0.30f, 0.75f)
+                    : Ink.PlayerColor(bird.OwnerActor) * new Color(1f, 1f, 1f, 0.75f);
+                ring.a *= 1f - k;
+
+                PaintAt(overlayRoot, markerSprite, ref used, ground + new Vector3(0f, -tileSize * 0.10f, 0f),
+                    ring, 8, new Vector2(tileSize * 0.40f, tileSize * 0.17f), 0f);
+
+                // Turning over forwards, the way it was facing.
+                PaintAt(overlayRoot, frame, ref used,
+                    ground + new Vector3(0f, tileSize * height, 0f),
+                    body, 9,
+                    new Vector2(tileSize * 0.60f * facing, tileSize * 0.60f), -facing * k * 200f);
             }
         }
 

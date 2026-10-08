@@ -2071,8 +2071,8 @@ terrain, with "No cover" and "Passable" spelled out on nearly every tile of the 
 it read "30% cover, crossed or stood in", which is the rule stated correctly and four extra words on
 a line you read on every tile you point at. That the figure counts both ways is what the amber is
 already saying, and it is written out once here rather than on every hover. What else lies on the
-tile is a short line each: *In the mist*, *Relic - in 3 turns · +12 health, skills ready*,
-*Burning 4 · 2 turns left*.
+tile is a short line each: *In the mist*, *Relic - in 3 turns · +8 health, refresh skills*,
+*Burning [damage]4 ⌛2*.
 
 What the panel does *not* carry is the cover on the shot you are lining up. That reads on the board
 instead — see [Aiming reads on the board](#aiming-reads-on-the-board).
@@ -2262,6 +2262,10 @@ The header caption says which job it is doing — **TILE** with the coordinates 
 **SKILL** with the key that casts it, **PASSIVE** with *always on* when the pointer is on the
 passive tile, and **INSPECT** over *"Hover a tile or skill"* before any of them.
 It used to be scene text reading TILE whatever the panel held.
+
+Beside the skill's name is whether it can be cast: *ready*, or the turns it still has to cool with
+the clock that means cooldown everywhere else - *2 [clock] CD* (`BattleHUD.ReadyLabel`). It read
+*"ready in 2"*, the sheet's cooldown figure said a second way, in words, a line above the same clock.
 
 Above the rule are the skill's figures as icons on one line - **damage, reach, area, cooldown**,
 in that order for every skill, leaving out any the skill does not have. Below the rule is the

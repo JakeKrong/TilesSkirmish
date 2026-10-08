@@ -1138,7 +1138,7 @@ namespace TilesSkirmish
                 lines += "\n" + Ink.Loud(Ink.Relic, left <= 1 ? "Relic - end this turn here"
                              : "Relic - in " + left + " turns")
                          + Ink.Tint(Ink.Mute, "  ·  ") + Ink.Loud(Ink.Good, "+" + match.relicHeal)
-                         + Ink.Tint(Ink.Mute, " health, skills ready");
+                         + Ink.Tint(Ink.Mute, " health, refresh skills");
             }
 
             FireState fire = match.Fog == null || match.Fog.IsVisible(cell) ? match.FireAt(cell) : null;
@@ -1267,10 +1267,19 @@ namespace TilesSkirmish
             return ready ? Color.white : new Color(0.45f, 0.45f, 0.50f, 0.8f);
         }
 
+        /// <summary>
+        /// Whether the skill in a slot can be cast, beside its name in the inspector: "ready", or
+        /// the turns it still has to cool with the clock that means cooldown everywhere else -
+        /// "2 [clock] CD". It read "ready in 2", which was the sheet's cooldown figure said a
+        /// second way, in words, one line above the same clock.
+        /// </summary>
         static string ReadyLabel(UnitState unit, int slot)
         {
             int left = unit.Cooldowns[slot];
-            return left > 0 ? Ink.Tint(Ink.Warn, "ready in " + left) : Ink.Loud(Ink.Good, "ready");
+            if (left <= 0) return Ink.Loud(Ink.Good, "ready");
+
+            return Ink.Loud(Ink.Warn, left.ToString()) + " " + Ink.Tint(Ink.Warn, Glossary.Icon(Glossary.Cooldown))
+                   + Ink.Tint(Ink.Warn, " CD");
         }
 
         /// <summary>

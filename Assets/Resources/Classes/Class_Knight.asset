@@ -24,7 +24,7 @@ MonoBehaviour:
   Skills:
   - Name: Shield Wall
     Kind: 0
-    Text: Halve all damage taken this turn.
+    Text: Halves all damage taken this turn.
     Range: 0
     Radius: 0
     Shape: 0

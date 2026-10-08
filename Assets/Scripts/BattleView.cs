@@ -74,10 +74,10 @@ namespace TilesSkirmish
 
         [Tooltip("How solid the cup is drawn while ending the turn on its tile would not yet lift " +
                  "it. Low enough to read as not there yet beside the solid one it becomes.")]
-        [Range(0f, 1f)] public float relicUnripeAlpha = 0.38f;
+        [Range(0f, 1f)] public float relicUnripeAlpha = 0.24f;
 
         [Tooltip("How much of its light a relic stands in until then, as a fraction of the full pool.")]
-        [Range(0f, 1f)] public float relicUnripeLight = 0.5f;
+        [Range(0f, 1f)] public float relicUnripeLight = 0.3f;
 
         [Tooltip("The most a bank of haze over the mist is ever drawn at. It is weather on dead " +
                  "ground, and has to stay quieter than anything happening on live ground.")]
@@ -136,6 +136,10 @@ namespace TilesSkirmish
         [Tooltip("The line round the ground your own scouting bird is watching. Faint, and the gold " +
                  "of the bird's own ring - it says where the sight comes from, not where to aim.")]
         public Color birdWatchColor = new Color(1f, 0.85f, 0.30f, 0.30f);
+
+        [Tooltip("The line round the ground a Wayward Bolt lit, while its light lasts. The bolt's " +
+                 "purple, and fainter than the bird's: it is there for a turn.")]
+        public Color boltLightColor = new Color(0.74f, 0.56f, 1f, 0.24f);
 
         // The three below are ui_highlight's own measurements - its stroke, how far that sits in
         // from the tile's edge, and the turn of its corner - so the line round the patch is the
@@ -967,7 +971,7 @@ namespace TilesSkirmish
             // A dark plate behind the figure, because heavier strokes still share their colour
             // family with the range tint below them. The plate is contrast, not meaning, so it sits
             // outside Ink - the figure's colour is still what says "cover".
-            label.text = "<mark=#140C06D0 padding=\"6,6,2,2\">" + text + "</mark>";
+            label.text = "<mark=#140C06F0 padding=\"6,6,2,2\">" + text + "</mark>";
             label.transform.position = at;
             label.transform.localScale = Vector3.one * aimLabelScale;
         }
@@ -1304,45 +1308,72 @@ namespace TilesSkirmish
         /// </summary>
         void RenderBirdWatch(MatchController match, ref int used)
         {
-            if (match.Birds.Count == 0 || match.Map == null) return;
+            if (match.Map == null) return;
 
             int localActor = match.LocalActorNumber;
-            int reach = match.BirdVisionFor(localActor);
-            float thick = tileSize * birdWatchWidth;
-            float round = tileSize * birdWatchRound;
-            float inset = tileSize * birdWatchInset;
 
             for (int i = 0; i < match.Birds.Count; i++)
             {
                 BirdState bird = match.Birds[i];
                 if (bird.OwnerActor != localActor || StillInFlight(match, bird)) continue;
 
-                FogOfWar.CellsAround(match.Map, bird.Cell, reach, birdWatch);
+                OutlinePatch(match, bird.Cell, match.BirdVisionFor(localActor), birdWatchColor, ref used);
+            }
 
-                // Walked by the corners between tiles rather than by the tiles: corner (x, y) is
-                // the bottom-left of tile (x, y), and a side of the patch runs from one corner to
-                // the next, drawn a little inside the watched tile it belongs to - where that
-                // tile's own highlight would be. Each side is cut short wherever the line turns,
-                // and the turn is filled with a quarter circle.
-                int ox = bird.Cell % width, oy = bird.Cell / width;
-                for (int y = oy - reach; y <= oy + reach + 1; y++)
+            // The ground your Wayward Bolt lit, for as long as its light lasts: the same line in
+            // the bolt's own colour, and fainter, because it is gone in a turn where a bird stays.
+            // It is the same question - which of these tiles am I only seeing for now - and it
+            // waits for the stroke to land, as the bird's waits for the bird.
+            UnitState me = match.LocalUnit();
+            if (me == null || me.RevealTurns <= 0 || me.RevealCell < 0) return;
+            if (match.Phase == MatchPhase.Resolving && match.BlowT < BlastAt && CastBoltThisTurn(match, me)) return;
+
+            OutlinePatch(match, me.RevealCell, match.BoltLightFor(localActor), boltLightColor, ref used);
+        }
+
+        /// <summary>Whether the local fighter's bolt is the one being played, and so has not struck yet.</summary>
+        bool CastBoltThisTurn(MatchController match, UnitState me)
+        {
+            int index = match.Units.IndexOf(me);
+            if (match.TurnActions == null || index < 0 || index >= match.TurnActions.Length) return false;
+
+            SkillDef cast = ClassLibrary.Get(me.Class).SkillAt(ClassLibrary.SkillSlot((OrderType)match.TurnActions[index]));
+            return cast != null && cast.Kind == SkillKind.Bolt;
+        }
+
+        /// <summary>One line round everything within <paramref name="reach"/> of a tile - see <see cref="RenderBirdWatch"/>.</summary>
+        void OutlinePatch(MatchController match, int cell, int reach, Color colour, ref int used)
+        {
+            float thick = tileSize * birdWatchWidth;
+            float round = tileSize * birdWatchRound;
+            float inset = tileSize * birdWatchInset;
+            watchStroke = colour;
+
+            FogOfWar.CellsAround(match.Map, cell, reach, birdWatch);
+
+            // Walked by the corners between tiles rather than by the tiles: corner (x, y) is the
+            // bottom-left of tile (x, y), and a side of the patch runs from one corner to the
+            // next, drawn a little inside the watched tile it belongs to - where that tile's own
+            // highlight would be. Each side is cut short wherever the line turns, and the turn is
+            // filled with a quarter circle.
+            int ox = cell % width, oy = cell / width;
+            for (int y = oy - reach; y <= oy + reach + 1; y++)
+            {
+                for (int x = ox - reach; x <= ox + reach + 1; x++)
                 {
-                    for (int x = ox - reach; x <= ox + reach + 1; x++)
-                    {
-                        Vector3 here = CornerToWorld(x, y);
-                        int turn = TurnAt(x, y);
+                    Vector3 here = CornerToWorld(x, y);
+                    int turn = TurnAt(x, y);
 
-                        if (Watched(x, y - 1) != Watched(x, y))
-                            WatchSide(ref used, here, CornerToWorld(x + 1, y),
-                                new Vector3(0f, Watched(x, y) ? inset : -inset),
-                                round + inset * turn, round + inset * TurnAt(x + 1, y), turn, TurnAt(x + 1, y), thick);
-                        if (Watched(x - 1, y) != Watched(x, y))
-                            WatchSide(ref used, here, CornerToWorld(x, y + 1),
-                                new Vector3(Watched(x, y) ? inset : -inset, 0f),
-                                round + inset * turn, round + inset * TurnAt(x, y + 1), turn, TurnAt(x, y + 1), thick);
+                    if (Watched(x, y - 1) != Watched(x, y))
+                        WatchSide(ref used, here, CornerToWorld(x + 1, y),
+                            new Vector3(0f, Watched(x, y) ? inset : -inset),
+                            round + inset * turn, round + inset * TurnAt(x + 1, y), turn, TurnAt(x + 1, y), thick);
+                    if (Watched(x - 1, y) != Watched(x, y))
+                        WatchSide(ref used, here, CornerToWorld(x, y + 1),
+                            new Vector3(Watched(x, y) ? inset : -inset, 0f),
+                            round + inset * turn, round + inset * TurnAt(x, y + 1), turn, TurnAt(x, y + 1), thick);
 
-                        if (turn != 0) WatchTurn(ref used, x, y, here, turn, inset, round, thick);
-                    }
+                    if (turn != 0) WatchTurn(ref used, x, y, here, turn, inset, round, thick);
                 }
             }
         }
@@ -1405,7 +1436,7 @@ namespace TilesSkirmish
             float length = span.magnitude;
             if (length <= 0.0001f) return;
 
-            PaintAt(overlayRoot, BarSprite, ref used, (from + to) * 0.5f, birdWatchColor, 1,
+            PaintAt(overlayRoot, BarSprite, ref used, (from + to) * 0.5f, watchStroke, 1,
                 new Vector2(length, thick), Mathf.Atan2(span.y, span.x) * Mathf.Rad2Deg);
         }
 
@@ -1434,6 +1465,9 @@ namespace TilesSkirmish
         }
 
         readonly List<int> birdWatch = new List<int>();
+
+        /// <summary>The colour of the patch being outlined. Set by <see cref="OutlinePatch"/>.</summary>
+        Color watchStroke;
 
         /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.
@@ -2539,23 +2573,28 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Ground a blast left burning: a glow on the tile and three tongues of flame round its
-        /// edge, each flickering on its own hash.
+        /// Ground a blast left burning: a glow on the tile and two ragged rows of flame from one
+        /// edge of it to the other, each tongue flickering on its own hash.
         ///
-        /// Round the edge rather than in the middle, because the middle is where a fighter stands
-        /// and the fire is drawn under them - a flame over a unit hides the unit, which is the one
-        /// thing on a burning tile worth seeing. **Only on tiles the viewer can see**: a fire on
-        /// ground the fog is holding reports that ground, the same as the blast that lit it.
+        /// Rows that reach the tile's edges, because burning tiles lie side by side and the fire
+        /// is one thing: three tongues standing round the middle of each read as a candle per
+        /// tile, with clear ground between them, and not as ground you cannot stand on. The rows
+        /// sit behind and before where a fighter stands and are drawn under them - a flame over a
+        /// unit hides the unit, which is the one thing on a burning tile worth seeing. **Only on
+        /// tiles the viewer can see**: a fire on ground the fog is holding reports that ground,
+        /// the same as the blast that lit it.
         ///
         /// A fire lit this turn is in the state from the moment the turn resolves, a beat before
         /// the blast that lights it is drawn landing. <see cref="LitThisTurn"/> holds it back
         /// until then, for the reason a bird cast this turn is not drawn perched while it flies.
+        /// And one that went out this turn left the state at that same moment, a beat before its
+        /// last bite is drawn: <see cref="MatchController.FiresOut"/> keeps it burning until the
+        /// turn has been played, and it dies down over the end of it.
         /// </summary>
         void RenderFires(MatchController match, FogOfWar fog, ref int used)
         {
-            if (flameSprite == null || match.Fires.Count == 0) return;
+            if (flameSprite == null) return;
 
-            float time = Time.time;
             bool playing = match.Phase == MatchPhase.Resolving;
 
             for (int f = 0; f < match.Fires.Count; f++)
@@ -2564,35 +2603,102 @@ namespace TilesSkirmish
                 if (!fog.IsVisible(cell)) continue;
                 if (playing && match.BlowT < BlastAt && LitThisTurn(match, cell)) continue;
 
-                Vector3 centre = CellToWorld(cell);
-
                 // Guttering on its last turn, so "this goes out" can be read off the board.
-                float strength = match.Fires[f].Turns <= 1 ? 0.72f : 1f;
+                PaintFire(cell, match.Fires[f].Turns <= 1 ? 0.72f : 1f, ref used);
+            }
 
-                if (glowSprite != null)
-                    PaintAt(overlayRoot, glowSprite, ref used, centre,
-                        new Color(fireOuter.r, fireOuter.g, fireOuter.b,
-                            (0.30f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.5f, 0f);
+            if (!playing) return;
 
-                for (int tongue = 0; tongue < 3; tongue++)
+            for (int f = 0; f < match.FiresOut.Count; f++)
+            {
+                int cell = match.FiresOut[f];
+                if (!fog.IsVisible(cell)) continue;
+
+                // Lit again by this turn's blast: the old fire stands until the new one lands.
+                if (match.FireAt(cell) != null)
                 {
-                    float phase = Scatter(cell, 40 + tongue) * Mathf.PI * 2f;
-                    float flick = 0.5f + 0.5f * Mathf.Sin(time * (9f + tongue * 2.3f) + phase);
-                    float lean = Mathf.Sin(time * 5.1f + phase) * 9f;
-
-                    // Spread round the tile, and sat low, so each one stands on the ground.
-                    float around = (tongue / 3f + Scatter(cell, 43) * 0.33f) * Mathf.PI * 2f;
-                    Vector3 seat = centre + new Vector3(Mathf.Cos(around) * 0.30f,
-                        Mathf.Sin(around) * 0.22f - 0.06f, 0f) * tileSize;
-
-                    float size = tileSize * (0.34f + flick * 0.14f) * strength;
-                    Vector3 lift = new Vector3(0f, size * 0.42f, 0f);
-
-                    PaintAt(overlayRoot, flameSprite, ref used, seat + lift, fireOuter, 9,
-                        new Vector2(size * 0.82f, size), lean);
-                    PaintAt(overlayRoot, flameSprite, ref used, seat + lift * 0.78f, fireInner, 9,
-                        new Vector2(size * 0.44f, size * 0.60f), lean * 0.6f);
+                    if (match.BlowT < BlastAt) PaintFire(cell, 0.72f, ref used);
+                    continue;
                 }
+
+                PaintFire(cell, 0.72f * (1f - Mathf.InverseLerp(0.80f, 1f, match.BlowT)), ref used);
+            }
+        }
+
+        /// <summary>How many tongues each of a burning tile's three layers carries.</summary>
+        const int FireRow = 6;
+
+        /// <summary>
+        /// One tile of fire: a white-hot bed along the ground and three banks of flame standing
+        /// on it, each lower and paler than the one behind - dark red tips at the back, orange
+        /// through the middle, yellow licking up off the bed.
+        ///
+        /// A body of fire rather than flames. It began as three tongues round the tile and then
+        /// two rows of them, and both were a count of candles: what makes fire read as fire is
+        /// that it is brightest and unbroken at the bottom and only comes apart at the top. So
+        /// the tongues are wide enough to overlap into one mass and share a base that runs
+        /// nearly to both edges of the tile - nearly, so the fire sits on its own tile and does
+        /// not lick over the next, while tiles side by side still read as a single line of it.
+        /// </summary>
+        void PaintFire(int cell, float strength, ref int used)
+        {
+            if (strength <= 0.02f) return;
+
+            float time = Time.time;
+            Vector3 centre = CellToWorld(cell);
+            Vector3 foot = centre + new Vector3(0f, -0.34f, 0f) * tileSize;
+
+            if (glowSprite != null)
+            {
+                PaintAt(overlayRoot, glowSprite, ref used, centre,
+                    new Color(fireOuter.r, fireOuter.g, fireOuter.b,
+                        (0.36f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.6f, 0f);
+
+                // The bed: wide, flat and nearly white, under everything standing on it.
+                PaintAt(overlayRoot, glowSprite, ref used, foot + new Vector3(0f, 0.10f, 0f) * tileSize,
+                    new Color(1f, 0.93f, 0.66f, 0.85f * strength), 8,
+                    new Vector2(tileSize * 1.22f, tileSize * 0.46f), 0f);
+            }
+
+            for (int layer = 0; layer < 3; layer++)
+            {
+                // Back to front: tall and red, then orange, then short and yellow.
+                Color tint = layer == 0 ? new Color(0.86f, 0.17f, 0.05f, 0.92f) : layer == 1 ? fireOuter : fireInner;
+                float tall = layer == 0 ? 0.68f : layer == 1 ? 0.52f : 0.34f;
+
+                for (int tongue = 0; tongue < FireRow; tongue++)
+                {
+                    int key = layer * FireRow + tongue;
+                    float phase = Scatter(cell, 40 + key) * Mathf.PI * 2f;
+                    float flick = 0.5f + 0.5f * Mathf.Sin(time * (7f + Scatter(cell, 60 + key) * 7f) + phase);
+                    float lean = Mathf.Sin(time * 3.7f + phase) * 12f + (Scatter(cell, 100 + key) - 0.5f) * 14f;
+
+                    // Evenly along the tile and then shaken off the spot. Each layer is shifted
+                    // half a step against the one behind it, so a gap in one is a peak in the next.
+                    float along = (tongue + 0.5f + (layer % 2) * 0.5f - 0.25f
+                                   + (Scatter(cell, 50 + key) - 0.5f) * 0.7f) / FireRow - 0.5f;
+
+                    float height = tileSize * tall * (0.62f + Scatter(cell, 80 + key) * 0.38f)
+                                   * (0.78f + flick * 0.32f) * strength;
+                    float wide = tileSize * (0.27f + Scatter(cell, 120 + key) * 0.09f);
+
+                    PaintAt(overlayRoot, flameSprite, ref used,
+                        foot + new Vector3(along * tileSize * 0.90f, height * 0.42f, 0f), tint, 8 + (layer > 0 ? 1 : 0),
+                        new Vector2(wide, height), lean);
+                }
+            }
+
+            // Sparks going up off it. Each climbs on its own clock and is gone at the top.
+            if (glowSprite == null) return;
+            for (int spark = 0; spark < 3; spark++)
+            {
+                float life = Mathf.Repeat(time * (0.55f + Scatter(cell, 90 + spark) * 0.35f) + Scatter(cell, 93 + spark), 1f);
+                Vector3 at = centre + new Vector3((Scatter(cell, 96 + spark) - 0.5f) * 0.8f
+                    + Mathf.Sin(time * 3f + spark) * 0.04f, -0.1f + life * 0.85f, 0f) * tileSize;
+
+                PaintAt(overlayRoot, glowSprite, ref used, at,
+                    new Color(fireInner.r, fireInner.g, fireInner.b, (1f - life) * 0.9f * strength), 9,
+                    tileSize * 0.09f, 0f);
             }
         }
 
@@ -2668,16 +2774,20 @@ namespace TilesSkirmish
 
             // Quicker as it nears, and steady once it can be taken: the pulse is the countdown
             // for anyone not reading the number.
-            float rate = left <= 0 ? 2.2f : left == 1 ? 7f : left == 2 ? 4f : 2.6f;
-            float beat = 0.5f + 0.5f * Mathf.Sin(time * rate);
-            float alive = 1f - leaving;
-
-            // Whether ending this turn on its tile would lift it. Until then it is a place being
-            // pointed out rather than a thing to take, and it is drawn as one: the cup a ghost
-            // of itself and its light held down. On the turn it can be had, both come up full -
-            // a change of state on the board, for anyone not reading the number beside it.
-            bool ready = left <= 1;
+            // Whether it is lying there to be taken. Until then it is a place being pointed out
+            // rather than a thing to take, and it is drawn as one: the cup a ghost of itself and
+            // its light held down. That lasts through the turn its count reads 1, too. Ending
+            // that turn on its tile does lift it, and it came up solid for that turn once - which
+            // read as a relic you could already have, a turn before anyone could.
+            bool ready = left <= 0;
             float ripe = ready ? 1f : relicUnripeLight;
+
+            // Held dead steady until then. It used to pulse the whole time, quicker as the turn
+            // neared, and a ghost that brightens and dims reads as one that is coming and going -
+            // the number over it is the countdown, and the one change is the one that matters.
+            const float rate = 2.2f;
+            float beat = ready ? 0.5f + 0.5f * Mathf.Sin(time * rate) : 0.5f;
+            float alive = 1f - leaving;
 
             Color light = relicLight;
 
@@ -2702,7 +2812,7 @@ namespace TilesSkirmish
             float rise = taken ? leaving * 0.9f : 0f;
             // The cup fills about half its sprite, so a tile's worth of sprite is half a tile of
             // cup - which is the size a fighter's head is, and about the least that reads.
-            float cupSize = tileSize * (ready ? 1.0f : 0.86f) * (1f + (left == 1 ? beat * 0.08f : 0f));
+            float cupSize = tileSize * (ready ? 1.0f : 0.86f) * (1f + (ready ? beat * 0.04f : 0f));
 
             PaintAt(overlayRoot, relicSprite, ref used,
                 ground + new Vector3(0f, tileSize * (RelicHeight + bob + rise), 0f),

@@ -97,6 +97,7 @@ public static class TilesSkirmishSetup
         PaintField();
         PaintBird();
         PaintIcons();
+        GlyphSheet.Build();
 
         // Not painted - hand-authored art that only needs its import settings enforced.
         ImportSkillArt();
@@ -1726,13 +1727,51 @@ public static class TilesSkirmishSetup
         // the shape people recognise, and it is what makes the bulge read as a bulge instead of as
         // a thick elbow. The upper arm is drawn deliberately thinner than the bicep for the same
         // reason - both at one width and the silhouette is just a bent pipe.
+        //
+        // Only a little thinner, though. The bicep was once a ball as wide as the whole arm is
+        // long, and at 22px the icon was a balloon with a fist on it: the bulge is a rise along
+        // the top of the upper arm now, lower than the forearm is thick, with clear space
+        // between it and the fist. Thinner again than this and it stops being an arm at all -
+        // a bent pipe, which is what the note above warns of.
         var strength = new Canvas2D(TileSize);
-        strength.Capsule(-0.84f, -0.48f, 0.38f, -0.56f, 0.150f, w);          // upper arm
-        strength.Ellipse(-0.08f, -0.14f, 0.42f, 0.34f, w);                   // the bicep itself
-        strength.Ellipse(0.38f, -0.54f, 0.175f, 0.175f, w);                  // elbow
-        strength.Capsule(0.38f, -0.54f, 0.28f, 0.32f, 0.160f, w);            // forearm, folded back
-        strength.Ellipse(0.24f, 0.52f, 0.25f, 0.23f, w);                     // fist
-        strength.Ellipse(-0.02f, 0.44f, 0.11f, 0.14f, w);                    // thumb
+        strength.Capsule(-0.80f, -0.50f, 0.42f, -0.54f, 0.150f, w);          // upper arm
+        strength.Ellipse(-0.14f, -0.30f, 0.36f, 0.27f, w);                   // the bicep itself
+        strength.Ellipse(0.42f, -0.54f, 0.170f, 0.170f, w);                  // elbow
+        strength.Capsule(0.42f, -0.54f, 0.27f, 0.28f, 0.150f, w);            // forearm, folded back
+        strength.Ellipse(0.21f, 0.50f, 0.25f, 0.23f, w);                     // fist
+        strength.Ellipse(-0.03f, 0.44f, 0.10f, 0.12f, w);                    // thumb
+
+        // Area: nine tiles. The ground a skill covers is counted in tiles and nothing else on the
+        // sheet is a grid, so the grid is the picture.
+        var area = new Canvas2D(TileSize);
+        for (int gy = -1; gy <= 1; gy++)
+            for (int gx = -1; gx <= 1; gx++)
+            {
+                float cx = gx * 0.58f, cy = gy * 0.58f, h = 0.21f;
+                area.Polygon(new[]
+                {
+                    new Vector2(cx - h, cy - h), new Vector2(cx + h, cy - h),
+                    new Vector2(cx + h, cy + h), new Vector2(cx - h, cy + h),
+                }, w);
+            }
+
+        // Cover: a shield, solid. What stands between you and a shot.
+        var cover = new Canvas2D(TileSize);
+        cover.Polygon(new[]
+        {
+            new Vector2(-0.64f, 0.78f), new Vector2(0.64f, 0.78f), new Vector2(0.64f, 0.02f),
+            new Vector2(0.36f, -0.52f), new Vector2(0f, -0.86f), new Vector2(-0.36f, -0.52f),
+            new Vector2(-0.64f, 0.02f),
+        }, w);
+
+        // Tick: the mark in a ticked box. Short stroke down, long stroke up.
+        var tick = new Canvas2D(TileSize);
+        tick.Capsule(-0.62f, -0.06f, -0.22f, -0.52f, 0.13f, w);
+        tick.Capsule(-0.22f, -0.52f, 0.66f, 0.56f, 0.13f, w);
+
+        Encode("icon_tick", TileSize, tick.Pixels, TileSize);
+        Encode("icon_area", TileSize, area.Pixels, TileSize);
+        Encode("icon_cover", TileSize, cover.Pixels, TileSize);
 
         return new[]
         {

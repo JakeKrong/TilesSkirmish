@@ -29,6 +29,10 @@ namespace TilesSkirmish
         public Button addBotButton;
         public Button removeBotButton;
 
+        [Tooltip("Fill every empty seat with a bot at the muster. Ticked unless the room says otherwise; " +
+                 "seating bots by hand is for when it is not.")]
+        public Toggle fillBotsToggle;
+
         [Header("Top bar")]
         public TMP_Text turnText;
         public Image timerFill;
@@ -175,6 +179,7 @@ namespace TilesSkirmish
             if (forfeitButton != null) forfeitButton.onClick.AddListener(Leave);
             if (addBotButton != null) addBotButton.onClick.AddListener(AddBot);
             if (removeBotButton != null) removeBotButton.onClick.AddListener(RemoveBot);
+            if (fillBotsToggle != null) fillBotsToggle.onValueChanged.AddListener(SetFill);
 
             moveButton.onClick.AddListener(delegate { PickOrder(OrderType.Move); });
             attackButton.onClick.AddListener(delegate { PickOrder(OrderType.Attack); });
@@ -352,6 +357,7 @@ namespace TilesSkirmish
             if (forfeitButton == null) missing.Add("forfeitButton");
             if (addBotButton == null) missing.Add("addBotButton");
             if (removeBotButton == null) missing.Add("removeBotButton");
+            if (fillBotsToggle == null) missing.Add("fillBotsToggle");
             if (matchSummaryText == null) missing.Add("matchSummaryText");
             if (matchStatsText == null) missing.Add("matchStatsText");
             if (terrainIcons == null || terrainIcons.Length == 0) missing.Add("terrainIcons");
@@ -394,7 +400,8 @@ namespace TilesSkirmish
 
         void RemoveBot()
         {
-            if (!PhotonNetwork.InRoom || BotRoster.Count(PhotonNetwork.CurrentRoom) == 0)
+            if (!PhotonNetwork.InRoom || BotRoster.Fills(PhotonNetwork.CurrentRoom)
+                || BotRoster.Read(PhotonNetwork.CurrentRoom).Length == 0)
             {
                 AudioBank.PlayUiCancel();
                 return;
@@ -403,6 +410,35 @@ namespace TilesSkirmish
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
             AudioBank.PlayUiCancel();
             BotRoster.RemoveLast(PhotonNetwork.CurrentRoom);
+        }
+
+        /// <summary>
+        /// A roster line at under a quarter of its strength. Every colour in it is given the alpha, because a colour
+        /// tag sets all four channels and would put back what an alpha tag before it took away.
+        /// Ink's colours are six digits, so the two more go straight after them.
+        /// </summary>
+        static string Dimmed(string line)
+        {
+            const string open = "<color=#";
+            var dim = new StringBuilder(line);
+            for (int at = line.LastIndexOf(open, System.StringComparison.Ordinal); at >= 0;
+                 at = at > 0 ? line.LastIndexOf(open, at - 1, System.StringComparison.Ordinal) : -1)
+                dim.Insert(at + open.Length + 6, "38");
+            return dim.ToString();
+        }
+
+        /// <summary>
+        /// The checkbox, by a click or by its key. It writes the room property and nothing else:
+        /// the tick itself is set from the room when the server echoes it back, like the roster,
+        /// so two people clicking at once both end up looking at what the room actually holds.
+        /// </summary>
+        void SetFill(bool on)
+        {
+            if (!PhotonNetwork.InRoom) return;
+
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            if (on) AudioBank.PlayUiConfirm(); else AudioBank.PlayUiCancel();
+            BotRoster.SetFill(PhotonNetwork.CurrentRoom, on);
         }
 
         /// <summary>How long the "-1" beside the alive count stays up, and how much of that is the fade.</summary>
@@ -550,6 +586,10 @@ namespace TilesSkirmish
                 {
                     RemoveBot();
                 }
+                else if (Input.GetKeyDown(KeyCode.F) && PhotonNetwork.InRoom)
+                {
+                    SetFill(!BotRoster.Fills(PhotonNetwork.CurrentRoom));
+                }
                 return;
             }
 
@@ -605,7 +645,7 @@ namespace TilesSkirmish
             Room room = PhotonNetwork.CurrentRoom;
             builder.AppendLine((RoomCode.IsPrivate(room) ? Ink.Tint(Ink.Mute, "Private room ") : string.Empty)
                                + Ink.Loud(Ink.Warn, room.Name)
-                               + Ink.Tint(Ink.Mute, "  (" + BotRoster.Combatants(room) + "/" + room.MaxPlayers + "):"));
+                               + Ink.Tint(Ink.Mute, "  (" + BotRoster.Combatants(room) + "/" + BotRoster.Seats + "):"));
 
             Player[] players = PhotonNetwork.PlayerList;
             for (int i = 0; i < players.Length; i++)
@@ -630,17 +670,31 @@ namespace TilesSkirmish
             }
             // Bots after the players, in the order they will be seated - and so in the order they
             // stand down if a late human needs the seat.
-            string bots = BotRoster.Read(room);
+            //
+            // The roster is every seat in the hall, so what the muster will be can be read off
+            // it. Bots the hall is seating for itself are listed like the ones seated by hand,
+            // but dimmed: they are there because nobody is, and stand down for whoever arrives.
+            // A seat nothing will fill says so, rather than leaving the list to end early and
+            // the reader to wonder whether the hall is waiting for someone.
+            bool fills = BotRoster.Fills(room);
+            string bots = BotRoster.Muster(room);
             for (int i = 0; i < bots.Length; i++)
-                builder.AppendLine("  " + Ink.Loud(Ink.Cool, BotRoster.NickFor(i))
-                                   + Ink.Tint(Ink.Mute, "  -  " + ClassLibrary.Get(BotRoster.ClassAt(bots, i)).Name));
+            {
+                string line = "  " + Ink.Loud(Ink.Cool, BotRoster.NickFor(i))
+                              + Ink.Tint(Ink.Mute, "  -  " + ClassLibrary.Get(BotRoster.ClassAt(bots, i)).Name);
+                builder.AppendLine(fills ? Dimmed(line) : line);
+            }
+
+            for (int seat = room.PlayerCount + bots.Length; seat < BotRoster.Seats; seat++)
+                builder.AppendLine(Dimmed("  " + Ink.Tint(Ink.Mute, "- empty slot -")));
 
             rosterText.text = builder.ToString();
 
             bool enough = BotRoster.Combatants(room) >= 2;
             startButton.interactable = enough;
+            if (fillBotsToggle != null) fillBotsToggle.SetIsOnWithoutNotify(fills);
             if (addBotButton != null) addBotButton.interactable = BotRoster.CanAdd(room);
-            if (removeBotButton != null) removeBotButton.interactable = bots.Length > 0;
+            if (removeBotButton != null) removeBotButton.interactable = !fills && bots.Length > 0;
 
             // No key hints here, as in the lobby: the keys still work, the hall just doesn't list them.
             startHintText.text = enough
@@ -785,22 +839,16 @@ namespace TilesSkirmish
             inspectTerrainIcon.enabled = skill.Icon != null;
             inspectTerrainText.text = Ink.Bold(skill.Name) + "   " + ReadyLabel(me, slot);
 
-            // The numbers above the rule, one per line in the order every skill gives them, and the
-            // description below it - the same two pieces the character sheet shows, so the lobby
-            // and the battle cannot describe one skill in two different shapes.
-            inspectTraitsText.text = skill.Summary("\n");
-
-            builder.Length = 0;
-            builder.Append(Ink.Tint(Ink.Mute, skill.Details()));
-            if (skill.Cooldown > 0)
-                builder.Append((builder.Length > 0 ? "\n" : string.Empty)
-                               + Ink.Tint(Ink.Mute, "Recharges over ")
-                               + Ink.Loud(Ink.Warn, skill.Cooldown.ToString())
-                               + Ink.Tint(Ink.Mute, skill.Cooldown == 1 ? " turn." : " turns."));
+            // The figures above the rule, in the order every skill gives them, and the description
+            // below it - the same two pieces the character sheet shows, so the lobby and the
+            // battle cannot describe one skill in two different shapes. One difference: this
+            // panel is what pointing at a skill gets you, so nothing in it can be pointed at in
+            // turn, and a rule the sheet only names is written out here.
+            inspectTraitsText.text = Unlinked(skill.Summary());
 
             inspectUnitIcon.enabled = false;
             ShowStatRow(false);
-            inspectUnitText.text = builder.ToString();
+            inspectUnitText.text = Ink.Tint(Ink.Mute, Unlinked(skill.Details(true)));
         }
 
         /// <summary>
@@ -825,7 +873,16 @@ namespace TilesSkirmish
 
             inspectUnitIcon.enabled = false;
             ShowStatRow(false);
-            inspectUnitText.text = Ink.Tint(Ink.Mute, def.PassiveText());
+            inspectUnitText.text = Ink.Tint(Ink.Mute, Unlinked(def.PassiveText()));
+        }
+
+        /// <summary>
+        /// A description without its underlines. An underline says "ask me", and in the lobby a
+        /// pop-up answers; nothing answers here, where the reach is drawn on the board instead.
+        /// </summary>
+        static string Unlinked(string text)
+        {
+            return text.Replace("<u>", string.Empty).Replace("</u>", string.Empty);
         }
 
         /// <summary>
@@ -1027,7 +1084,7 @@ namespace TilesSkirmish
             {
                 inspectTerrainIcon.enabled = false;
                 inspectTerrainText.text = Ink.Loud(Ink.Mute, "Unscouted");
-                inspectTraitsText.text = Ink.Tint(Ink.Mute, "You have not seen this ground.") + FieldLines(cell);
+                inspectTraitsText.text = Ink.Tint(Ink.Mute, "Not seen yet.") + FieldLines(cell);
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
 
@@ -1043,7 +1100,7 @@ namespace TilesSkirmish
             inspectTerrainText.text = Ink.Bold(TerrainLibrary.Name(terrain));
 
             builder.Length = 0;
-            builder.Append(TerrainLibrary.Traits(terrain));
+            builder.Append(TerrainLibrary.Traits(terrain, "  "));
 
             // Only the exception is worth a line. Safe ground is almost the whole board almost all
             // of the time, and a row that says "normal" on nearly every tile teaches a player to
@@ -1051,7 +1108,7 @@ namespace TilesSkirmish
             if (!match.IsInZone(cell))
             {
                 builder.AppendLine();
-                builder.Append(Ink.Loud(Ink.Bad, "In the mists - takes damage"));
+                builder.Append(Ink.Loud(Ink.Bad, "In the mist"));
             }
             builder.Append(FieldLines(cell));
             inspectTraitsText.text = builder.ToString();
@@ -1078,21 +1135,20 @@ namespace TilesSkirmish
             if (match.Relic != null && match.Relic.Present && match.Relic.Cell == cell)
             {
                 int left = match.RelicTurnsLeft;
-                lines += "\n" + Ink.Loud(Ink.Relic, left <= 0 ? "Relic - end a turn here to take it"
-                             : left == 1 ? "Relic - taken by whoever stands here as this turn ends"
-                             : "Relic - can be taken in " + left + " turns")
-                         + "\n" + Ink.Tint(Ink.Mute, "Gives ") + Ink.Loud(Ink.Good, "+" + match.relicHeal)
-                         + Ink.Tint(Ink.Mute, " health, past your limit, and readies every skill");
+                lines += "\n" + Ink.Loud(Ink.Relic, left <= 1 ? "Relic - end this turn here"
+                             : "Relic - in " + left + " turns")
+                         + Ink.Tint(Ink.Mute, "  ·  ") + Ink.Loud(Ink.Good, "+" + match.relicHeal)
+                         + Ink.Tint(Ink.Mute, " health, skills ready");
             }
 
             FireState fire = match.Fog == null || match.Fog.IsVisible(cell) ? match.FireAt(cell) : null;
             if (fire != null)
             {
                 bool yours = MatchController.IsFriendly(fire.OwnerActor, match.LocalActorNumber);
-                lines += "\n" + Ink.Loud(yours ? Ink.Warn : Ink.Bad, yours ? "Your fire - " : "Burning - ")
-                         + Ink.Loud(Ink.Bad, fire.Damage.ToString())
-                         + Ink.Tint(Ink.Mute, (yours ? " to any enemy ending a turn here" : " if you end a turn here")
-                                              + (fire.Turns <= 1 ? ", then it is out" : ", " + fire.Turns + " turns left"));
+                lines += "\n" + Ink.Loud(yours ? Ink.Warn : Ink.Bad, yours ? "Your fire" : "Burning")
+                         + "  " + Glossary.Stat(Glossary.Damage, Ink.Bad, fire.Damage.ToString())
+                         + Ink.Tint(Ink.Mute, yours ? " to enemies" : string.Empty)
+                         + Ink.Tint(Ink.Mute, "  ·  " + (fire.Turns <= 1 ? "last turn" : fire.Turns + " turns left"));
             }
 
             return lines;
@@ -1120,7 +1176,7 @@ namespace TilesSkirmish
                 inspectUnitIcon.enabled = false;
                 ShowStatRow(false);
                 inspectUnitText.text = match.Fog != null && !match.Fog.IsVisible(cell)
-                    ? Ink.Tint(Ink.Warn, "Out of sight - anything could be here.")
+                    ? Ink.Tint(Ink.Warn, "Out of sight.")
                     : Ink.Tint(Ink.Mute, "No one here.");
                 return;
             }

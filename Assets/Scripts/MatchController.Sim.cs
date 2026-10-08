@@ -37,6 +37,7 @@ namespace TilesSkirmish
             if (Birds == null) Birds = new List<BirdState>();
             if (Relic == null) Relic = new RelicState();
             if (Fires == null) Fires = new List<FireState>();
+            if (FiresOut == null) FiresOut = new List<int>();
             if (HighlightCells == null) HighlightCells = new List<int>();
             if (HitCells == null) HitCells = new List<int>();
 
@@ -52,6 +53,7 @@ namespace TilesSkirmish
             Units.Clear();
             Birds.Clear();
             Fires.Clear();
+            FiresOut.Clear();
             Relic.Cell = -1;
             submittedOrders.Clear();
             bots.Forget();

@@ -85,8 +85,24 @@ public static class MatchSim
         return Photon.Pun.PhotonNetwork.CreateRoom("OFFLINE", new Photon.Realtime.RoomOptions
         {
             MaxPlayers = RoomCode.MaxPlayers,
-            CustomRoomProperties = new ExitGames.Client.Photon.Hashtable { { BotRoster.RoomKey, bots } },
+            // Seated by hand, or the hall would fill every seat and ignore the roster asked for.
+            CustomRoomProperties = new ExitGames.Client.Photon.Hashtable
+            {
+                { BotRoster.RoomKey, bots }, { BotRoster.FillKey, false },
+            },
         });
+    }
+
+    /// <summary>
+    /// Who the current room is letting in and who it holds, for checking the hall's door from a
+    /// snippet - which cannot name Photon's types to ask for itself.
+    /// </summary>
+    public static string Door()
+    {
+        Photon.Realtime.Room room = Photon.Pun.PhotonNetwork.CurrentRoom;
+        if (room == null) return "no room";
+        return (room.IsOpen ? "open" : "closed") + ", admits " + room.MaxPlayers + " players, holds "
+               + room.PlayerCount + ", fill " + BotRoster.Fills(room) + ", by hand '" + BotRoster.Read(room) + "'";
     }
 
     /// <summary>

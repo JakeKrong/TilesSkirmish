@@ -111,11 +111,22 @@ namespace TilesSkirmish
             switch (Passive)
             {
                 case PassiveKind.Cleave:
-                    return "Every attack sweeps the three tiles facing the target, striking each for "
-                           + Ink.Loud(Ink.Bad, AttackDamage.ToString()) + ".";
+                    return "Attacks strike a "
+                           + Ink.Loud(Ink.Warn, "<link=\"shape:" + Glossary.Sweep + ":1\"><u>sweep</u></link>")
+                           + " of three tiles for " + Ink.Loud(Ink.Bad, AttackDamage.ToString()) + " each.";
                 default:
                     return string.Empty;
             }
+        }
+
+        /// <summary>
+        /// The basic attack's two figures, as every skill gives its own. One place for it because
+        /// the sheet and the guide's roster both show it.
+        /// </summary>
+        public string AttackSummary(string separator = "   ")
+        {
+            return Glossary.Stat(Glossary.Damage, Ink.Bad, AttackDamage.ToString()) + separator
+                   + SkillDef.ReachStat(AttackRange);
         }
 
         /// <summary>How many skill slots this class actually fills.</summary>

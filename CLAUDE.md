@@ -69,6 +69,7 @@ always safe:
 | Menu item | Source | Does |
 | --- | --- | --- |
 | `Regenerate Art and Audio` | `TilesSkirmishSetup.cs`, `SoundDesign.cs` | Repaints every sprite in `Assets/Art`, re-synthesises the WAVs in `Assets/Audio` |
+| `Build Glyph Sheet` | `GlyphSheet.cs` | Packs the icons descriptions draw inline into the TMP sprite asset under `Resources/Sprite Assets` - the last step of the regeneration, and rerun after changing `Glossary.Icons` |
 | `Wire Audio Bank` | `SoundDesign.cs` | Points `AudioBank` in both scenes at every clip - run after adding one |
 | `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
 | `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet, whose parts live in a body that scrolls inside its frame - add new sheet rows there, then rerun `Rebuild Portrait Layout` |
@@ -77,7 +78,7 @@ always safe:
 | `Rebuild How To Play` | `UiBuilder.cs` | The ten-page guide and the lobby button that raises it; copies the Match object's turn, heal and mist figures into the lobby - rerun after changing them |
 | `Render Guide Pictures` | `GuidePictures.cs` | Photographs the board for the guide into `Assets/Art/Guide` - rerun after regenerating art |
 | `Rebuild Result Summary` | `UiBuilder.cs` | The match record in the result screen's corner |
-| `Rebuild Hall Bot Buttons` | `UiBuilder.cs` | Add / Remove a Bot beside the hall's roster |
+| `Rebuild Hall Bot Buttons` | `UiBuilder.cs` | The fill-with-bots checkbox and Add / Remove a Bot beside the hall's roster |
 | `Rebuild Menu Buttons` | `UiBuilder.cs` | Captions and colours of the lobby and hall buttons |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
 | `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` / `BattleView` fields by path |
@@ -137,7 +138,8 @@ battle log and the HUD, so a colour means the same thing everywhere.
 
 **Derive descriptions from the numbers the simulation reads.** The tile inspector's trait list is
 built from the `TerrainLibrary` predicates; the character sheet's attack, skill and passive rows are
-built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`. Only
+built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`, and the sentence
+behind an underlined word is written by the clause that names it (`Glossary.Term`). Only
 `ExtraAbilities` is authored prose, and nothing reads it during a turn. Don't add a parallel
 description table.
 

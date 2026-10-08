@@ -279,7 +279,10 @@ public static partial class UiBuilder
         rec.Put(roster, "Roster", 22f, -43f, PortraitReference.x - Gutter * 2f - 44f, rosterHeight - 56f, top, top);
 
         float half = (PortraitReference.x - Gutter * 3f) * 0.5f;
-        float botsY = -(rosterTop + rosterHeight + 12f);
+        // The checkbox on a row of its own under the roster, then the two buttons it governs.
+        float fillY = -(rosterTop + rosterHeight + 10f);
+        rec.Put(hall, "FillBotsToggle", Gutter, fillY, PortraitReference.x - Gutter * 2f, 46f, top, top);
+        float botsY = fillY - 52f;
         rec.Put(hall, "AddBotButton", Gutter, botsY, half, 46f, top, top);
         rec.Put(hall, "RemoveBotButton", -Gutter, botsY, half, 46f, topRight, topRight);
         rec.Put(hall.Find("AddBotButton"), "Label", 0f, 0f, -16f, -6f, Vector2.zero, Vector2.one);

@@ -31,7 +31,7 @@ namespace TilesSkirmish
         [Tooltip("The planning window once every unit still standing is a bot. Nobody left alive " +
                  "is choosing anything, and the fallen are only watching - five seconds of an idle " +
                  "board between every turn made the end of a match a wait.")]
-        public float botsOnlyPlanningSeconds = 1.5f;
+        public float botsOnlyPlanningSeconds = 1f;
 
         [Tooltip("Added to the first turn's planning window only. Nobody has seen the map before " +
                  "the horns sound, and five seconds to read the ground, find everyone in sight and " +
@@ -93,6 +93,18 @@ namespace TilesSkirmish
 
         /// <summary>Ground left burning by a blast. See ResolveFires.</summary>
         public List<FireState> Fires { get; private set; }
+
+        /// <summary>
+        /// Tiles whose fire went out in the turn now playing, or was lit over by a new blast. The
+        /// state that arrives with a turn is the state after it, so a fire on its last turn was
+        /// already gone from <see cref="Fires"/> while its last bite was still being played - it
+        /// blinked out a second before the burn it dealt. The view draws these until the turn is
+        /// over, for the reason it draws a lifted relic where it lay.
+        /// </summary>
+        public List<int> FiresOut { get; private set; }
+
+        /// <summary>Set where the turn was resolved, so applying its result does not work <see cref="FiresOut"/> out again from a list already changed.</summary>
+        bool firesOutNoted;
 
         public FogOfWar Fog { get; private set; }
         public int TurnNumber { get; private set; }
@@ -398,6 +410,7 @@ namespace TilesSkirmish
             Birds = new List<BirdState>();
             Relic = new RelicState();
             Fires = new List<FireState>();
+            FiresOut = new List<int>();
             RelicGoneFrom = -1;
             RelicTakenBy = -1;
             HighlightCells = new List<int>();
@@ -428,6 +441,32 @@ namespace TilesSkirmish
         {
             // Only reached when the join landed after this scene had already loaded.
             hud.Refresh();
+        }
+
+        /// <summary>
+        /// Who the room lets in, kept by the host: nobody while a match is being fought, and
+        /// otherwise as many players as there are seats no hand-seated bot has taken
+        /// (<see cref="BotRoster.DoorFor"/>).
+        ///
+        /// A hall used to stay open through its match, and whoever walked in watched somebody
+        /// else's game until it ended. Closed, Photon answers the knock with GameClosed and the
+        /// lobby walks on to the next hall, which is the answer it already gave a full one.
+        ///
+        /// Asked every frame rather than at each moment that could change the answer - the
+        /// muster, the result, a bot seated, the box ticked, a host replaced. Both are one
+        /// comparison against what the room already holds, and the list of moments is exactly
+        /// the kind that grows a sixth entry nobody remembers to add here.
+        /// </summary>
+        void KeepTheDoor()
+        {
+            if (!PhotonNetwork.InRoom || !PhotonNetwork.IsMasterClient) return;
+
+            Room room = PhotonNetwork.CurrentRoom;
+            bool open = Phase == MatchPhase.Waiting || Phase == MatchPhase.Finished;
+            if (room.IsOpen != open) room.IsOpen = open;
+
+            int door = BotRoster.DoorFor(room);
+            if (room.MaxPlayers != door) room.MaxPlayers = door;
         }
 
         /// <summary>
@@ -471,6 +510,8 @@ namespace TilesSkirmish
 
         void Update()
         {
+            KeepTheDoor();
+
             if (Phase != MatchPhase.Resolving && Phase != MatchPhase.Planning) return;
             if (!PhotonNetwork.InRoom) return;
 
@@ -1647,8 +1688,8 @@ namespace TilesSkirmish
         void BeginMatch()
         {
             Player[] players = PhotonNetwork.PlayerList;
-            string botClasses = BotRoster.Read(PhotonNetwork.CurrentRoom);
-            int botCount = Mathf.Clamp(PhotonNetwork.CurrentRoom.MaxPlayers - players.Length, 0, botClasses.Length);
+            string botClasses = BotRoster.Muster(PhotonNetwork.CurrentRoom);
+            int botCount = Mathf.Clamp(BotRoster.Seats - players.Length, 0, botClasses.Length);
             int count = players.Length + botCount;
             int seed = Random.Range(int.MinValue, int.MaxValue);
 
@@ -1708,6 +1749,7 @@ namespace TilesSkirmish
 
             Birds.Clear();
             Fires.Clear();
+            FiresOut.Clear();
             Relic.Cell = -1;
             BlowsTaken = null;
 
@@ -1926,6 +1968,7 @@ namespace TilesSkirmish
             if (d.Length > 15) UnpackTallies((int[])d[15]);
             UnpackRelic(d.Length > 16 ? (int[])d[16] : null);
             UnpackFires(d.Length > 17 ? (int[])d[17] : null);
+            FiresOut.Clear();
             TurnBoons = null;
             TurnMarks = null;
 
@@ -2127,6 +2170,30 @@ namespace TilesSkirmish
                 packed[i * FireStride + 3] = Fires[i].Damage;
             }
             return packed;
+        }
+
+        /// <summary>
+        /// Works <see cref="FiresOut"/> out on a client, from the fires it holds and the ones
+        /// arriving: a tile no longer burning went out, and one burning for longer than a turn's
+        /// burning-down leaves was lit again. The host has already said so in ResolveFires.
+        /// </summary>
+        void NoteFiresOut(int[] packed)
+        {
+            if (firesOutNoted)
+            {
+                firesOutNoted = false;
+                return;
+            }
+
+            FiresOut.Clear();
+            for (int f = 0; f < Fires.Count; f++)
+            {
+                int turns = 0;
+                for (int at = 0; packed != null && at + FireStride <= packed.Length; at += FireStride)
+                    if (packed[at] == Fires[f].Cell) turns = packed[at + 2];
+
+                if (turns != Fires[f].Turns - 1) FiresOut.Add(Fires[f].Cell);
+            }
         }
 
         void UnpackFires(int[] packed)
@@ -2876,13 +2943,21 @@ namespace TilesSkirmish
                     hits.Add(Fires[f].Cell);
             }
 
+            FiresOut.Clear();
+            firesOutNoted = true;
+
             for (int f = Fires.Count - 1; f >= 0; f--)
-                if (--Fires[f].Turns <= 0) Fires.RemoveAt(f);
+            {
+                if (--Fires[f].Turns > 0) continue;
+                FiresOut.Add(Fires[f].Cell);
+                Fires.RemoveAt(f);
+            }
 
             // A tile burns once. A second blast over ground already alight takes it over rather
             // than stacking on it, so two Mages cannot make one square cost eight.
             for (int p = 0; p < pendingFires.Count; p++)
             {
+                if (FireAt(pendingFires[p].Cell) != null) FiresOut.Add(pendingFires[p].Cell);
                 Fires.RemoveAll(fire => fire.Cell == pendingFires[p].Cell);
                 Fires.Add(pendingFires[p]);
             }
@@ -3884,6 +3959,7 @@ namespace TilesSkirmish
             relicRose = Relic.Present && RelicTurnsLeft >= Mathf.Max(1, relicWarmTurns);
             TurnBoons = d.Length > 22 ? (int[])d[22] : null;
             TurnMarks = d.Length > 23 ? (byte[])d[23] : null;
+            NoteFiresOut(d.Length > 24 ? (int[])d[24] : null);
             UnpackFires(d.Length > 24 ? (int[])d[24] : null);
 
             prevAlive = new bool[startAlive.Length];
@@ -4210,7 +4286,8 @@ namespace TilesSkirmish
         /// <summary>The hall's bot roster is a room property, so seating one arrives here on every client.</summary>
         public override void OnRoomPropertiesUpdate(Hashtable changed)
         {
-            if (changed != null && changed.ContainsKey(BotRoster.RoomKey)) hud.Refresh();
+            if (changed != null && (changed.ContainsKey(BotRoster.RoomKey) || changed.ContainsKey(BotRoster.FillKey)))
+                hud.Refresh();
         }
 
         public override void OnPlayerLeftRoom(Player otherPlayer)

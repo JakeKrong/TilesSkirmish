@@ -58,9 +58,87 @@ namespace TilesSkirmish
             return string.Empty;
         }
 
+        /// <summary>
+        /// Whether the muster seats a bot in every seat no player has taken. A room property like
+        /// the roster, so the hall's checkbox reads the same for everyone in it.
+        ///
+        /// On unless it has been switched off, which is why a room that has never heard of the
+        /// key fills: a hall of one used to be a hall that could not start until its only player
+        /// found the Add a Bot button, and most first matches are a hall of one.
+        /// </summary>
+        public const string FillKey = "fill";
+
+        public static bool Fills(Room room)
+        {
+            object value;
+            if (room != null && room.CustomProperties != null
+                && room.CustomProperties.TryGetValue(FillKey, out value) && value is bool)
+                return (bool)value;
+            return room != null;
+        }
+
+        /// <summary>
+        /// Anyone in the hall may, as anyone may seat a bot. The last word wins; there is nothing
+        /// to race.
+        ///
+        /// **Either way the roster seated by hand is emptied.** Ticking the box makes every bot
+        /// in the hall one of the hall's own - a seat-filler that stands down for whoever arrives
+        /// - so the ones seated by hand are not kept apart to come back later; and unticking it
+        /// leaves a hall with no bots at all, to be seated by hand from nothing.
+        /// </summary>
+        public static void SetFill(Room room, bool on)
+        {
+            if (room != null) room.SetCustomProperties(new Hashtable { { FillKey, on }, { RoomKey, string.Empty } });
+        }
+
+        /// <summary>The seats in a hall, bots and players together. Photon's own cap moves - see <see cref="DoorFor"/>.</summary>
+        public const int Seats = RoomCode.MaxPlayers;
+
+        /// <summary>
+        /// How many *players* the room should admit, which is what Photon's MaxPlayers counts.
+        ///
+        /// A bot the hall seated for itself is nobody's, and gives its seat to whoever walks in:
+        /// filling, every seat is open to a player. A bot seated by hand was put there by someone
+        /// who wanted it there, and Photon - which has never heard of bots - let people walk into
+        /// a hall those bots had filled, to find at the muster that one of them had been stood
+        /// down. So a seat taken by hand comes off what Photon will admit.
+        /// </summary>
+        public static int DoorFor(Room room)
+        {
+            if (room == null || Fills(room)) return Seats;
+            return Mathf.Clamp(Seats - Read(room).Length, Mathf.Max(1, room.PlayerCount), Seats);
+        }
+
+        /// <summary>How many bots the muster will seat: every empty seat while filling, else the ones seated by hand.</summary>
         public static int Count(Room room)
         {
-            return Read(room).Length;
+            if (room == null) return 0;
+            return Fills(room) ? Mathf.Max(0, Seats - room.PlayerCount) : Read(room).Length;
+        }
+
+        /// <summary>
+        /// The bots to muster, one class digit each. Seated by hand it is the room's roster as it
+        /// stands. Filling, the classes are worked out here, each against the hall plus the bots
+        /// already chosen, so eight seats come out as two of everything rather than as luck.
+        ///
+        /// Worked out, not rolled: a tie between classes is broken by the seat and the room's
+        /// name, never by dice. The hall lists these bots before the muster, on every client, and
+        /// a list that every screen rolled for itself would be eight different lists - none of
+        /// them the one the host then seats. They do change as people come, go, or change class,
+        /// which is the evening-out doing its job.
+        /// </summary>
+        public static string Muster(Room room)
+        {
+            if (!Fills(room)) return Read(room);
+
+            int turn = 0;
+            string name = room.Name ?? string.Empty;
+            for (int i = 0; i < name.Length; i++) turn += name[i];
+
+            string roster = string.Empty;
+            for (int seats = Count(room); seats > 0; seats--)
+                roster += (char)('0' + (int)PickClass(room, roster, turn + roster.Length));
+            return roster;
         }
 
         public static UnitClass ClassAt(string roster, int seat)
@@ -82,7 +160,7 @@ namespace TilesSkirmish
         /// </summary>
         public static bool CanAdd(Room room)
         {
-            return room != null && Combatants(room) < room.MaxPlayers;
+            return room != null && !Fills(room) && Combatants(room) < Seats;
         }
 
         public static void Add(Room room)
@@ -127,7 +205,7 @@ namespace TilesSkirmish
         /// the counting still spans every class, so a human who has unlocked it still tips the
         /// balance the bots are trying to even out.
         /// </summary>
-        static UnitClass PickClass(Room room, string roster)
+        static UnitClass PickClass(Room room, string roster, int tieBreak = -1)
         {
             var counts = new int[ClassLibrary.Count];
 
@@ -145,7 +223,7 @@ namespace TilesSkirmish
             for (int i = 0; i < ClassLibrary.PublicCount && i < counts.Length; i++)
                 fewest = Mathf.Min(fewest, counts[i]);
 
-            int start = Random.Range(0, ClassLibrary.PublicCount);
+            int start = tieBreak >= 0 ? tieBreak % ClassLibrary.PublicCount : Random.Range(0, ClassLibrary.PublicCount);
             for (int step = 0; step < ClassLibrary.PublicCount; step++)
             {
                 int id = (start + step) % ClassLibrary.PublicCount;

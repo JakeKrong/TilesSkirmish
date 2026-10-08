@@ -413,6 +413,21 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// A roster line at half strength. Every colour in it is given the alpha, because a colour
+        /// tag sets all four channels and would put back what an alpha tag before it took away.
+        /// Ink's colours are six digits, so the two more go straight after them.
+        /// </summary>
+        static string Dimmed(string line)
+        {
+            const string open = "<color=#";
+            var dim = new StringBuilder(line);
+            for (int at = line.LastIndexOf(open, System.StringComparison.Ordinal); at >= 0;
+                 at = at > 0 ? line.LastIndexOf(open, at - 1, System.StringComparison.Ordinal) : -1)
+                dim.Insert(at + open.Length + 6, "80");
+            return dim.ToString();
+        }
+
+        /// <summary>
         /// The checkbox, by a click or by its key. It writes the room property and nothing else:
         /// the tick itself is set from the room when the server echoes it back, like the roster,
         /// so two people clicking at once both end up looking at what the room actually holds.
@@ -656,18 +671,22 @@ namespace TilesSkirmish
             // Bots after the players, in the order they will be seated - and so in the order they
             // stand down if a late human needs the seat.
             //
-            // While the hall is filling its empty seats there are no bots to name yet: their
-            // classes are rolled at the muster, against whoever is in the hall by then.
+            // The roster is every seat in the hall, so what the muster will be can be read off
+            // it. Bots the hall is seating for itself are listed like the ones seated by hand,
+            // but dimmed: they are there because nobody is, and stand down for whoever arrives.
+            // A seat nothing will fill says so, rather than leaving the list to end early and
+            // the reader to wonder whether the hall is waiting for someone.
             bool fills = BotRoster.Fills(room);
-            string bots = fills ? string.Empty : BotRoster.Read(room);
+            string bots = BotRoster.Muster(room);
             for (int i = 0; i < bots.Length; i++)
-                builder.AppendLine("  " + Ink.Loud(Ink.Cool, BotRoster.NickFor(i))
-                                   + Ink.Tint(Ink.Mute, "  -  " + ClassLibrary.Get(BotRoster.ClassAt(bots, i)).Name));
+            {
+                string line = "  " + Ink.Loud(Ink.Cool, BotRoster.NickFor(i))
+                              + Ink.Tint(Ink.Mute, "  -  " + ClassLibrary.Get(BotRoster.ClassAt(bots, i)).Name);
+                builder.AppendLine(fills ? Dimmed(line) : line);
+            }
 
-            int filling = fills ? BotRoster.Count(room) : 0;
-            if (filling > 0)
-                builder.AppendLine("  " + Ink.Tint(Ink.Mute, "+ ") + Ink.Loud(Ink.Cool, filling.ToString())
-                                   + Ink.Tint(Ink.Mute, filling == 1 ? " bot takes the empty seat" : " bots take the empty seats"));
+            for (int seat = room.PlayerCount + bots.Length; seat < room.MaxPlayers; seat++)
+                builder.AppendLine(Dimmed("  " + Ink.Tint(Ink.Mute, "- empty slot -")));
 
             rosterText.text = builder.ToString();
 
@@ -675,7 +694,7 @@ namespace TilesSkirmish
             startButton.interactable = enough;
             if (fillBotsToggle != null) fillBotsToggle.SetIsOnWithoutNotify(fills);
             if (addBotButton != null) addBotButton.interactable = BotRoster.CanAdd(room);
-            if (removeBotButton != null) removeBotButton.interactable = bots.Length > 0;
+            if (removeBotButton != null) removeBotButton.interactable = !fills && bots.Length > 0;
 
             // No key hints here, as in the lobby: the keys still work, the hall just doesn't list them.
             startHintText.text = enough

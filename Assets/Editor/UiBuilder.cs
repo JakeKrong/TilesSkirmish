@@ -388,8 +388,9 @@ public static partial class UiBuilder
         if (template == null) { Debug.LogError("No LeaveHallButton to copy in " + GameScene); return; }
 
         // The roster panel is 560 wide on the centre line, so its right edge is at 280.
-        BotButton(hall, template, "AddBotButton", "Add a Bot", HelpTint, 130f);
-        BotButton(hall, template, "RemoveBotButton", "Remove a Bot", LeaveTint, 70f);
+        // Three rows centred on the roster panel's own middle, which sits 30 above the screen's.
+        BotButton(hall, template, "AddBotButton", "Add a Bot", HelpTint, 30f);
+        BotButton(hall, template, "RemoveBotButton", "Remove a Bot", LeaveTint, -30f);
         FillToggle(hall, canvas, template.GetComponentInChildren<TMP_Text>(true));
 
         var so = new SerializedObject(hud);
@@ -413,7 +414,7 @@ public static partial class UiBuilder
     /// </summary>
     static void FillToggle(Transform hall, Transform canvas, TMP_Text like)
     {
-        RectTransform row = Place(hall, "FillBotsToggle", 420f, 186f, 220f, 46f);
+        RectTransform row = Place(hall, "FillBotsToggle", 420f, 90f, 220f, 46f);
         var hit = Ensure<Image>(row.gameObject);
         hit.color = new Color(0f, 0f, 0f, 0f);
         hit.raycastTarget = true;
@@ -422,9 +423,11 @@ public static partial class UiBuilder
         RectTransform box = Place(row, "Box", 0f, 0f, 26f, 26f, left, left);
         Panel(box, canvas);
 
-        RectTransform check = Place(box, "Check", 0f, 0f, 14f, 14f);
+        // A tick, and a little larger than its box so the stroke breaks the frame as a pen's would.
+        RectTransform check = Place(box, "Check", 1f, 1f, 24f, 24f);
         var mark = Ensure<Image>(check.gameObject);
-        mark.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        mark.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/icon_tick.png");
+        mark.preserveAspect = true;
         mark.color = new Color(0.85f, 0.72f, 0.42f, 1f);
         mark.raycastTarget = false;
 

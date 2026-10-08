@@ -2211,8 +2211,8 @@ same rule, or the panel would describe a tile nothing on screen is pointing at.
 
 ## Icons
 
-Thirteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
-them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area, cover. They appear on the
+Fourteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
+them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area, cover, tick. They appear on the
 order buttons, the stat rows in your unit panel, the top bar, and the class strip in the lobby.
 Strength is a flexed arm, and a lean one: its bicep was once a ball as wide as the arm is long.
 
@@ -2281,10 +2281,17 @@ mismatched-version bug this whole arrangement exists to prevent, arriving throug
 
 **Fill empty slots with bots** is a checkbox beside the hall's roster, **ticked unless someone
 unticks it** (`F` does the same, unadvertised). Ticked, the muster seats a bot in every seat no
-player has taken - a hall of one starts as eight - and the roster says *"+ 7 bots take the empty
-seats"* rather than naming them: their classes are rolled on the host at the muster
-(`BotRoster.Muster`), each against the hall and the bots already rolled, so the seats come out as
-an even spread. It is a room property, `fill`, read as on where the room has never set it.
+player has taken - a hall of one starts as eight - and the roster lists those bots by name and
+class like any other, **dimmed**: they are there because nobody is, and stand down for whoever
+arrives. It is a room property, `fill`, read as on where the room has never set it.
+
+Their classes are worked out, not rolled (`BotRoster.Muster`): each against the hall and the bots
+already chosen, so the seats come out as an even spread, with a tie broken by the seat and the
+room's name. Every client therefore lists the same bots the host will seat. They change as people
+come, go or change class, which is the evening-out doing its job.
+
+**The roster shows every seat.** One nothing will fill reads *- empty slot -*, dimmed, so the list
+never ends early and leaves the reader wondering whether the hall is waiting for someone.
 
 Unticked, **Add a Bot** and **Remove a Bot** under it seat them by hand (`+` and `-` do the
 same), up to the hall's eight seats, and a lone player plus one bot is enough to start. While the

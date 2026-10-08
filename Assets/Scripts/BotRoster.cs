@@ -92,18 +92,26 @@ namespace TilesSkirmish
 
         /// <summary>
         /// The bots to muster, one class digit each. Seated by hand it is the room's roster as it
-        /// stands. Filling, the classes are rolled here, each against the hall plus the bots
-        /// already rolled, so eight seats come out as two of everything rather than as luck -
-        /// and rolled on the host at the muster, which sends the result to everyone, so nobody
-        /// else needs to agree with the dice.
+        /// stands. Filling, the classes are worked out here, each against the hall plus the bots
+        /// already chosen, so eight seats come out as two of everything rather than as luck.
+        ///
+        /// Worked out, not rolled: a tie between classes is broken by the seat and the room's
+        /// name, never by dice. The hall lists these bots before the muster, on every client, and
+        /// a list that every screen rolled for itself would be eight different lists - none of
+        /// them the one the host then seats. They do change as people come, go, or change class,
+        /// which is the evening-out doing its job.
         /// </summary>
         public static string Muster(Room room)
         {
             if (!Fills(room)) return Read(room);
 
+            int turn = 0;
+            string name = room.Name ?? string.Empty;
+            for (int i = 0; i < name.Length; i++) turn += name[i];
+
             string roster = string.Empty;
             for (int seats = Count(room); seats > 0; seats--)
-                roster += (char)('0' + (int)PickClass(room, roster));
+                roster += (char)('0' + (int)PickClass(room, roster, turn + roster.Length));
             return roster;
         }
 
@@ -171,7 +179,7 @@ namespace TilesSkirmish
         /// the counting still spans every class, so a human who has unlocked it still tips the
         /// balance the bots are trying to even out.
         /// </summary>
-        static UnitClass PickClass(Room room, string roster)
+        static UnitClass PickClass(Room room, string roster, int tieBreak = -1)
         {
             var counts = new int[ClassLibrary.Count];
 
@@ -189,7 +197,7 @@ namespace TilesSkirmish
             for (int i = 0; i < ClassLibrary.PublicCount && i < counts.Length; i++)
                 fewest = Mathf.Min(fewest, counts[i]);
 
-            int start = Random.Range(0, ClassLibrary.PublicCount);
+            int start = tieBreak >= 0 ? tieBreak % ClassLibrary.PublicCount : Random.Range(0, ClassLibrary.PublicCount);
             for (int step = 0; step < ClassLibrary.PublicCount; step++)
             {
                 int id = (start + step) % ClassLibrary.PublicCount;

@@ -1764,6 +1764,12 @@ public static class TilesSkirmishSetup
             new Vector2(-0.64f, 0.02f),
         }, w);
 
+        // Tick: the mark in a ticked box. Short stroke down, long stroke up.
+        var tick = new Canvas2D(TileSize);
+        tick.Capsule(-0.62f, -0.06f, -0.22f, -0.52f, 0.13f, w);
+        tick.Capsule(-0.22f, -0.52f, 0.66f, 0.56f, 0.13f, w);
+
+        Encode("icon_tick", TileSize, tick.Pixels, TileSize);
         Encode("icon_area", TileSize, area.Pixels, TileSize);
         Encode("icon_cover", TileSize, cover.Pixels, TileSize);
 

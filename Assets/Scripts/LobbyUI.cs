@@ -1091,11 +1091,10 @@ namespace TilesSkirmish
             foreach (ClassDef def in PublicClasses())
             {
                 var caption = new StringBuilder();
-                caption.AppendLine(Ink.Loud(Ink.Good, def.MaxHp.ToString()) + Ink.Tint(Ink.Mute, " health   ")
-                                   + Ink.Loud(Ink.Warn, def.Strength.ToString()) + Ink.Tint(Ink.Mute, " str   ")
-                                   + Ink.Loud(Ink.Cool, def.Vision.ToString()) + Ink.Tint(Ink.Mute, " sight"));
-                caption.AppendLine(Ink.Tint(Ink.Mute, "Attack ") + Ink.Loud(Ink.Bad, def.AttackDamage.ToString())
-                                   + Ink.Tint(Ink.Mute, " at range ") + Ink.Loud(Ink.Cool, def.AttackRange.ToString()));
+                caption.AppendLine(Glossary.Stat(Glossary.Health, Ink.Good, def.MaxHp.ToString()) + "   "
+                                   + Glossary.Stat(Glossary.Strength, Ink.Warn, def.Strength.ToString()) + "   "
+                                   + Glossary.Stat(Glossary.Sight, Ink.Cool, def.Vision.ToString()));
+                caption.AppendLine(def.AttackSummary());
 
                 var skills = new List<string>();
                 for (int slot = 0; slot < def.SkillCount; slot++)
@@ -1395,6 +1394,7 @@ namespace TilesSkirmish
         void Update()
         {
             UpdateStatTip();
+            UpdateGlossaryTip();
 
             // The rules overlay owns the keyboard while it is up. Escape backs out of it rather
             // than out of the game - quitting the whole game because someone finished reading is
@@ -1455,6 +1455,37 @@ namespace TilesSkirmish
 
             for (int i = 0; i < classButtons.Length && i < 4; i++)
                 if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Select(i);
+        }
+
+        GlossaryTip glossaryTip;
+        readonly List<TMP_Text> glossed = new List<TMP_Text>();
+
+        /// <summary>
+        /// Answers the icons and underlined words in whichever descriptions are on top: the
+        /// guide's cards while the guide is up, the sheet's ability rows otherwise. The sheet is
+        /// still there under the guide, so it is this screen that has to say which is being read.
+        /// </summary>
+        void UpdateGlossaryTip()
+        {
+            if (glossaryTip == null)
+            {
+                glossaryTip = GlossaryTip.From(statTip);
+                if (glossaryTip == null) return;
+            }
+
+            glossed.Clear();
+            if (helpPanel != null && helpPanel.activeSelf)
+            {
+                for (int i = 0; helpCards != null && i < helpCards.Length; i++)
+                    if (helpCards[i] != null && helpCards[i].captionText != null) glossed.Add(helpCards[i].captionText);
+            }
+            else
+            {
+                for (int i = 0; abilityRows != null && i < abilityRows.Length; i++)
+                    if (abilityRows[i] != null && abilityRows[i].detailText != null) glossed.Add(abilityRows[i].detailText);
+            }
+
+            glossaryTip.Follow(glossed);
         }
 
         /// <summary>
@@ -1767,12 +1798,13 @@ namespace TilesSkirmish
 
             int row = 0;
 
-            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, AttackText(def));
+            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, def.AttackSummary());
 
             for (int slot = 0; slot < def.SkillCount; slot++)
             {
                 SkillDef skill = def.SkillAt(slot);
-                row = Write(row, skill.Icon, skill.Name, AbilityRole.Active, skill.Cooldown, SkillText(skill));
+                // The cooldown is one of the skill's own figures now, on the line with the rest.
+                row = Write(row, skill.Icon, skill.Name, AbilityRole.Active, 0, SkillText(skill));
             }
 
             if (def.Passive != PassiveKind.None)
@@ -1799,9 +1831,9 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// A skill's row: damage, range and area on the first line, as every skill says them, then
-        /// the description under it. Same two pieces, in the same order, as the battle inspector.
-        /// Either can be empty - a guard has no numbers - and then the other stands alone.
+        /// A skill's row: its figures on the first line, as every skill gives them, then the
+        /// description under it. Same two pieces, in the same order, as the battle inspector.
+        /// Either can be empty - a passive move has no rule to add - and then the other stands alone.
         /// </summary>
         static string SkillText(SkillDef skill)
         {
@@ -1809,12 +1841,6 @@ namespace TilesSkirmish
             string details = skill.Details();
             if (summary.Length == 0) return details;
             return details.Length > 0 ? summary + "\n" + Ink.Tint(Ink.Mute, details) : summary;
-        }
-
-        static string AttackText(ClassDef def)
-        {
-            return Ink.Loud(Ink.Bad, def.AttackDamage.ToString()) + " damage at range "
-                   + Ink.Loud(Ink.Cool, def.AttackRange.ToString());
         }
 
         /// <summary>Fills one row and returns the next free index, or the same index if the sheet is full.</summary>

@@ -31,7 +31,7 @@ namespace TilesSkirmish
         [Tooltip("The planning window once every unit still standing is a bot. Nobody left alive " +
                  "is choosing anything, and the fallen are only watching - five seconds of an idle " +
                  "board between every turn made the end of a match a wait.")]
-        public float botsOnlyPlanningSeconds = 1.5f;
+        public float botsOnlyPlanningSeconds = 1f;
 
         [Tooltip("Added to the first turn's planning window only. Nobody has seen the map before " +
                  "the horns sound, and five seconds to read the ground, find everyone in sight and " +
@@ -93,6 +93,18 @@ namespace TilesSkirmish
 
         /// <summary>Ground left burning by a blast. See ResolveFires.</summary>
         public List<FireState> Fires { get; private set; }
+
+        /// <summary>
+        /// Tiles whose fire went out in the turn now playing, or was lit over by a new blast. The
+        /// state that arrives with a turn is the state after it, so a fire on its last turn was
+        /// already gone from <see cref="Fires"/> while its last bite was still being played - it
+        /// blinked out a second before the burn it dealt. The view draws these until the turn is
+        /// over, for the reason it draws a lifted relic where it lay.
+        /// </summary>
+        public List<int> FiresOut { get; private set; }
+
+        /// <summary>Set where the turn was resolved, so applying its result does not work <see cref="FiresOut"/> out again from a list already changed.</summary>
+        bool firesOutNoted;
 
         public FogOfWar Fog { get; private set; }
         public int TurnNumber { get; private set; }
@@ -398,6 +410,7 @@ namespace TilesSkirmish
             Birds = new List<BirdState>();
             Relic = new RelicState();
             Fires = new List<FireState>();
+            FiresOut = new List<int>();
             RelicGoneFrom = -1;
             RelicTakenBy = -1;
             HighlightCells = new List<int>();
@@ -1708,6 +1721,7 @@ namespace TilesSkirmish
 
             Birds.Clear();
             Fires.Clear();
+            FiresOut.Clear();
             Relic.Cell = -1;
             BlowsTaken = null;
 
@@ -1926,6 +1940,7 @@ namespace TilesSkirmish
             if (d.Length > 15) UnpackTallies((int[])d[15]);
             UnpackRelic(d.Length > 16 ? (int[])d[16] : null);
             UnpackFires(d.Length > 17 ? (int[])d[17] : null);
+            FiresOut.Clear();
             TurnBoons = null;
             TurnMarks = null;
 
@@ -2127,6 +2142,30 @@ namespace TilesSkirmish
                 packed[i * FireStride + 3] = Fires[i].Damage;
             }
             return packed;
+        }
+
+        /// <summary>
+        /// Works <see cref="FiresOut"/> out on a client, from the fires it holds and the ones
+        /// arriving: a tile no longer burning went out, and one burning for longer than a turn's
+        /// burning-down leaves was lit again. The host has already said so in ResolveFires.
+        /// </summary>
+        void NoteFiresOut(int[] packed)
+        {
+            if (firesOutNoted)
+            {
+                firesOutNoted = false;
+                return;
+            }
+
+            FiresOut.Clear();
+            for (int f = 0; f < Fires.Count; f++)
+            {
+                int turns = 0;
+                for (int at = 0; packed != null && at + FireStride <= packed.Length; at += FireStride)
+                    if (packed[at] == Fires[f].Cell) turns = packed[at + 2];
+
+                if (turns != Fires[f].Turns - 1) FiresOut.Add(Fires[f].Cell);
+            }
         }
 
         void UnpackFires(int[] packed)
@@ -2876,13 +2915,21 @@ namespace TilesSkirmish
                     hits.Add(Fires[f].Cell);
             }
 
+            FiresOut.Clear();
+            firesOutNoted = true;
+
             for (int f = Fires.Count - 1; f >= 0; f--)
-                if (--Fires[f].Turns <= 0) Fires.RemoveAt(f);
+            {
+                if (--Fires[f].Turns > 0) continue;
+                FiresOut.Add(Fires[f].Cell);
+                Fires.RemoveAt(f);
+            }
 
             // A tile burns once. A second blast over ground already alight takes it over rather
             // than stacking on it, so two Mages cannot make one square cost eight.
             for (int p = 0; p < pendingFires.Count; p++)
             {
+                if (FireAt(pendingFires[p].Cell) != null) FiresOut.Add(pendingFires[p].Cell);
                 Fires.RemoveAll(fire => fire.Cell == pendingFires[p].Cell);
                 Fires.Add(pendingFires[p]);
             }
@@ -3884,6 +3931,7 @@ namespace TilesSkirmish
             relicRose = Relic.Present && RelicTurnsLeft >= Mathf.Max(1, relicWarmTurns);
             TurnBoons = d.Length > 22 ? (int[])d[22] : null;
             TurnMarks = d.Length > 23 ? (byte[])d[23] : null;
+            NoteFiresOut(d.Length > 24 ? (int[])d[24] : null);
             UnpackFires(d.Length > 24 ? (int[])d[24] : null);
 
             prevAlive = new bool[startAlive.Length];

@@ -785,22 +785,16 @@ namespace TilesSkirmish
             inspectTerrainIcon.enabled = skill.Icon != null;
             inspectTerrainText.text = Ink.Bold(skill.Name) + "   " + ReadyLabel(me, slot);
 
-            // The numbers above the rule, one per line in the order every skill gives them, and the
-            // description below it - the same two pieces the character sheet shows, so the lobby
-            // and the battle cannot describe one skill in two different shapes.
-            inspectTraitsText.text = skill.Summary("\n");
-
-            builder.Length = 0;
-            builder.Append(Ink.Tint(Ink.Mute, skill.Details()));
-            if (skill.Cooldown > 0)
-                builder.Append((builder.Length > 0 ? "\n" : string.Empty)
-                               + Ink.Tint(Ink.Mute, "Recharges over ")
-                               + Ink.Loud(Ink.Warn, skill.Cooldown.ToString())
-                               + Ink.Tint(Ink.Mute, skill.Cooldown == 1 ? " turn." : " turns."));
+            // The figures above the rule, in the order every skill gives them, and the description
+            // below it - the same two pieces the character sheet shows, so the lobby and the
+            // battle cannot describe one skill in two different shapes. One difference: this
+            // panel is what pointing at a skill gets you, so nothing in it can be pointed at in
+            // turn, and a rule the sheet only names is written out here.
+            inspectTraitsText.text = Unlinked(skill.Summary());
 
             inspectUnitIcon.enabled = false;
             ShowStatRow(false);
-            inspectUnitText.text = builder.ToString();
+            inspectUnitText.text = Ink.Tint(Ink.Mute, Unlinked(skill.Details(true)));
         }
 
         /// <summary>
@@ -825,7 +819,16 @@ namespace TilesSkirmish
 
             inspectUnitIcon.enabled = false;
             ShowStatRow(false);
-            inspectUnitText.text = Ink.Tint(Ink.Mute, def.PassiveText());
+            inspectUnitText.text = Ink.Tint(Ink.Mute, Unlinked(def.PassiveText()));
+        }
+
+        /// <summary>
+        /// A description without its underlines. An underline says "ask me", and in the lobby a
+        /// pop-up answers; nothing answers here, where the reach is drawn on the board instead.
+        /// </summary>
+        static string Unlinked(string text)
+        {
+            return text.Replace("<u>", string.Empty).Replace("</u>", string.Empty);
         }
 
         /// <summary>
@@ -1027,7 +1030,7 @@ namespace TilesSkirmish
             {
                 inspectTerrainIcon.enabled = false;
                 inspectTerrainText.text = Ink.Loud(Ink.Mute, "Unscouted");
-                inspectTraitsText.text = Ink.Tint(Ink.Mute, "You have not seen this ground.") + FieldLines(cell);
+                inspectTraitsText.text = Ink.Tint(Ink.Mute, "Not seen yet.") + FieldLines(cell);
                 inspectUnitIcon.enabled = false;
                 inspectUnitText.text = string.Empty;
 
@@ -1043,7 +1046,7 @@ namespace TilesSkirmish
             inspectTerrainText.text = Ink.Bold(TerrainLibrary.Name(terrain));
 
             builder.Length = 0;
-            builder.Append(TerrainLibrary.Traits(terrain));
+            builder.Append(TerrainLibrary.Traits(terrain, "  "));
 
             // Only the exception is worth a line. Safe ground is almost the whole board almost all
             // of the time, and a row that says "normal" on nearly every tile teaches a player to
@@ -1051,7 +1054,7 @@ namespace TilesSkirmish
             if (!match.IsInZone(cell))
             {
                 builder.AppendLine();
-                builder.Append(Ink.Loud(Ink.Bad, "In the mists - takes damage"));
+                builder.Append(Ink.Loud(Ink.Bad, "In the mist"));
             }
             builder.Append(FieldLines(cell));
             inspectTraitsText.text = builder.ToString();
@@ -1078,21 +1081,20 @@ namespace TilesSkirmish
             if (match.Relic != null && match.Relic.Present && match.Relic.Cell == cell)
             {
                 int left = match.RelicTurnsLeft;
-                lines += "\n" + Ink.Loud(Ink.Relic, left <= 0 ? "Relic - end a turn here to take it"
-                             : left == 1 ? "Relic - taken by whoever stands here as this turn ends"
-                             : "Relic - can be taken in " + left + " turns")
-                         + "\n" + Ink.Tint(Ink.Mute, "Gives ") + Ink.Loud(Ink.Good, "+" + match.relicHeal)
-                         + Ink.Tint(Ink.Mute, " health, past your limit, and readies every skill");
+                lines += "\n" + Ink.Loud(Ink.Relic, left <= 1 ? "Relic - end this turn here"
+                             : "Relic - in " + left + " turns")
+                         + Ink.Tint(Ink.Mute, "  ·  ") + Ink.Loud(Ink.Good, "+" + match.relicHeal)
+                         + Ink.Tint(Ink.Mute, " health, skills ready");
             }
 
             FireState fire = match.Fog == null || match.Fog.IsVisible(cell) ? match.FireAt(cell) : null;
             if (fire != null)
             {
                 bool yours = MatchController.IsFriendly(fire.OwnerActor, match.LocalActorNumber);
-                lines += "\n" + Ink.Loud(yours ? Ink.Warn : Ink.Bad, yours ? "Your fire - " : "Burning - ")
-                         + Ink.Loud(Ink.Bad, fire.Damage.ToString())
-                         + Ink.Tint(Ink.Mute, (yours ? " to any enemy ending a turn here" : " if you end a turn here")
-                                              + (fire.Turns <= 1 ? ", then it is out" : ", " + fire.Turns + " turns left"));
+                lines += "\n" + Ink.Loud(yours ? Ink.Warn : Ink.Bad, yours ? "Your fire" : "Burning")
+                         + "  " + Glossary.Stat(Glossary.Damage, Ink.Bad, fire.Damage.ToString())
+                         + Ink.Tint(Ink.Mute, yours ? " to enemies" : string.Empty)
+                         + Ink.Tint(Ink.Mute, "  ·  " + (fire.Turns <= 1 ? "last turn" : fire.Turns + " turns left"));
             }
 
             return lines;
@@ -1120,7 +1122,7 @@ namespace TilesSkirmish
                 inspectUnitIcon.enabled = false;
                 ShowStatRow(false);
                 inspectUnitText.text = match.Fog != null && !match.Fog.IsVisible(cell)
-                    ? Ink.Tint(Ink.Warn, "Out of sight - anything could be here.")
+                    ? Ink.Tint(Ink.Warn, "Out of sight.")
                     : Ink.Tint(Ink.Mute, "No one here.");
                 return;
             }

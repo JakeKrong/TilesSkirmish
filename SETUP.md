@@ -513,10 +513,17 @@ whoever wanted it.
 - Cover takes nothing off it, and a guard still halves it.
 
 **Only on tiles the viewer can see**, on the board and in the inspector alike - it is an effect, and
-an effect obeys the fog. The inspector says whose it is: *"Burning - 4 if you end a turn here, 2
-turns left"*, or *"Your fire - 4 to any enemy ending a turn here"*. It gutters on its last turn, so
-"this goes out" reads off the board. Three tongues of `fx_flame` round the tile's edge rather than
-in its middle, because the middle is where a fighter stands and the fire is drawn under them.
+an effect obeys the fog. The inspector says whose it is: *"Burning 4 · 2 turns left"*, or *"Your
+fire 4 to enemies"*. It gutters on its last turn, so "this goes out" reads off the board. Two ragged
+rows of `fx_flame` from one edge of the tile to the other, behind and before where a fighter
+stands, with sparks going up - three tongues round each tile's middle read as a candle per tile
+with clear ground between, and burning tiles lie side by side.
+
+**A fire is drawn through the whole of its last turn.** The state that arrives with a turn is the
+state after it, so a fire burning down to nothing had already left `Fires` while its last bite was
+still being played. `MatchController.FiresOut` lists the tiles that went out, or were lit over, in
+the turn now playing - noted by the host as it resolves and worked out by a client from the two
+lists - and the view keeps those burning until the playback ends.
 
 ### Sides
 
@@ -775,8 +782,10 @@ else reads *"The relic at 8,11 has been taken."* - which is public anyway, the m
 the board, and is the price of taking one: the room now knows somebody is standing on that tile.
 
 The number beside it counts this turn too, so **1** means *when this turn ends*, and a relic with
-no number is one to go and stand on. The light beats faster as it nears. **Until the turn it can
-be lifted it is drawn as a ghost of itself** - the cup at `relicUnripeAlpha` and its light at
+no number is one to go and stand on. **Until the turn it can
+be lifted it is drawn as a ghost of itself, and held dead steady** - it used to pulse the whole
+time, quicker as the turn neared, and a ghost that brightens and dims reads as one coming and
+going - - the cup at `relicUnripeAlpha` and its light at
 `relicUnripeLight`, both on the **Board** object - and it comes up solid on the turn that ending
 on its tile would take it, so the change reads on the board without the number. On a phone, where the
 camera follows the fighter, a cup and a chevron on the edge of the view point towards one that is
@@ -1071,6 +1080,8 @@ rebuilt from script (see [Layout as code](#layout-as-code)).
 | [MatchSim.cs](Assets/Editor/MatchSim.cs) | The balance harness and offline play - see [Balance](#balance) |
 | [MatchController.Sim.cs](Assets/Scripts/MatchController.Sim.cs) | The harness's way into the resolver; editor only |
 | [GameTypes.cs](Assets/Scripts/GameTypes.cs) | Enums, class table, terrain rules, event codes |
+| [Glossary.cs](Assets/Scripts/Glossary.cs) | The icons and underlined words descriptions are built from - see [Icons and underlined words](#icons-and-underlined-words) |
+| [GlossaryTip.cs](Assets/Scripts/GlossaryTip.cs) | The lobby pop-up that answers them |
 | [BattleMap.cs](Assets/Scripts/BattleMap.cs) | Terrain generation, line of sight, BFS reachability |
 | [MatchController.cs](Assets/Scripts/MatchController.cs) | Networking, turn loop, order resolution, zone |
 | [BotRoster.cs](Assets/Scripts/BotRoster.cs) | The hall's bots: room property, seats, actor numbers |
@@ -1082,6 +1093,7 @@ rebuilt from script (see [Layout as code](#layout-as-code)).
 | [TilesSkirmishSetup.cs](Assets/Editor/TilesSkirmishSetup.cs) | The generator described above |
 | [SoundDesign.cs](Assets/Editor/SoundDesign.cs) | The sound half of it - see [Sound](#sound) |
 | [UiBuilder.cs](Assets/Editor/UiBuilder.cs) | Scene layout as code - see below |
+| [GlyphSheet.cs](Assets/Editor/GlyphSheet.cs) | Packs the text icons into a TMP sprite asset - see [Icons](#icons) |
 | [GuidePictures.cs](Assets/Editor/GuidePictures.cs) | Photographs the board for the guide - see [How to Play](#how-to-play) |
 
 Terrain comes from a **seed the master broadcasts**, rebuilt locally by every client through an
@@ -1663,7 +1675,7 @@ gets a blast in its own colour without another branch in the renderer.
 | Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
 | Balk | a step into a held tile leans `balkReach` of the way by t 0.40 and eases back to its own tile by t 1.00 — no overshoot, and silent |
 | Ward | pulses on the guarding unit for the whole beat; struck gold over t 0.42 - 0.74 when the guard turned a blow back |
-| Burning ground | wall clock, not the beat: three tongues round the tile's edge, each on its own hash, over a glow. Ground lit this turn waits for the blast at t 0.42 |
+| Burning ground | wall clock, not the beat: two rows of tongues across the tile, each on its own hash, over a glow, with sparks rising. Ground lit this turn waits for the blast at t 0.42; ground that went out this turn burns on to the end of it |
 | Relic | wall clock: light, shaft and cup, beating faster as it nears - a ghost of itself until the turn it can be lifted, solid from then. Lifted, it bursts and the cup rises over t 0.50 - 0.98 |
 | Mist haze | wall clock: long low banks over the dead ground, shifting a fifth of a tile over twenty seconds. None within a tile and a half of the ring, full strength three tiles further out, and thinner as the ring closes (`mistHazeAlpha`) |
 | Fall | the figure goes over from t 0.42 to 0.96 and a wisp rises from t 0.50 |
@@ -1934,7 +1946,7 @@ turn is special. The timer bar sits full through the grace and then drains as us
 ### When only bots are left
 
 Once every unit still standing is a bot, the planning window drops from `planningSeconds` to
-`botsOnlyPlanningSeconds` (1.5s): nobody alive is choosing anything, and the fallen are only
+`botsOnlyPlanningSeconds` (1s): nobody alive is choosing anything, and the fallen are only
 watching. Playback is untouched.
 
 The length is derived, not sent - `PlanningSeconds` reads only who is alive and who is a bot - and
@@ -1942,7 +1954,7 @@ that has one consequence. Every client splits the shared deadline into playback 
 this figure, so it must agree everywhere, and clients judge it from the board *after* the turn.
 The host therefore sets the deadline a second time at the end of `ResolveTurn`, once its own board
 matches what it is about to send. Claimed only from the pre-turn board, the turn the last person
-fell would have given the host a five-second window and everyone else a 1.5-second one.
+fell would have given the host a five-second window and everyone else a one-second one.
 
 **The screen says so.** A small notice - *"Only bots remain - fast-forwarding to the end"* - sits
 under the timer rail, centred over the board, for as long as `OnlyBotsStanding` holds and two or
@@ -1957,7 +1969,8 @@ over the board's top row. Built by `Rebuild Unit Panel` (`BotsNotice`), shown by
 The panel under your unit describes whatever the pointer is over - or, while aiming by keyboard,
 whatever the cursor is on, so inspecting works without a mouse. It reports:
 
-- terrain name and its icon, with the full trait list (cover, line of sight, passability)
+- terrain name and its icon, then its three rules as figures on one line: cover, line of sight,
+  footing
 - **that it is inside the mists**, when it is — safe ground says nothing at all
 - how many tiles away it is from your unit
 - the occupant, if one is **currently visible**: name and class, then a row of icons carrying
@@ -1975,10 +1988,15 @@ fixed side — `Ink.Warn` already means "worth noticing before it costs you". Th
 **crag** a cover line despite it being ground nobody can stand on, which would have been noise before
 and is now the most important thing about it.
 
-The line is the figure and a verb - "Provides 30% cover", and for a crag "Blocks all passing
-projectiles". The list is `TerrainLibrary.Traits`, which the guide's terrain cards read too. It once read "30% cover, crossed or stood in", which is the rule stated correctly and
-four extra words on a line you read on every tile you point at. That the figure counts both ways is what the amber is already saying, and it
-is written out once here rather than on every hover.
+The three are always the same three in the same places - a shield and a percentage, an eye and
+*clear* or *blocked*, the move arrows and *open* or *no* - from `TerrainLibrary.Traits`, which the
+guide's terrain cards read too. It was a line per rule, and a different number of lines per
+terrain, with "No cover" and "Passable" spelled out on nearly every tile of the board; before that
+it read "30% cover, crossed or stood in", which is the rule stated correctly and four extra words on
+a line you read on every tile you point at. That the figure counts both ways is what the amber is
+already saying, and it is written out once here rather than on every hover. What else lies on the
+tile is a short line each: *In the mist*, *Relic - in 3 turns · +12 health, skills ready*,
+*Burning 4 · 2 turns left*.
 
 What the panel does *not* carry is the cover on the shot you are lining up. That reads on the board
 instead — see [Aiming reads on the board](#aiming-reads-on-the-board).
@@ -2167,12 +2185,15 @@ The header caption says which job it is doing — **TILE** with the coordinates 
 passive tile, and **INSPECT** over *"Hover a tile or skill"* before any of them.
 It used to be scene text reading TILE whatever the panel held.
 
-Above the rule are the skill's numbers, one per line: **Damage, Range, Area**, in that order for
-every skill, leaving out any the skill does not have — Shield Wall has none, so its panel goes
-straight to the description. Below the rule is the description and the recharge.
-The numbers used to be a sentence worded per skill kind, which put them somewhere different in
-every description. A bolt's range reads *global* rather than a digit, and a kind whose range is a distance travelled gets one
-generated clause in the description (*"Moves in a straight line."*).
+Above the rule are the skill's figures as icons on one line - **damage, reach, area, cooldown**,
+in that order for every skill, leaving out any the skill does not have. Below the rule is the
+description, and under it each rule the skill carries by name, **written out**: *"Riposte - A blow
+struck from the next tile costs whoever struck it 4."* The lobby's sheet only names those and
+answers when the name is pointed at; this panel is itself what pointing gets you, so nothing in it
+can be asked a second question, and it carries no underlines for the same reason. A bolt's range
+reads *anywhere* rather than a digit, a reach of one reads *Melee*, and a kind whose range is a
+distance travelled shows it under the move arrows and gets one generated clause (*"Straight line
+only."*).
 
 ### The aiming cursor is not shown until it is used
 
@@ -2183,9 +2204,17 @@ same rule, or the panel would describe a tile nothing on screen is pointing at.
 
 ## Icons
 
-Eleven placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
-them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength. They appear on the
+Thirteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
+them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area, cover. They appear on the
 order buttons, the stat rows in your unit panel, the top bar, and the class strip in the lobby.
+Strength is a flexed arm, and a lean one: its bicep was once a ball as wide as the arm is long.
+
+**Nine of them are also drawn inside text.** `GlyphSheet.Build` (`TilesSkirmish/Build Glyph Sheet`,
+and the last step of `Regenerate Art and Audio`) reads those PNGs back into one sheet,
+`Assets/Art/glyph_sheet.png`, and fills the TextMeshPro sprite asset
+`Assets/Resources/Sprite Assets/Glyphs.asset`, which a text finds by the name in the tag -
+`<sprite="Glyphs" name="range" tint=1>` - so no text needs one assigned. Which nine, and in what
+order, is `Glossary.Icons`. See [Icons and underlined words](#icons-and-underlined-words).
 Terrain and class icons are not separate assets - the inspector reuses the tile and character
 sprites directly. Replace the `icon_*.png` files to restyle without touching code.
 
@@ -2812,15 +2841,42 @@ drift from what the game does. That includes the passive: its name and descripti
 real rule, and one that says something other than what it does is worse than no passive at all. It
 is the same rule the tile inspector's trait list follows.
 
-A skill row reads in two parts. First **its numbers**, from `SkillDef.Summary()`, always
-*Damage · Range · Area* in that order, with damage in red, range and area in blue. A readout the
-skill does not have is left out, not shown as a dash. Then, on the next line, `SkillDef.Details()`: a generated clause for kinds whose
-range is a distance travelled, the authored `Text`, then the cover clause from `CoverClause()`. The
-in-battle skill inspector shows the same two pieces, so the lobby and the battle cannot quote two
-sets of numbers or describe one skill in two shapes. The description box is three lines tall for
-that reason. **Skill `Text`
-must not repeat a number**: Volley's prose still said "range 5" after its range dropped to 4, which is
-exactly why the numbers moved into generated text. The prose says what the numbers cannot.
+A skill row reads in two parts. First **its figures**, from `SkillDef.Summary()`: icons rather
+than words, always *damage · reach · area · cooldown* in that order, with damage in red, reach and
+area in blue and the cooldown in amber. A readout the skill does not have is left out, not shown as
+a dash. Then, on the next line, `SkillDef.Details()`: a generated clause for kinds whose range is a
+distance travelled, the authored `Text`, then each rule the skill carries as an underlined name -
+*Burns 2 turns*, *Ignores cover*, *Knocks back 1*, *Riposte*. The in-battle skill inspector shows
+the same two pieces, so the lobby and the battle cannot quote two sets of numbers or describe one
+skill in two shapes. **Skill `Text` must not repeat a number, or a shape**: Volley's prose still
+said "range 5" after its range dropped to 4, which is exactly why the numbers moved into generated
+text. The prose says what the figures cannot, and for half the skills that is now nothing.
+
+### Icons and underlined words
+
+Every figure in a description is an icon and a value, and every rule with a name is the name,
+underlined. Both are TextMeshPro links, written by [Glossary.cs](Assets/Scripts/Glossary.cs), and
+[GlossaryTip.cs](Assets/Scripts/GlossaryTip.cs) answers them in the lobby: rest the pointer on one,
+or press and hold it, and a pop-up gives its name and the sentence it stands for.
+
+- **An icon** names itself (*Range - How many tiles away it can be aimed*). One picture can mean
+  two things - the eye is a fighter's sight on their sheet, ground revealed on a skill, and
+  see-through on a tile - so the link carries the meaning, not the picture.
+- **A named rule** (`Glossary.Term`) keeps the sentence the description used to spell out, quoting
+  the skill's own numbers, so it is derived like everything else on the sheet. Shield Wall reads
+  *"Halves all damage taken this turn and activates Riposte."*
+- **A shape that is not a plain square** is named and underlined beside the area icon - *cross*,
+  *radius 2*, *line 4*, and the Knight's *sweep* - and its pop-up **draws it** as a little board,
+  lit where it strikes, with the caster's tile marked where it is measured from them. What is lit
+  is `Glossary.Covers`, which measures as `BattleMap.Distance` does. A 3x3 is just said.
+- **A reach of one is *Melee***, for a skill and for the basic attack alike.
+
+The pop-up is a copy of the stat tip, made at runtime, so the two look alike. The screen hands it
+the texts to watch each frame - the sheet's rows, or the guide's cards while the guide is up,
+because the sheet is still there underneath it. A finger asks by pressing: the tip rises at once,
+stays after the finger lifts, and goes when the next touch lands elsewhere or drags the page.
+**The battle inspector has no pop-ups** - see [It doubles as the skill
+inspector](#it-doubles-as-the-skill-inspector).
 
 `ExtraAbilities` is the one authored list, and it is presentation only - nothing in it is read
 while a turn resolves. It exists so a class idea can be written down and looked at before anything

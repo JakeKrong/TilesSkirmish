@@ -24,7 +24,7 @@ MonoBehaviour:
   Skills:
   - Name: Fireball
     Kind: 1
-    Text: A burst of flame on the target tile and the four beside it.
+    Text: 
     Range: 4
     Radius: 1
     Shape: 1
@@ -41,7 +41,7 @@ MonoBehaviour:
     Sound: 0
   - Name: Wayward Bolt
     Kind: 6
-    Text: Seen or not, and it lights the ground it strikes for a moment.
+    Text: Needs no sight of the tile, and lights it for a moment.
     Range: 0
     Radius: 1
     Shape: 0

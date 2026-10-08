@@ -42,7 +42,7 @@ MonoBehaviour:
     Sound: 12
   - Name: Pact Weapon
     Kind: 7
-    Text: Carries through the tile beyond.
+    Text: 
     Range: 1
     Radius: 2
     Shape: 0

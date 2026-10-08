@@ -69,6 +69,7 @@ always safe:
 | Menu item | Source | Does |
 | --- | --- | --- |
 | `Regenerate Art and Audio` | `TilesSkirmishSetup.cs`, `SoundDesign.cs` | Repaints every sprite in `Assets/Art`, re-synthesises the WAVs in `Assets/Audio` |
+| `Build Glyph Sheet` | `GlyphSheet.cs` | Packs the icons descriptions draw inline into the TMP sprite asset under `Resources/Sprite Assets` - the last step of the regeneration, and rerun after changing `Glossary.Icons` |
 | `Wire Audio Bank` | `SoundDesign.cs` | Points `AudioBank` in both scenes at every clip - run after adding one |
 | `Preview Art Sheet` | `ArtPreview.cs` | Contact sheet of the generated sprites |
 | `Rebuild Lobby Layout` | `UiBuilder.cs` | Two-column lobby and the character sheet, whose parts live in a body that scrolls inside its frame - add new sheet rows there, then rerun `Rebuild Portrait Layout` |
@@ -137,7 +138,8 @@ battle log and the HUD, so a colour means the same thing everywhere.
 
 **Derive descriptions from the numbers the simulation reads.** The tile inspector's trait list is
 built from the `TerrainLibrary` predicates; the character sheet's attack, skill and passive rows are
-built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`. Only
+built from `ClassDef`'s combat fields, its `SkillDef[]` and its `PassiveKind`, and the sentence
+behind an underlined word is written by the clause that names it (`Glossary.Term`). Only
 `ExtraAbilities` is authored prose, and nothing reads it during a turn. Don't add a parallel
 description table.
 

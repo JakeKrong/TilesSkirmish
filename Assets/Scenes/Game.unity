@@ -153,7 +153,7 @@ MonoBehaviour:
   mapWidth: 14
   mapHeight: 14
   planningSeconds: 5
-  botsOnlyPlanningSeconds: 1.5
+  botsOnlyPlanningSeconds: 1
   openingGraceSeconds: 2
   resolveSeconds: 1.15
   warnAtSeconds: 2
@@ -12741,8 +12741,8 @@ MonoBehaviour:
   flameSprite: {fileID: 21300000, guid: aa3d2cd579dc9784faebf135bb714cf3, type: 3}
   relicSprite: {fileID: 21300000, guid: 9ab73ee969e217740af8cd7ad6ba7ad1, type: 3}
   relicLight: {r: 1, g: 0.93, b: 0.7, a: 1}
-  relicUnripeAlpha: 0.38
-  relicUnripeLight: 0.5
+  relicUnripeAlpha: 0.24
+  relicUnripeLight: 0.3
   mistHazeAlpha: 0.1
   fireOuter: {r: 1, g: 0.42, b: 0.1, a: 0.9}
   fireInner: {r: 1, g: 0.86, b: 0.38, a: 0.95}

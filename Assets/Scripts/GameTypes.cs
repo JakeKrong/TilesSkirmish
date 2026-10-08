@@ -239,151 +239,202 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The cover clause both description surfaces say, worded once and derived from the rule
-        /// rather than authored, so a skill that stops piercing cover stops claiming to. Empty for
-        /// an ordinary shot, which is the case that needs no explaining.
+        /// How cover works against it, as a named rule: empty for an ordinary shot, which is the
+        /// case that needs no explaining. Derived from the rule rather than authored, so a skill
+        /// that stops piercing cover stops claiming to.
         /// </summary>
-        public string CoverClause()
+        public string CoverClause(bool spelled = false)
         {
-            if (Cover == CoverRule.Ignored) return Ink.Loud(Ink.Warn, "Ignores cover.");
+            if (Cover == CoverRule.Ignored)
+                return Rule("ignorescover", "Ignores cover", "Ignores cover",
+                    "Woods and ruins take nothing off it. A crag in the way still stops it.", spelled);
             if (Cover == CoverRule.FromAbove)
-                return Ink.Loud(Ink.Warn, "Falls from above - only cover on the tile itself counts.");
+                return Rule("fromabove", "Falls from above", "Falls from above",
+                    "Only cover on the tile it lands on counts. Nothing in between does.", spelled);
             return string.Empty;
         }
 
         /// <summary>
-        /// What the shove does, worded once and derived from the number rather than authored, for
-        /// the same reason <see cref="CoverClause"/> is: a skill whose shove is tuned to nothing
-        /// must stop promising one. The caveat is stated because it is the whole skill in practice -
-        /// a blow that only sometimes moves you is a blow you have to look at the ground to predict.
+        /// What the shove does, derived from the number for the reason <see cref="CoverClause"/>
+        /// is: a skill whose shove is tuned to nothing must stop promising one. The caveat is in
+        /// what the word stands for because it is the whole skill in practice - a blow that only
+        /// sometimes moves you is one you have to look at the ground to predict.
         /// </summary>
-        public string ShoveClause()
+        public string ShoveClause(bool spelled = false)
         {
             if (Shove <= 0) return string.Empty;
 
-            return Ink.Loud(Ink.Warn, "Drives them back " + Shove + (Shove == 1 ? " tile" : " tiles"))
-                   + Ink.Tint(Ink.Mute, " if the ground behind is open.");
+            return Rule("knockback" + Shove, "Knocks back " + Shove, "Knockback",
+                "Driven " + Shove + (Shove == 1 ? " tile" : " tiles")
+                + " straight away from you, if the ground behind is open and empty.", spelled);
         }
 
         /// <summary>Whether this skill leaves burning ground behind it. Both numbers have to be set for it to.</summary>
         public bool Burns { get { return Kind == SkillKind.AreaBlast && Linger > 0 && LingerDamage > 0; } }
 
         /// <summary>
-        /// What the fire left behind does, from the two numbers that decide it - the third of these
-        /// derived clauses, for the reason the first two are derived: a skill tuned to leave nothing
-        /// must stop promising a fire.
+        /// What the fire left behind does, from the two numbers that decide it - derived for the
+        /// reason the others are: a skill tuned to leave nothing must stop promising a fire.
         /// </summary>
-        public string LingerClause()
+        public string LingerClause(bool spelled = false)
         {
             if (!Burns) return string.Empty;
 
-            return Ink.Loud(Ink.Warn, "The ground burns for " + Linger + (Linger == 1 ? " turn" : " turns"))
-                   + Ink.Tint(Ink.Mute, " after: ") + Ink.Loud(Ink.Bad, LingerDamage.ToString())
-                   + Ink.Tint(Ink.Mute, " to any enemy who ends a turn in it.");
+            return Rule("burning" + Linger + "-" + LingerDamage, "Burns " + Linger + (Linger == 1 ? " turn" : " turns"),
+                "Burning ground",
+                "Lasts " + Linger + (Linger == 1 ? " turn" : " turns") + " after the blast. "
+                + Ink.Loud(Ink.Bad, LingerDamage.ToString()) + " to any enemy who ends a turn in it.", spelled);
         }
 
         /// <summary>What a guard turns back on whoever strikes it from the next tile. Empty for a guard that only absorbs.</summary>
-        public string RiposteClause()
+        public string RiposteClause(bool spelled = false)
         {
             if (Kind != SkillKind.SelfGuard || Riposte <= 0) return string.Empty;
 
-            return Ink.Loud(Ink.Warn, "Riposte:") + Ink.Tint(Ink.Mute, " a blow struck from the next tile costs whoever struck it ")
-                   + Ink.Loud(Ink.Bad, Riposte.ToString()) + Ink.Tint(Ink.Mute, ".");
+            return Rule("riposte" + Riposte, "Riposte", "Riposte",
+                "A blow struck from the next tile costs whoever struck it "
+                + Ink.Loud(Ink.Bad, Riposte.ToString()) + ".", spelled);
         }
 
         /// <summary>
-        /// The skill's numbers in a fixed order - damage, range, area - so every skill is read the
-        /// same way. A readout the skill does not have is left out rather than shown as a dash, so
-        /// a guard that only affects you has no numbers at all and returns an empty string.
+        /// A named rule as it stands in a description. Underlined, with its sentence kept in the
+        /// <see cref="Glossary"/> for whoever points at it - or, <paramref name="spelled"/>, with
+        /// the sentence written straight after it, for a panel that is itself what you get by
+        /// pointing and so has no way to be asked a second question.
+        /// </summary>
+        static string Rule(string id, string label, string title, string body, bool spelled)
+        {
+            if (spelled) return Ink.Loud(Ink.Warn, label) + Ink.Tint(Ink.Mute, " - " + body);
+            return Ink.Loud(Ink.Warn, Glossary.Term(id, label, title, body)) + Ink.Tint(Ink.Mute, ".");
+        }
+
+        /// <summary>
+        /// The skill's numbers as icons in a fixed order - damage, reach, area, cooldown - so every
+        /// skill is read the same way. A readout the skill does not have is left out rather than
+        /// shown as a dash.
         ///
-        /// It used to be a sentence per skill kind ("Moves up to 2 tiles in a straight line",
-        /// "6 damage to a 3x3 area at range 4"), which put the numbers in a different place in
-        /// every description. Generated rather than authored for the reason the attack row is: the
+        /// It was a sentence per skill kind once ("6 damage to a 3x3 area at range 4"), which put
+        /// the numbers in a different place in every description, and then a row of labelled
+        /// figures ("Damage 6   Range 4   Area 3x3"), which was most of a line of words to say
+        /// three numbers. Generated rather than authored for the reason the attack row is: the
         /// numbers are what a balance pass moves, and prose that quoted them went stale the first
         /// time one did - Volley's text still said "range 5" after its range changed.
         /// </summary>
         public string Summary(string separator = "   ")
         {
-            var parts = new System.Collections.Generic.List<string>(3);
+            var parts = new System.Collections.Generic.List<string>(4);
 
-            if (Damage > 0)
-                parts.Add(Ink.Tint(Ink.Mute, "Damage ") + Ink.Loud(Ink.Bad, Damage.ToString()));
+            if (Damage > 0) parts.Add(Glossary.Stat(Glossary.Damage, Ink.Bad, Damage.ToString()));
 
             // A bolt reaches anywhere, which is a range worth stating; a guard reaches nowhere.
+            // The kinds that go somewhere say how far they carry you, which is not a range.
             if (Kind == SkillKind.Bolt)
-                parts.Add(Ink.Tint(Ink.Mute, "Range ") + Ink.Loud(Ink.Cool, "global"));
+                parts.Add(Glossary.Stat(Glossary.Range, Ink.Cool, "anywhere"));
+            else if (Kind == SkillKind.Dash || Kind == SkillKind.Teleport || Kind == SkillKind.Vanish)
+            {
+                if (Range > 0) parts.Add(Glossary.Stat(Glossary.Move, Ink.Cool, Range.ToString()));
+            }
             else if (Kind != SkillKind.SelfGuard && Range > 0)
-                parts.Add(Ink.Tint(Ink.Mute, "Range ") + Ink.Loud(Ink.Cool, Range.ToString()));
+                parts.Add(ReachStat(Range));
 
-            // Up to radius 1 an area is a true square. Past that its corners are cut (see
-            // BattleMap.Distance), and "5x5" would promise four tiles it does not cover. A single
-            // target has no area to speak of.
-            // A beam's shape is its length, and its length is its range - so it says what it is
-            // instead of a radius it does not have.
-            if (Kind == SkillKind.Beam)
-            {
-                int length = Radius > 0 ? Radius : Range;
-                parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, "line, " + length
-                          + (length == 1 ? " tile" : " tiles")));
-                return string.Join(separator, parts.ToArray());
-            }
+            string area = AreaStat();
+            if (area.Length > 0) parts.Add(area);
 
-            int span = Radius * 2 + 1;
-
-            // A bolt's radius is the ground it lights, not ground it strikes. Under "Area" beside
-            // a damage figure it would read as a blast.
-            if (Kind == SkillKind.Bolt)
-            {
-                if (Radius >= 2)
-                    parts.Add(Ink.Tint(Ink.Mute, "Lights ") + Ink.Loud(Ink.Cool, "radius " + Radius));
-                else if (Radius == 1)
-                    parts.Add(Ink.Tint(Ink.Mute, "Lights ") + Ink.Loud(Ink.Cool, span + "x" + span));
-                return string.Join(separator, parts.ToArray());
-            }
-
-            // A cross is named by its shape and counted, since "radius 1" alone would read as the
-            // 3x3 every other area of that radius is. Four arms of Radius tiles, plus the centre.
-            if (Shape == AreaShape.Cross && Radius >= 1)
-                parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, "cross, " + (Radius * 4 + 1) + " tiles"));
-            else if (Radius >= 2)
-                parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, "radius " + Radius));
-            else if (Radius == 1)
-                parts.Add(Ink.Tint(Ink.Mute, "Area ") + Ink.Loud(Ink.Cool, span + "x" + span));
+            if (Cooldown > 0) parts.Add(Glossary.Stat(Glossary.Cooldown, Ink.Warn, Cooldown.ToString()));
 
             return string.Join(separator, parts.ToArray());
         }
 
         /// <summary>
-        /// Everything after the numbers: what the kind does with its range when that is not
-        /// obvious, the authored <see cref="Text"/>, then how cover works against it. The authored
-        /// text is left to say what the numbers cannot, and should not repeat them.
+        /// A reach, for a skill or for the basic attack: the number, or the word for the one reach
+        /// that has a word. "Range 1" made a sword read as a short bow.
         /// </summary>
-        public string Details()
+        public static string ReachStat(int range)
+        {
+            return Glossary.Stat(Glossary.Range, Ink.Cool, range == 1 ? "Melee" : range.ToString());
+        }
+
+        /// <summary>
+        /// The ground a skill covers. A true square is said as one; anything else is named,
+        /// underlined, and drawn for whoever points at it - "radius 2" and "cross, 5 tiles" both
+        /// asked the reader to work out a picture that could simply be shown.
+        /// </summary>
+        string AreaStat()
+        {
+            // A beam's shape is its length, and its length is its range unless it carries further.
+            if (Kind == SkillKind.Beam)
+            {
+                int length = Radius > 0 ? Radius : Range;
+                return Glossary.Stat(Glossary.Area, Ink.Cool, "line " + length, Glossary.Line, length);
+            }
+
+            if (Radius < 1) return string.Empty;
+
+            // A bolt's radius is the ground it lights and a bird's the ground it watches, not
+            // ground either strikes. Under the area's icon beside a damage figure it would read
+            // as a blast.
+            bool shown = Kind == SkillKind.Bolt || Kind == SkillKind.Scout;
+            string icon = shown ? Glossary.Sight : Glossary.Area;
+            string meaning = shown ? Glossary.Watch : null;
+
+            if (Shape == AreaShape.Cross)
+                return Glossary.Stat(icon, Ink.Cool, "cross", Glossary.Cross, Radius, meaning);
+
+            // Up to radius 1 an area is a true square. Past that its corners are cut (see
+            // BattleMap.Distance), and "5x5" would promise four tiles it does not cover.
+            if (Radius >= 2)
+                return Glossary.Stat(icon, Ink.Cool, "radius " + Radius, Glossary.Round, Radius, meaning);
+
+            return Glossary.Stat(icon, Ink.Cool, "3x3", meaning);
+        }
+
+        /// <summary>
+        /// Everything after the numbers: what the kind does with its range when that is not
+        /// obvious, the authored <see cref="Text"/>, then the rules it carries by name. The
+        /// authored text is left to say what the numbers cannot, and should not repeat them.
+        ///
+        /// <paramref name="spelled"/> writes each named rule out in full on a line of its own,
+        /// for the battle inspector - see <see cref="Rule"/>.
+        /// </summary>
+        public string Details(bool spelled = false)
         {
             var parts = new System.Collections.Generic.List<string>(3);
 
             // Only the kinds whose "range" is a distance travelled rather than a distance reached
-            // need saying; the rest are what the three numbers already describe.
-            if (Kind == SkillKind.Dash) parts.Add("Moves in a straight line.");
-            else if (Kind == SkillKind.Teleport) parts.Add("Blinks there, through anything.");
-            else if (Kind == SkillKind.Beam)
-                parts.Add("Strikes everyone in the line, not only what you aimed at.");
+            // need saying; the rest are what the numbers already describe.
+            if (Kind == SkillKind.Dash) parts.Add("Straight line only.");
+            else if (Kind == SkillKind.Teleport) parts.Add("Passes through anything.");
+            else if (Kind == SkillKind.Beam) parts.Add("Hits everyone in the line.");
 
-            if (!string.IsNullOrEmpty(Text)) parts.Add(Text.Trim());
+            string text = string.IsNullOrEmpty(Text) ? string.Empty : Text.Trim();
+            string riposte = RiposteClause(spelled);
 
-            string shove = ShoveClause();
-            if (shove.Length > 0) parts.Add(shove);
+            // A guard's riposte is part of what raising it does, so it is said in the same breath
+            // rather than as a rule tacked on after the full stop.
+            if (riposte.Length > 0 && text.Length > 0 && !spelled)
+            {
+                parts.Add(text.TrimEnd('.') + " and activates " + riposte);
+                riposte = string.Empty;
+            }
+            else if (text.Length > 0) parts.Add(text);
 
-            string linger = LingerClause();
-            if (linger.Length > 0) parts.Add(linger);
+            var rules = new System.Collections.Generic.List<string>(4);
+            string shove = ShoveClause(spelled);
+            if (shove.Length > 0) rules.Add(shove);
 
-            string riposte = RiposteClause();
-            if (riposte.Length > 0) parts.Add(riposte);
+            string linger = LingerClause(spelled);
+            if (linger.Length > 0) rules.Add(linger);
 
-            string clause = CoverClause();
-            if (clause.Length > 0) parts.Add(clause);
+            if (riposte.Length > 0) rules.Add(riposte);
 
-            return string.Join(" ", parts.ToArray());
+            string clause = CoverClause(spelled);
+            if (clause.Length > 0) rules.Add(clause);
+
+            string prose = string.Join(" ", parts.ToArray());
+            if (rules.Count == 0) return prose;
+
+            string named = string.Join(spelled ? "\n" : " ", rules.ToArray());
+            return prose.Length > 0 ? prose + (spelled ? "\n" : " ") + named : named;
         }
     }
 
@@ -706,47 +757,31 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// The tile's rules, one per line, in the colours the rest of the HUD uses: green helps you,
-        /// red is against you, grey is the absence of either.
+        /// The tile's rules as three figures on one line - cover, sight, footing - in the colours
+        /// the rest of the HUD uses: red is against you, amber is worth noticing, grey is the
+        /// absence of either.
         ///
-        /// This used to be a hand-written sentence per terrain type here, in parallel with the
-        /// predicates above - two places to change every rule. It is built from those predicates
-        /// instead, so a line cannot drift from the rule it describes, and it is here rather than in
-        /// BattleHUD because the tile inspector and the rules page both list it.
+        /// Built from the predicates above rather than written per terrain, so a figure cannot
+        /// drift from the rule it shows, and here rather than in BattleHUD because the tile
+        /// inspector and the rules page both list it.
         ///
-        /// A sight line appears only where sight is remarkable, and there is no cover line on ground
-        /// you cannot stand on - except a crag's, see below.
+        /// It was a line per rule, and a different number of lines per terrain: two on open
+        /// ground, three on woods, with "No cover" and "Passable" spelled out on nearly every tile
+        /// of the board. The same three figures in the same three places can be read without
+        /// reading, which is what a panel that changes under a moving pointer has to allow.
+        ///
+        /// Cover is amber rather than green or red because it is not for or against you until you
+        /// know which side of it you are on: the same 30% helps when you are behind it and hurts
+        /// when you are shooting through it.
         /// </summary>
-        public static string Traits(TerrainType t)
+        public static string Traits(TerrainType t, string separator = "   ")
         {
-            var lines = new System.Collections.Generic.List<string>();
-            bool passable = IsPassable(t);
-
-            if (BlocksVision(t))
-                lines.Add(Ink.Loud(Ink.Bad, "Blocks line of sight"));
-            else if (!passable)
-                // Water is the one tile you can see across but not walk into, and that distinction is
-                // the whole reason to inspect it.
-                lines.Add(Ink.Tint(Ink.Mute, "You can see over it"));
-
-            // Cover counts for a shot that crosses this tile as well as one that ends on it, which
-            // is why a crag gets a cover line despite being ground nobody can stand on: it is the
-            // most important thing about that tile rather than noise.
-            //
-            // Amber rather than the green/red the rest of the list uses, because cover is not for
-            // or against you until you know which side of it you are on: the same 30% helps when
-            // you are behind it and hurts when you are shooting through it. Ink.Warn is already
-            // "worth noticing before it costs you", which is exactly the reading wanted here.
             int cover = CoverPercent(t);
-            if (cover >= 100)
-                lines.Add(Ink.Loud(Ink.Warn, "Blocks all passing projectiles"));
-            else if (cover > 0)
-                lines.Add(Ink.Loud(Ink.Warn, "Provides " + cover + "% cover"));
-            else if (passable)
-                lines.Add(Ink.Tint(Ink.Mute, "No cover"));
+            bool passable = IsPassable(t), blind = BlocksVision(t);
 
-            lines.Add(passable ? Ink.Loud(Ink.Good, "Passable") : Ink.Loud(Ink.Bad, "Impassable"));
-            return string.Join("\n", lines.ToArray());
+            return Glossary.Stat(Glossary.Cover, cover > 0 ? Ink.Warn : Ink.Mute, cover + "%")
+                   + separator + Glossary.Stat(Glossary.Sight, blind ? Ink.Bad : Ink.Mute, blind ? "blocked" : "clear", Glossary.SeenThrough)
+                   + separator + Glossary.Stat(Glossary.Move, passable ? Ink.Mute : Ink.Bad, passable ? "open" : "no", Glossary.Footing);
         }
     }
 

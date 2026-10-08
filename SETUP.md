@@ -472,6 +472,16 @@ that opens it, so the line cannot claim a tile the bird does not see.
 same question - which of these tiles am I only seeing for now - and one routine draws both
 (`OutlinePatch`).
 
+**The line glows, slightly, and the glow breathes** (`BattleView.WatchStroke`). The line alone was
+a border, and a border reads as a fact about the ground. What it marks is sight on loan - a bird
+that can be shot down, a light gone in a turn - and a line that is lit and slowly breathing says
+the ground inside is being held open by something. Slight on purpose: it lies under every aim made
+across it. The glow is **a run of soft discs along the line, not a soft-edged bar**: a bar the
+width of the glow was drawn first and was right along a side, but each turn of the line is five
+short strokes, and a bar far wider than it is long is a sliver - five of them fanned round a corner
+drew a small starburst at every turn of the patch. Each disc carries the light of the length it
+stands for, so a side and a corner come out equally bright.
+
 It is the patch's edge and not an outline on each tile. The first version outlined all twenty-one,
 which was a second range wash on a board that already has one while you aim. A side is drawn
 wherever the tile past it is not watched, the board's own edge included.

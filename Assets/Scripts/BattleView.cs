@@ -1426,6 +1426,11 @@ namespace TilesSkirmish
             float inset = tileSize * birdWatchInset;
             watchStroke = colour;
 
+            // The line's own colour, spilling off it and breathing: see WatchStroke.
+            watchGlow = colour;
+            watchGlow.a = Mathf.Clamp01(colour.a * WatchGlowStrength)
+                          * (1f - WatchGlowBreath * (0.5f + 0.5f * Mathf.Sin(Time.time * WatchGlowRate)));
+
             FogOfWar.CellsAround(match.Map, cell, reach, birdWatch);
 
             // Walked by the corners between tiles rather than by the tiles: corner (x, y) is the
@@ -1507,15 +1512,58 @@ namespace TilesSkirmish
             }
         }
 
+        /// <summary>
+        /// One stroke of the line round a patch, and the glow it stands in.
+        ///
+        /// The line alone was a border, and a border reads as a fact about the ground: this is
+        /// where the patch is. What it marks is sight on loan - a bird that can be shot down, a
+        /// bolt's light that is gone in a turn - and a line that is lit and slowly breathing says
+        /// the ground inside is being held open by something, which a still one does not. Slight
+        /// on purpose: it lies under every aim made across it and must not compete with one.
+        ///
+        /// **The glow is a run of soft discs, not a soft-edged bar.** A bar the width of the glow
+        /// was drawn first, and along a side it was right. But the line turns, each turn is five
+        /// short strokes, and a bar far wider than it is long is a sliver: five of them fanned
+        /// round a corner drew a small starburst at every turn of the patch. A disc has no
+        /// direction to fan. Each one carries the light of the length it stands for, so a
+        /// tile's side and a corner's short strokes come out equally bright, close enough
+        /// together to merge into one band.
+        /// </summary>
         void WatchStroke(ref int used, Vector3 from, Vector3 to, float thick)
         {
             Vector3 span = to - from;
             float length = span.magnitude;
             if (length <= 0.0001f) return;
 
+            if (glowSprite != null)
+            {
+                float pitch = tileSize * WatchGlowPitch;
+                int count = Mathf.Max(1, Mathf.CeilToInt(length / pitch));
+
+                Color light = watchGlow;
+                light.a *= length / count / pitch;
+
+                for (int i = 0; i < count; i++)
+                    PaintAt(overlayRoot, glowSprite, ref used, Vector3.Lerp(from, to, (i + 0.5f) / count),
+                        light, 1, thick * WatchGlowSpread, 0f);
+            }
+
             PaintAt(overlayRoot, BarSprite, ref used, (from + to) * 0.5f, watchStroke, 1,
                 new Vector2(length, thick), Mathf.Atan2(span.y, span.x) * Mathf.Rad2Deg);
         }
+
+        /// <summary>How many times the line's own width its glow spreads to.</summary>
+        const float WatchGlowSpread = 5.5f;
+
+        /// <summary>How far apart the glow's discs stand along the line, in tiles: about a third of their own width.</summary>
+        const float WatchGlowPitch = 0.125f;
+
+        /// <summary>One disc's opacity at the glow's brightest, as a multiple of the line's.</summary>
+        const float WatchGlowStrength = 0.5f;
+
+        /// <summary>How much of that it gives up at the bottom of each breath, and how fast it breathes.</summary>
+        const float WatchGlowBreath = 0.45f;
+        const float WatchGlowRate = 2.2f;
 
         /// <summary>The bottom-left corner of tile (x, y), which need not be a tile on the board.</summary>
         Vector3 CornerToWorld(int x, int y)
@@ -1543,8 +1591,8 @@ namespace TilesSkirmish
 
         readonly List<int> birdWatch = new List<int>();
 
-        /// <summary>The colour of the patch being outlined. Set by <see cref="OutlinePatch"/>.</summary>
-        Color watchStroke;
+        /// <summary>The colour of the patch being outlined, and of its glow this frame. Set by <see cref="OutlinePatch"/>.</summary>
+        Color watchStroke, watchGlow;
 
         /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.

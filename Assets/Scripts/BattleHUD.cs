@@ -1395,8 +1395,14 @@ namespace TilesSkirmish
                 ? ((RectTransform)skillTiles[1].root.transform).anchoredPosition.x - first.anchoredPosition.x
                 : first.sizeDelta.x + 6f;
 
+            // Centred on the skills' row, not hung from its top edge: the skills are framed and a
+            // little larger in the unit panel, and the passive beside them is neither. The two
+            // share an anchor and a pivot, so half the difference in height, taken the way the
+            // pivot grows, is the whole correction - and nothing at all in the bar on a phone,
+            // where they are one size.
             var tile = (RectTransform)passiveTile.root.transform;
-            tile.anchoredPosition = first.anchoredPosition + new Vector2(pitch * def.SkillCount, 0f);
+            float drop = (first.rect.height - tile.rect.height) * (0.5f - first.pivot.y);
+            tile.anchoredPosition = first.anchoredPosition + new Vector2(pitch * def.SkillCount, drop);
 
             var panel = tile.parent as RectTransform;
             if (LayoutVariants.IsPortrait || panel == null) return;

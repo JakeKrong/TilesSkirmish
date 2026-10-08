@@ -3081,12 +3081,29 @@ where you put something a player is allowed to miss - and the turns left on a sk
 thing about a recharging one you have to read. The tile is also the button: clicking it casts,
 because the order bar no longer has anything to click.
 
+**A skill tile wears the order buttons' frame** - the same cut-corner plate and the same rim as
+Move, Attack and Hold, in a purple of their weight (`UiBuilder.SkillPlate`; purple is the colour a
+skill's aim is washed in on the board). It is the same thing they are, an order given by pressing
+it, and as bare art beside the stat icons it read as a picture of itself: the two orders a class is
+chosen for were the only ones that did not look pressable.
+
+- The art is a child of the tile now (`Art`), six units in from its edge. Four clears a frame's
+  straight sides, but the plate's corners are cut and a square picture four in puts its own
+  corners out through the cuts.
+- The rim is the tile's last child, over the cooldown's scrim, so a cooling skill is a dimmed
+  picture in a frame that is still a frame.
+- 56 square on a 60 pitch from 176 is as large as two go: the stat values end at 168, and the
+  second tile ends at 292 of a panel 300 wide whose own frame wants the last four.
+- On a phone the tiles are already in the bar beside those buttons, and are now framed like them.
+
 **A passive gets a tile too**, after the class's skills - the Knight's Sword Cleave sits beside
 Shield Wall. It shows the class's `PassiveIcon` with a strip reading **PASSIVE** along its foot
 where a skill tile carries its key, and it is neither a button nor a raycast target: there is
 nothing to cast, and a tile that lit up under the pointer like its neighbours would promise that
 there was. `BattleHUD.ShowPassiveTile` slides it up against the last skill the class actually has,
 so a one-skill class shows two tiles side by side rather than a skill, a gap and the passive.
+**It has no frame, and is a size down from the skills** (48 against 56, centred on their row): a
+frame is what says "press me" in this panel, and this is the one tile there is nothing to press on.
 
 **With both skill slots filled, the passive sits beside the class's name instead.** A third tile
 in the row hangs 36 units out over the panel's right edge. No class fills both slots and has a

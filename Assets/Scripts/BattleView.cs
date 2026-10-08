@@ -209,7 +209,7 @@ namespace TilesSkirmish
 
         [Tooltip("Size of the cover figure. World-space text, so this is a transform scale rather " +
                  "than a point size - raise it until the number reads at a glance.")]
-        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.26f;
+        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.31f;
 
         /// <summary>Made on demand by EnsureAimCover and kept, the way the overlay pool is.</summary>
         TMPro.TextMeshPro aimLabel;
@@ -2725,16 +2725,14 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Ground a blast left burning: a glow on the tile and two ragged rows of flame from one
-        /// edge of it to the other, each tongue flickering on its own hash.
+        /// Ground a blast left burning: a glow on the tile and two trails of flame on it, each
+        /// tongue flickering on its own hash. What a tile of it looks like is
+        /// <see cref="PaintFire"/>'s.
         ///
-        /// Rows that reach the tile's edges, because burning tiles lie side by side and the fire
-        /// is one thing: three tongues standing round the middle of each read as a candle per
-        /// tile, with clear ground between them, and not as ground you cannot stand on. The rows
-        /// sit behind and before where a fighter stands and are drawn under them - a flame over a
-        /// unit hides the unit, which is the one thing on a burning tile worth seeing. **Only on
-        /// tiles the viewer can see**: a fire on ground the fog is holding reports that ground,
-        /// the same as the blast that lit it.
+        /// The trails sit behind and before where a fighter stands and are drawn under them - a
+        /// flame over a unit hides the unit, which is the one thing on a burning tile worth
+        /// seeing. **Only on tiles the viewer can see**: a fire on ground the fog is holding
+        /// reports that ground, the same as the blast that lit it.
         ///
         /// A fire lit this turn is in the state from the moment the turn resolves, a beat before
         /// the blast that lights it is drawn landing. <see cref="LitThisTurn"/> holds it back
@@ -2777,20 +2775,26 @@ namespace TilesSkirmish
             }
         }
 
-        /// <summary>How many tongues each of a burning tile's three layers carries.</summary>
-        const int FireRow = 6;
+        /// <summary>How many tongues each of a trail's three layers carries.</summary>
+        const int FireRow = 4;
+
+        /// <summary>Scatter keys one trail may use, so two trails on a tile never flicker in step.</summary>
+        const int FireKeys = 200;
 
         /// <summary>
-        /// One tile of fire: a white-hot bed along the ground and three banks of flame standing
-        /// on it, each lower and paler than the one behind - dark red tips at the back, orange
-        /// through the middle, yellow licking up off the bed.
+        /// One tile of fire: two short trails of it, one behind where a fighter stands and one
+        /// before, set off to opposite sides, under a glow that stays on the tile.
         ///
-        /// A body of fire rather than flames. It began as three tongues round the tile and then
-        /// two rows of them, and both were a count of candles: what makes fire read as fire is
-        /// that it is brightest and unbroken at the bottom and only comes apart at the top. So
-        /// the tongues are wide enough to overlap into one mass and share a base that runs
-        /// nearly to both edges of the tile - nearly, so the fire sits on its own tile and does
-        /// not lick over the next, while tiles side by side still read as a single line of it.
+        /// It was one body of fire from edge to edge along the bottom of the tile, built so that
+        /// tiles side by side read as a single line - and they did, as a bar across the foot of
+        /// each tile with the rest of the tile unlit, which is a burning skirting board and not
+        /// burning ground. Two trails at two heights put fire on the tile's area rather than
+        /// along its edge, and each stops well short of the sides, so a burning tile is plainly
+        /// that tile and a row of them is a row of fires.
+        ///
+        /// Each trail keeps what the single body had right - see <see cref="PaintFireTrail"/> -
+        /// and which side each leans to is the tile's own hash, so five tiles of one Fireball do
+        /// not repeat one arrangement.
         /// </summary>
         void PaintFire(int cell, float strength, ref int used)
         {
@@ -2798,59 +2802,89 @@ namespace TilesSkirmish
 
             float time = Time.time;
             Vector3 centre = CellToWorld(cell);
-            Vector3 foot = centre + new Vector3(0f, -0.34f, 0f) * tileSize;
 
+            // Lit ground under both. Wider than the fire and no wider than the tile is long:
+            // at 1.6 tiles it washed half of each neighbour, which read as them burning too.
             if (glowSprite != null)
-            {
                 PaintAt(overlayRoot, glowSprite, ref used, centre,
                     new Color(fireOuter.r, fireOuter.g, fireOuter.b,
-                        (0.36f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.6f, 0f);
+                        (0.40f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.18f, 0f);
 
-                // The bed: wide, flat and nearly white, under everything standing on it.
-                PaintAt(overlayRoot, glowSprite, ref used, foot + new Vector3(0f, 0.10f, 0f) * tileSize,
-                    new Color(1f, 0.93f, 0.66f, 0.85f * strength), 8,
-                    new Vector2(tileSize * 1.22f, tileSize * 0.46f), 0f);
-            }
+            float side = Scatter(cell, 30) < 0.5f ? -1f : 1f;
+            float drift = (Scatter(cell, 31) - 0.5f) * 0.05f;
 
-            for (int layer = 0; layer < 3; layer++)
-            {
-                // Back to front: tall and red, then orange, then short and yellow.
-                Color tint = layer == 0 ? new Color(0.86f, 0.17f, 0.05f, 0.92f) : layer == 1 ? fireOuter : fireInner;
-                float tall = layer == 0 ? 0.68f : layer == 1 ? 0.52f : 0.34f;
-
-                for (int tongue = 0; tongue < FireRow; tongue++)
-                {
-                    int key = layer * FireRow + tongue;
-                    float phase = Scatter(cell, 40 + key) * Mathf.PI * 2f;
-                    float flick = 0.5f + 0.5f * Mathf.Sin(time * (7f + Scatter(cell, 60 + key) * 7f) + phase);
-                    float lean = Mathf.Sin(time * 3.7f + phase) * 12f + (Scatter(cell, 100 + key) - 0.5f) * 14f;
-
-                    // Evenly along the tile and then shaken off the spot. Each layer is shifted
-                    // half a step against the one behind it, so a gap in one is a peak in the next.
-                    float along = (tongue + 0.5f + (layer % 2) * 0.5f - 0.25f
-                                   + (Scatter(cell, 50 + key) - 0.5f) * 0.7f) / FireRow - 0.5f;
-
-                    float height = tileSize * tall * (0.62f + Scatter(cell, 80 + key) * 0.38f)
-                                   * (0.78f + flick * 0.32f) * strength;
-                    float wide = tileSize * (0.27f + Scatter(cell, 120 + key) * 0.09f);
-
-                    PaintAt(overlayRoot, flameSprite, ref used,
-                        foot + new Vector3(along * tileSize * 0.90f, height * 0.42f, 0f), tint, 8 + (layer > 0 ? 1 : 0),
-                        new Vector2(wide, height), lean);
-                }
-            }
+            // The far one first and smaller: it is further off, and the near one overlaps it.
+            // Offset and length together keep the outermost tongue inside the tile's own edge.
+            PaintFireTrail(cell, 0, centre + new Vector3(-side * 0.10f + drift, 0.07f, 0f) * tileSize,
+                0.42f, 0.74f, strength, ref used);
+            PaintFireTrail(cell, FireKeys, centre + new Vector3(side * 0.10f - drift, -0.30f, 0f) * tileSize,
+                0.46f, 0.88f, strength, ref used);
 
             // Sparks going up off it. Each climbs on its own clock and is gone at the top.
             if (glowSprite == null) return;
             for (int spark = 0; spark < 3; spark++)
             {
                 float life = Mathf.Repeat(time * (0.55f + Scatter(cell, 90 + spark) * 0.35f) + Scatter(cell, 93 + spark), 1f);
-                Vector3 at = centre + new Vector3((Scatter(cell, 96 + spark) - 0.5f) * 0.8f
-                    + Mathf.Sin(time * 3f + spark) * 0.04f, -0.1f + life * 0.85f, 0f) * tileSize;
+                Vector3 at = centre + new Vector3((Scatter(cell, 96 + spark) - 0.5f) * 0.6f
+                    + Mathf.Sin(time * 3f + spark) * 0.04f, -0.15f + life * 0.62f, 0f) * tileSize;
 
                 PaintAt(overlayRoot, glowSprite, ref used, at,
                     new Color(fireInner.r, fireInner.g, fireInner.b, (1f - life) * 0.9f * strength), 9,
                     tileSize * 0.09f, 0f);
+            }
+        }
+
+        /// <summary>
+        /// One trail of fire, <paramref name="span"/> tiles long with its foot at
+        /// <paramref name="foot"/>: a white-hot bed along the ground and three banks of flame
+        /// standing on it, each lower and paler than the one behind - dark red tips at the back,
+        /// orange through the middle, yellow licking up off the bed.
+        ///
+        /// A body of fire rather than flames. It began as three tongues round the tile, and that
+        /// was a count of candles: what makes fire read as fire is that it is brightest and
+        /// unbroken at the bottom and only comes apart at the top. So the tongues are wide
+        /// enough to overlap into one mass and share a base. <paramref name="size"/> scales the
+        /// whole of it, and <paramref name="keys"/> is this trail's own run of scatter keys.
+        /// </summary>
+        void PaintFireTrail(int cell, int keys, Vector3 foot, float span, float size, float strength, ref int used)
+        {
+            float time = Time.time;
+
+            // The bed: flat and nearly white, under everything standing on it.
+            if (glowSprite != null)
+                PaintAt(overlayRoot, glowSprite, ref used, foot + new Vector3(0f, 0.07f * size, 0f) * tileSize,
+                    new Color(1f, 0.93f, 0.66f, 0.85f * strength), 8,
+                    new Vector2(tileSize * span * 1.30f, tileSize * 0.34f * size), 0f);
+
+            for (int layer = 0; layer < 3; layer++)
+            {
+                // Back to front: tall and red, then orange, then short and yellow.
+                Color tint = layer == 0 ? new Color(0.86f, 0.17f, 0.05f, 0.92f) : layer == 1 ? fireOuter : fireInner;
+                float tall = (layer == 0 ? 0.62f : layer == 1 ? 0.48f : 0.31f) * size;
+
+                for (int tongue = 0; tongue < FireRow; tongue++)
+                {
+                    int key = keys + layer * FireRow + tongue;
+                    float phase = Scatter(cell, 40 + key) * Mathf.PI * 2f;
+                    float flick = 0.5f + 0.5f * Mathf.Sin(time * (7f + Scatter(cell, 60 + key) * 7f) + phase);
+                    float lean = Mathf.Sin(time * 3.7f + phase) * 12f + (Scatter(cell, 100 + key) - 0.5f) * 14f;
+
+                    // Evenly along the trail and then shaken off the spot. Each layer is shifted
+                    // half a step against the one behind it, so a gap in one is a peak in the next.
+                    float along = (tongue + 0.5f + (layer % 2) * 0.5f - 0.25f
+                                   + (Scatter(cell, 50 + key) - 0.5f) * 0.7f) / FireRow - 0.5f;
+
+                    // Lower towards the ends, so a trail tapers out rather than stopping square.
+                    float taper = 1f - 0.45f * Mathf.Abs(along) * 2f;
+
+                    float height = tileSize * tall * taper * (0.62f + Scatter(cell, 80 + key) * 0.38f)
+                                   * (0.78f + flick * 0.32f) * strength;
+                    float wide = tileSize * (0.24f + Scatter(cell, 120 + key) * 0.08f) * size;
+
+                    PaintAt(overlayRoot, flameSprite, ref used,
+                        foot + new Vector3(along * tileSize * span, height * 0.42f, 0f), tint, 8 + (layer > 0 ? 1 : 0),
+                        new Vector2(wide, height), lean);
+                }
             }
         }
 

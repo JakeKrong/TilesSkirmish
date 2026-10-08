@@ -563,13 +563,24 @@ whoever wanted it.
 - Cover takes nothing off it, and a guard still halves it.
 
 **Only on tiles the viewer can see**, on the board and in the inspector alike - it is an effect, and
-an effect obeys the fog. The inspector says whose it is: *"Burning 4 · 2 turns left"*, or *"Your
-fire 4 to enemies"*. It gutters on its last turn, so "this goes out" reads off the board. Each tile is one body of
-fire: a white-hot bed along the ground and three banks of `fx_flame` standing on it, dark red at
-the back, orange, then yellow, wide enough to overlap and running nearly to both edges of the tile - nearly,
-so it sits on its own tile - and tiles side by side still read as one line of it. It was three tongues round the tile's middle and then
-two rows of them, and both read as a count of candles - fire is brightest and unbroken at the
-bottom and only comes apart at the top.
+an effect obeys the fog. The inspector says whose it is and how long it has, in the icons the sheet
+uses: *"Burning [damage]4 ⌛2"*, or *"Your fire [damage]4 to enemies ⌛2"*. It gutters on its last
+turn, so "this goes out" reads off the board.
+
+Each tile is **two short trails of fire**, one behind where a fighter stands and one before, set
+off to opposite sides, under a glow no wider than the tile (`BattleView.PaintFire`,
+`PaintFireTrail`). A trail is a white-hot bed along the ground and three banks of `fx_flame`
+standing on it, dark red at the back, orange, then yellow, wide enough to overlap and lower towards
+its ends. Which side each trail leans to is the tile's own hash, so the five tiles of a Fireball do
+not repeat one arrangement. What it was before, and why not:
+
+- **Three tongues round the tile's middle** read as a count of candles - fire is brightest and
+  unbroken at the bottom and only comes apart at the top, which is what a trail's shared bed is for.
+- **One body from edge to edge along the foot of the tile**, built so tiles side by side read as a
+  single line. They did, as a bar across the bottom of each tile with the rest of it unlit: a
+  burning skirting board. Two trails at two heights put the fire on the tile's area, and each stops
+  short of the sides, so a burning tile is plainly *that* tile. Its glow was 1.6 tiles across and
+  washed half of each neighbour, which read as them burning too.
 
 **A fire is drawn through the whole of its last turn.** The state that arrives with a turn is the
 state after it, so a fire burning down to nothing had already left `Fires` while its last bite was
@@ -1731,7 +1742,7 @@ gets a blast in its own colour without another branch in the renderer.
 | Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
 | Balk | a step into a held tile leans `balkReach` of the way by t 0.40 and eases back to its own tile by t 1.00 — no overshoot, and silent |
 | Ward | pulses on the guarding unit for the whole beat; struck gold over t 0.42 - 0.74 when the guard turned a blow back |
-| Burning ground | wall clock, not the beat: a bright bed and three banks of flame across the tile, each tongue on its own hash, over a glow, with sparks rising. Ground lit this turn waits for the blast at t 0.42; ground that went out this turn burns on to the end of it |
+| Burning ground | wall clock, not the beat: two short trails of flame per tile at two heights, each a bright bed under three banks of tongues on their own hash, over a glow, with sparks rising. Ground lit this turn waits for the blast at t 0.42; ground that went out this turn burns on to the end of it |
 | Relic | wall clock: light, shaft and cup, beating faster as it nears - a ghost of itself until the turn it can be lifted, solid from then. Lifted, it bursts and the cup rises over t 0.50 - 0.98 |
 | Mist haze | wall clock: long low banks over the dead ground, shifting a fifth of a tile over twenty seconds. None within a tile and a half of the ring, full strength three tiles further out, and thinner as the ring closes (`mistHazeAlpha`) |
 | Fall | the figure goes over from t 0.42 to 0.96 and a wisp rises from t 0.50 |

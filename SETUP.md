@@ -293,8 +293,11 @@ blade passes the target at 0.368, three frames before the impact flash at 0.42, 
 as causing the hit rather than wandering through it.
 
 Aiming shows it too. While a cleaving class is choosing an attack, the two flanking tiles are
-washed in a **paler** version of the attack highlight — struck, but not the tile you picked.
-Colouring all three identically made them read as three separate choices.
+outlined in the footprint's colour - the attack tint lifted, as a blast's tiles are - and the tile
+aimed at in **white** among them (see [the aimed tile](#the-aimed-tile-is-white)). They were a
+*paler* wash of the attack tint for a long time, so the three would not read as three separate
+choices; paler, over a ring of eight tiles the range highlight had already outlined in that tint,
+was nothing anyone could see, and the preview's three tiles looked like the other five.
 
 ### Aiming a blast shows the square it lands on
 
@@ -319,12 +322,31 @@ with nothing else to keep in step.
 one the cleave preview makes, dropping the tint's alpha, and here it produces nothing you can see:
 `ui_highlight` is an *outline*, not a fill, and every tile of the footprint already has one from the
 range wash, so a dimmer ring drawn over a brighter ring is invisible. The footprint is the subset of
-the range that matters most, so it has to read as *more* — the tint lifted halfway to white and
-drawn at nearly full opacity (`blastPreviewLift`, `blastPreviewBoost`).
+the range that matters most, so it has to read as *more* — the tint lifted a quarter of the way to
+white and drawn at nearly full opacity (`blastPreviewLift`, `blastPreviewBoost`,
+`BattleView.FootprintColor`).
 
-The middle tile is included, unlike the cleave's. Nine tiles will not be mistaken for nine choices
-the way two flanks were, a ring of eight with a hole in it reads as a donut rather than as a square,
-and all nine take the same damage. The reticle on top is what says which one you placed.
+The middle tile is part of it. A ring of eight with a hole in it reads as a donut rather than as a
+square, and all nine take the same damage.
+
+#### The aimed tile is white
+
+The tile the order is given on is outlined in the reticle's white, and the rest of what the blow
+strikes in the footprint's colour: a blast's middle, the tile a cleave is swung at, the tile a beam
+is pointed down the line to (`BattleView.PaintAimedTile`). The footprint was one colour throughout
+at first, on the reasoning that the reticle says which tile was placed. That is true and no help in
+*moving* one - the question while aiming is "which tile do I shift to shift this", and a thin cross
+over a fighter in a field of identical outlines did not answer it at a glance.
+
+- **The lift came down from a half to a quarter to make room for it.** Lifted halfway to white, the
+  footprint was too near the white of its own middle to tell from it.
+- **Only while aiming.** Once the order is in, that tile wears the committed gold, which is a colour
+  of its own already.
+- **An order's glyph takes the order's colour on that tile.** The badge in the tile's corner is
+  bare white strokes for Move and Attack, and the Attack sword's blade lies exactly along the edge
+  now outlined in white - it was simply gone. A skill's art is a picture and needs nothing.
+- **The same white is the aimed tile in a shape's pop-up** (`Ink.Aim`, `Glossary.AimedAt`), so the
+  picture on the character sheet and the board agree about which tile is which.
 
 The footprint comes from **`MatchController.BlastCells`**, the same call the resolver strikes
 through — for the reason `CellsForOrder` is shared, and more so: a preview that worked the square out
@@ -2940,8 +2962,14 @@ or press and hold it, and a pop-up gives its name and the sentence it stands for
   in the battle inspector. The clock stays the cooldown.
 - **A shape that is not a plain square** is named and underlined beside the area icon - *cross*,
   *radius 2*, *line 4*, and the Knight's *sweep* - and its pop-up **draws it** as a little board,
-  lit where it strikes, with the caster's tile marked where it is measured from them. What is lit
-  is `Glossary.Covers`, which measures as `BattleMap.Distance` does. A 3x3 is just said.
+  lit where it strikes, with the caster's tile marked where it is measured from them and the tile
+  the order is given on in white (`Glossary.AimedAt`; the words for it in the sentence above are
+  white too). What is lit is `Glossary.Covers`, which measures as `BattleMap.Distance` does. A
+  blast's 3x3 is just said.
+- **The sweep's pop-up draws two boards** (`Glossary.Pictures`): swung straight ahead and swung at
+  a corner. Aimed straight the three tiles are a wall and aimed at a corner they wrap it, and one
+  picture of the first left the second to be found out on the board. Both sit in the same frame -
+  the eight tiles round the fighter, who is in the middle - so they can be told apart at a glance.
 - **A reach of one is *Melee***, for a skill and for the basic attack alike.
 
 The pop-up is a copy of the stat tip, made at runtime, so the two look alike. The screen hands it

@@ -897,6 +897,14 @@ namespace TilesSkirmish
         /// <summary>A measurement with no good or bad in it: range, sight, distance.</summary>
         public const string Cool = "#7FC7E8";
 
+        /// <summary>
+        /// The tile an order is given on, where it strikes more than that tile: the middle of a
+        /// blast, the tile a cleave is swung at. The reticle's own white, so the tile wearing the
+        /// reticle on the board and the one picked out in a shape's picture are plainly the same
+        /// tile - and the rest of what is struck keeps the order's colour beside it.
+        /// </summary>
+        public const string Aim = "#FFFFFF";
+
         /// <summary>You, specifically.</summary>
         public const string You = "#FFD966";
 

@@ -188,27 +188,58 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Lays the shape out as a little board: the tiles it covers lit, the ground round them
-        /// dim, and the caster's own tile marked where the shape is measured from them. What is
-        /// covered is asked of <see cref="Glossary.Covers"/>, which measures as the board does.
+        /// Draws the shape's pictures side by side and returns how tall they stand. One picture
+        /// for nearly every shape; <see cref="Glossary.Pictures"/> says which have more.
         /// </summary>
         float DrawShape(string shape, int size)
         {
             int used = 0;
-            if (string.IsNullOrEmpty(shape))
+            float across = 0f, tall = 0f;
+
+            if (!string.IsNullOrEmpty(shape))
             {
-                HideCells(used);
-                return 0f;
+                string[] pictures = Glossary.Pictures(shape);
+                for (int i = 0; i < pictures.Length; i++)
+                {
+                    if (i > 0) across += PictureGap;
+
+                    Vector2 drawn = DrawPicture(pictures[i], size, across, ref used);
+                    across += drawn.x;
+                    tall = Mathf.Max(tall, drawn.y);
+                }
             }
 
+            HideCells(used);
+            return tall;
+        }
+
+        /// <summary>How far apart two pictures of one shape stand - wide enough to be two boards, not one.</summary>
+        const float PictureGap = 16f;
+
+        /// <summary>
+        /// Lays one picture out as a little board, <paramref name="from"/> in from the left: the
+        /// tiles it covers lit, the one the order is given on picked out among them, the ground
+        /// round them dim, and the caster's own tile marked where the shape is measured from
+        /// them. What is covered is asked of <see cref="Glossary.Covers"/>, which measures as the
+        /// board does. Returns the picture's size.
+        /// </summary>
+        Vector2 DrawPicture(string shape, int size, float from, ref int used)
+        {
             bool fromCaster = Glossary.FromCaster(shape);
-            int reach = shape == Glossary.Sweep ? 1 : size;
-            int left = fromCaster ? 0 : -reach - 1, right = reach + 1;
+
+            // A sweep is three of the eight tiles round the fighter, so its picture is those
+            // eight with the fighter in the middle: the one frame a swing straight ahead and a
+            // swing at a corner both sit in, and can be told apart in.
+            bool swung = shape == Glossary.Sweep || shape == Glossary.SweepCorner;
+            int reach = swung ? 1 : size;
+            int left = swung ? -1 : fromCaster ? 0 : -reach - 1;
+            int right = swung ? 1 : reach + 1;
             int up = fromCaster ? 1 : reach + 1;
 
-            Color lit, you;
+            Color lit, you, aimed;
             ColorUtility.TryParseHtmlString(Ink.Cool, out lit);
             ColorUtility.TryParseHtmlString(Ink.You, out you);
+            ColorUtility.TryParseHtmlString(Ink.Aim, out aimed);
             var dim = new Color(1f, 1f, 1f, 0.09f);
 
             for (int dy = up; dy >= -up; dy--)
@@ -227,17 +258,19 @@ namespace TilesSkirmish
                     Image cell = cells[used++];
                     cell.gameObject.SetActive(true);
                     cell.color = fromCaster && dx == 0 && dy == 0 ? you
+                        : Glossary.AimedAt(shape, dx, dy) ? aimed
                         : Glossary.Covers(shape, size, dx, dy) ? lit : dim;
 
                     RectTransform rect = cell.rectTransform;
                     rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
                     rect.sizeDelta = new Vector2(Cell, Cell);
-                    rect.anchoredPosition = new Vector2((dx - left) * (Cell + CellGap), -(up - dy) * (Cell + CellGap));
+                    rect.anchoredPosition = new Vector2(from + (dx - left) * (Cell + CellGap),
+                        -(up - dy) * (Cell + CellGap));
                 }
             }
 
-            HideCells(used);
-            return (up * 2 + 1) * (Cell + CellGap) - CellGap;
+            return new Vector2((right - left + 1) * (Cell + CellGap) - CellGap,
+                (up * 2 + 1) * (Cell + CellGap) - CellGap);
         }
 
         void HideCells(int from)

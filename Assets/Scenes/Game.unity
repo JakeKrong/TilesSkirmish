@@ -13271,7 +13271,7 @@ MonoBehaviour:
   birdWatchWidth: 0.075
   birdWatchInset: 0.0625
   birdWatchRound: 0.14
-  blastPreviewLift: 0.5
+  blastPreviewLift: 0.25
   blastPreviewBoost: 1.7
   aimLineSprite: {fileID: 21300000, guid: 5300277b101b067439a92ea6a4b31170, type: 3}
   aimCrossSprite: {fileID: 21300000, guid: dea1ed67f0a801b419fc0cdec5944aa3, type: 3}

@@ -101,6 +101,14 @@ namespace TilesSkirmish
         public const string Round = "round", Cross = "cross", Line = "line", Sweep = "sweep";
 
         /// <summary>
+        /// The sweep again, aimed at a corner. Not a shape a description names - nothing links to
+        /// it - but the second picture the sweep's own pop-up draws: aimed straight the three
+        /// tiles are a wall, aimed at a corner they wrap it, and one picture of the first left
+        /// the second to be found out on the board.
+        /// </summary>
+        public const string SweepCorner = "sweepcorner";
+
+        /// <summary>
         /// What a link says when pointed at: a name, a line under it, and for a shape the shape
         /// itself and how big to draw it. False for an id nothing was ever written down for.
         /// </summary>
@@ -164,11 +172,11 @@ namespace TilesSkirmish
             {
                 case Cross:
                     title = "Cross";
-                    body = "The tile you aim at and the " + size * 4 + " straight out from it. No diagonals.";
+                    body = Aimed("The tile you aim at") + " and the " + size * 4 + " straight out from it. No diagonals.";
                     return true;
                 case Round:
                     title = "Radius " + size;
-                    body = "Every tile within " + size + " of the one you aim at.";
+                    body = "Every tile within " + size + " of " + Aimed("the one you aim at") + ".";
                     return true;
                 case Line:
                     title = "Line";
@@ -176,7 +184,7 @@ namespace TilesSkirmish
                     return true;
                 case Sweep:
                     title = "Sweep";
-                    body = "The tile you aim at and the one either side of it.";
+                    body = Aimed("The tile you aim at") + " and the one either side of it - straight on, or round a corner.";
                     return true;
                 default:
                     title = body = null;
@@ -185,9 +193,15 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// The words in a shape's sentence that mean the tile the order is given on, in the
+        /// colour that tile is drawn in - in the picture under the sentence, and on the board.
+        /// </summary>
+        static string Aimed(string words) { return Ink.Loud(Ink.Aim, words); }
+
+        /// <summary>
         /// Whether a shape covers the tile at <paramref name="dx"/>, <paramref name="dy"/> from the
         /// one it is drawn round - the aimed tile for an area, the caster for a line or a sweep,
-        /// both of which are drawn heading right. Distance is the board's own measure
+        /// which are drawn heading right. Distance is the board's own measure
         /// (<see cref="BattleMap.Distance"/>), so a radius is cut at the corners here as it is there.
         /// </summary>
         public static bool Covers(string shape, int size, int dx, int dy)
@@ -199,11 +213,43 @@ namespace TilesSkirmish
                 case Round: return (ax > ay ? ax : ay) + (ax < ay ? ax : ay) / 2 <= size;
                 case Line: return dy == 0 && dx >= 1 && dx <= size;
                 case Sweep: return dx == 1 && ay <= 1;
+
+                // The corner, and the two tiles of the ring either side of it.
+                case SweepCorner: return dx >= 0 && dy >= 0 && dx <= 1 && dy <= 1 && dx + dy > 0;
+                default: return false;
+            }
+        }
+
+        /// <summary>
+        /// Whether the tile at <paramref name="dx"/>, <paramref name="dy"/> is the one the order
+        /// is given on, where a shape has one to show: the middle of an area, and the tile a
+        /// sweep is swung at. A line has none - its picture is its whole length, and where along
+        /// that the aim falls is the skill's range, which a shape does not know.
+        /// </summary>
+        public static bool AimedAt(string shape, int dx, int dy)
+        {
+            switch (shape)
+            {
+                case Cross:
+                case Round: return dx == 0 && dy == 0;
+                case Sweep: return dx == 1 && dy == 0;
+                case SweepCorner: return dx == 1 && dy == 1;
                 default: return false;
             }
         }
 
         /// <summary>Whether a shape is drawn out from the caster, who then gets a tile of their own in the picture.</summary>
-        public static bool FromCaster(string shape) { return shape == Line || shape == Sweep; }
+        public static bool FromCaster(string shape) { return shape == Line || shape == Sweep || shape == SweepCorner; }
+
+        /// <summary>
+        /// The pictures a shape's pop-up draws, side by side. One for nearly everything; two for
+        /// the sweep, because which three tiles it takes depends on where it is aimed.
+        /// </summary>
+        public static string[] Pictures(string shape)
+        {
+            return shape == Sweep ? SweepPictures : new[] { shape };
+        }
+
+        static readonly string[] SweepPictures = { Sweep, SweepCorner };
     }
 }

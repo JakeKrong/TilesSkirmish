@@ -154,8 +154,9 @@ namespace TilesSkirmish
         [Range(0f, 0.4f)] public float birdWatchRound = 0.14f;
 
         [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
-                 "range highlight has already outlined, so it has to read as brighter, not fainter.")]
-        [Range(0f, 1f)] public float blastPreviewLift = 0.5f;
+                 "range highlight has already outlined, so it has to read as brighter, not fainter - " +
+                 "and no further than this, or it is the white of the aimed tile in its middle.")]
+        [Range(0f, 1f)] public float blastPreviewLift = 0.25f;
 
         [Tooltip("Multiplier on the range highlight's opacity for the blast footprint.")]
         [Range(1f, 2f)] public float blastPreviewBoost = 1.7f;
@@ -700,6 +701,8 @@ namespace TilesSkirmish
 
         void RenderAiming(MatchController match, FogOfWar fog, ref int used)
         {
+            aimedTileShown = false;
+
             RenderZone(match, fog, ref used);
             RenderBirdWatch(match, ref used);
 
@@ -882,8 +885,21 @@ namespace TilesSkirmish
 
             Sprite icon = OrderIcon(match);
             if (icon != null)
+            {
+                // A skill's art is a picture and brings its own ground. An order's glyph is bare
+                // white strokes, and on a tile outlined in the aim's white they run into it: the
+                // Attack sword's blade lies along that tile's edge and was simply gone. There
+                // the glyph takes the order's colour instead, which the outline no longer has.
+                var ink = new Color(1f, 1f, 1f, 0.92f);
+                if (aimedTileShown && (pending == null || pending.Icon == null))
+                {
+                    ink = HighlightColorFor(match.PendingType);
+                    ink.a = 1f;
+                }
+
                 PaintAt(overlayRoot, icon, ref used, to + new Vector3(badge, -badge, 0f),
-                    new Color(1f, 1f, 1f, 0.92f), AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
+                    ink, AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
+            }
 
             RenderAimCover(cover, atLeast, to + new Vector3(badge, badge, 0f));
         }
@@ -1167,8 +1183,11 @@ namespace TilesSkirmish
         /// The two tiles either side of the one a cleaving attack is aimed at, so the area is
         /// visible while you are choosing rather than only once the blow has landed.
         ///
-        /// Drawn in a paler wash than the target itself: they are struck, but they are not what you
-        /// picked, and colouring them identically made the three read as three separate choices.
+        /// In the footprint's colour, as a blast's tiles are, with the tile aimed at in white among
+        /// them. They were a paler wash of the attack tint for a long time, so as not to read as
+        /// three separate choices - and paler, over a ring of eight tiles the range highlight had
+        /// already outlined in that tint, was nothing anyone could see: the preview was there
+        /// and the three tiles looked like the other five.
         /// </summary>
         void RenderCleavePreview(MatchController match, ref int used)
         {
@@ -1186,15 +1205,63 @@ namespace TilesSkirmish
             int direction = match.Map.RingDirection(me.Cell, at);
             if (direction < 0) return;
 
-            Color pale = attackHighlight;
-            pale.a *= 0.55f;
+            Color lit = FootprintColor(OrderType.Attack);
 
             for (int side = -1; side <= 1; side += 2)
             {
                 int cell = match.Map.RingStep(me.Cell, direction + side);
-                if (cell >= 0) Paint(overlayRoot, highlightSprite, ref used, cell, pale, 3, 1f);
+                if (cell >= 0) Paint(overlayRoot, highlightSprite, ref used, cell, lit, 3, 1f);
             }
+
+            PaintAimedTile(match, at, ref used);
         }
+
+        /// <summary>
+        /// What the tiles of a footprint are outlined in, round the aimed one: the order's tint
+        /// lifted toward white and drawn at full strength. Lighter, not fainter - every tile of
+        /// a footprint already wears the range highlight's outline in that tint, and a dimmer
+        /// ring drawn over a brighter one is invisible.
+        /// </summary>
+        Color FootprintColor(OrderType type)
+        {
+            Color tint = HighlightColorFor(type);
+            Color lit = Color.Lerp(tint, Color.white, blastPreviewLift);
+            lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
+            return lit;
+        }
+
+        /// <summary>
+        /// The reticle's white, as a tile's outline: the one tile of a footprint the order is
+        /// actually given on. <see cref="Ink.Aim"/> is the same white in a shape's picture.
+        /// </summary>
+        static readonly Color AimedTile = new Color(1f, 1f, 1f, 0.95f);
+
+        /// <summary>
+        /// Picks the aimed tile out of a blow that strikes more than it - a blast's middle, the
+        /// tile a cleave is swung at, the tile a beam is pointed down the line to.
+        ///
+        /// The footprint was one colour throughout, on the reasoning that every tile of it takes
+        /// the same damage and the reticle says which one was placed. That is true of a blast
+        /// and no help in moving one: the question while aiming is "which tile do I move to
+        /// shift this", and a thin cross over a fighter in a field of identical outlines did not
+        /// answer it at a glance. White here and the order's own colour round it reads as one
+        /// tile chosen and the rest brought along, which is what happened.
+        ///
+        /// Only while aiming. Once the order is in, that tile wears the committed gold, which is
+        /// already a colour of its own and says the more useful thing.
+        /// </summary>
+        void PaintAimedTile(MatchController match, int cell, ref int used)
+        {
+            if (match.OrderLocked) return;
+            Paint(overlayRoot, highlightSprite, ref used, cell, AimedTile, 3, 1f);
+            aimedTileShown = true;
+        }
+
+        /// <summary>
+        /// Whether this frame outlined the aimed tile in white. The order's badge sits on that
+        /// tile's corner and has to know - see where RenderAim tints it.
+        /// </summary>
+        bool aimedTileShown;
 
         /// <summary>
         /// The square a blast will land on, washed in while you are still choosing where to put it.
@@ -1215,7 +1282,8 @@ namespace TilesSkirmish
         /// All of the square, the middle included. Nine tiles will not be mistaken for nine choices
         /// the way the cleave's two flanks were, a ring of eight with a hole in it reads as a donut
         /// rather than as a 3x3, and every one of them takes the same damage - which is what the
-        /// preview is for. The reticle on top is what says which tile is the one you placed.
+        /// preview is for. The middle is outlined in the reticle's white rather than the
+        /// footprint's colour, so which tile was placed can be read without finding the reticle.
         ///
         /// The footprint comes from <see cref="MatchController.BlastCells"/>, the same call the
         /// resolver strikes through - a preview that worked the square out for itself would drift
@@ -1240,17 +1308,25 @@ namespace TilesSkirmish
             if (at < 0) return;
             if (!match.OrderLocked && !match.HighlightCells.Contains(at)) return;
 
-            Color tint = HighlightColorFor(match.PendingType);
-            var lit = Color.Lerp(tint, Color.white, blastPreviewLift);
-            lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
+            Color lit = FootprintColor(match.PendingType);
 
             if (skill.Kind == SkillKind.Beam)
                 KnownBeam(match, fog, skill, me.Cell, at, blastPreview);
             else
                 match.BlastCells(skill, at, blastPreview);
 
+            // The tile the order is on is drawn apart from the rest of what it strikes - see
+            // PaintAimedTile - so it is left out here rather than painted twice on one layer.
+            bool aimedStruck = false;
             for (int i = 0; i < blastPreview.Count; i++)
+            {
+                if (blastPreview[i] == at) { aimedStruck = true; continue; }
                 Paint(overlayRoot, highlightSprite, ref used, blastPreview[i], lit, 3, 1f);
+            }
+
+            // A beam known to stop short never reaches the tile it was pointed at, and that tile
+            // is then no part of the footprint to pick out.
+            if (aimedStruck) PaintAimedTile(match, at, ref used);
         }
 
         /// <summary>The view's own list, so it never shares the resolver's mid-walk.</summary>

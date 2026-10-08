@@ -1954,6 +1954,14 @@ a first move went mostly on the first two. It is added to the opening deadline a
 every client already derives its clock from that deadline, so nothing has to be told that the first
 turn is special. The timer bar sits full through the grace and then drains as usual.
 
+**The opening window is `planningSeconds` itself, never `PlanningSeconds`.** The derived one asks
+who is standing, and at the muster `Units` is still the roster of the match before: a rematch after
+a bot had won took the bots-only second for its first turn, and opened on three seconds to read a
+new map where the first match of the session had seven. It showed up as *"sometimes there is no
+extra time on the first round"* - sometimes being whenever the last match had gone to a bot.
+Anything else `BeginMatch` reads off `Units` has the same trap, for the reason `BroadcastState`
+already sends no marks or tallies on turn 0.
+
 ### When only bots are left
 
 Once every unit still standing is a bot, the planning window drops from `planningSeconds` to

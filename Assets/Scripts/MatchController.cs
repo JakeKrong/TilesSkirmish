@@ -1744,7 +1744,12 @@ namespace TilesSkirmish
             // No playback beat before the first turn, so the opening deadline is one planning window -
             // plus the grace for reading a map nobody has seen yet. It rides in the deadline, which
             // every client already receives, so nothing else needs to know the first turn is longer.
-            nextDeadline = PhotonNetwork.ServerTimestamp + PlanningMs
+            //
+            // The full window, and not PlanningMs: that asks who is standing, and at the muster
+            // Units is still the match before this one. A rematch after a bot had won it took the
+            // bots-only window for its first turn - three seconds to read a new map, not seven.
+            // Whoever called this muster is a person, so the bots-only window never opens a match.
+            nextDeadline = PhotonNetwork.ServerTimestamp + Mathf.RoundToInt(planningSeconds * 1000f)
                            + Mathf.RoundToInt(openingGraceSeconds * 1000f);
 
             Birds.Clear();

@@ -428,6 +428,11 @@ have by standing somewhere explains itself; sight a bird lends does not, and the
 which lit tiles go dark when it is shot down. The patch comes from `FogOfWar.CellsAround`, the call
 that opens it, so the line cannot claim a tile the bird does not see.
 
+**The ground a Wayward Bolt lit gets the same line**, in the bolt's purple and fainter
+(`boltLightColor`), for as long as its light lasts and from the moment the stroke lands. It is the
+same question - which of these tiles am I only seeing for now - and one routine draws both
+(`OutlinePatch`).
+
 It is the patch's edge and not an outline on each tile. The first version outlined all twenty-one,
 which was a second range wash on a board that already has one while you aim. A side is drawn
 wherever the tile past it is not watched, the board's own edge included.
@@ -2011,7 +2016,7 @@ Four cues, all anchored on the tile being aimed at rather than in a panel, all d
 | A white dotted line from your fighter | along the shot | which of the highlighted tiles you are actually pointing at |
 | An open white cross | the middle of the tile | this is the one |
 | The skill's own art, or the order's glyph | bottom-right corner | what you are about to do there |
-| A dark orange figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when there is anything to say |
+| A pale amber figure, e.g. *-30%* | top-right corner | what cover will take off the shot, when there is anything to say |
 
 The line is the one cue that is not always drawn: a `CoverRule.FromAbove` skill has no line, because
 nothing travels along one — see [Not everything travels along the ground](#not-everything-travels-along-the-ground).
@@ -2072,11 +2077,13 @@ orange text off a red-orange highlight. So the strokes are dilated, rimmed, and 
 translucent plate (a TMP `<mark>`). The plate carries contrast only; the colour inside it still comes
 from `Ink`.
 
-It is **dark orange**, through `Ink.Cover`. It was `Ink.Bad` red on the reasoning that this is damage
+It is **pale amber**, through `Ink.Cover`, on a plate that is nearly opaque. For a while it was a
+dark orange, which separated from the attack tint in hue and then sank into it in brightness - over
+a highlighted tile the figure was the dimmest thing there. It was `Ink.Bad` red on the reasoning that this is damage
 coming off your own blow, which is what the log paints red when it comes off your health — and that
 ignored where it is read. The badge sits on the board, on a tile already outlined in the attack tint,
-which is a salmon red: a red figure on it was a red mark on a red mark. Orange separates from both
-that outline and the green under it. The cover *trait* in the tile inspector stays amber, because
+which is a salmon red: a red figure on it was a red mark on a red mark. Amber separates from both
+that outline and the green under it, and is lighter than either. The cover *trait* in the tile inspector stays amber, because
 there the same terrain is equally a thing to stand behind; it is only once you are pointing through
 it that it is unambiguously against you.
 
@@ -2272,9 +2279,18 @@ mismatched-version bug this whole arrangement exists to prevent, arriving throug
 
 ### Bots
 
-**Add a Bot** and **Remove a Bot** sit in a column beside the hall's roster (`+` and `-` do the
-same, unadvertised). Anyone in the hall may use them, as anyone may call the muster, and a lone
-player plus one bot is enough to start. Built by `TilesSkirmish/Rebuild Hall Bot Buttons`.
+**Fill empty slots with bots** is a checkbox beside the hall's roster, **ticked unless someone
+unticks it** (`F` does the same, unadvertised). Ticked, the muster seats a bot in every seat no
+player has taken - a hall of one starts as eight - and the roster says *"+ 7 bots take the empty
+seats"* rather than naming them: their classes are rolled on the host at the muster
+(`BotRoster.Muster`), each against the hall and the bots already rolled, so the seats come out as
+an even spread. It is a room property, `fill`, read as on where the room has never set it.
+
+Unticked, **Add a Bot** and **Remove a Bot** under it seat them by hand (`+` and `-` do the
+same), up to the hall's eight seats, and a lone player plus one bot is enough to start. While the
+box is ticked the two are greyed, and the roster seated by hand is kept for when it is not. Anyone
+in the hall may use any of the three, as anyone may call the muster. Built by
+`TilesSkirmish/Rebuild Hall Bot Buttons`.
 
 **Where they live.** Photon has no notion of a player without a connection, so a bot is not a Photon
 player. The roster is one room property, `bots` ([BotRoster.cs](Assets/Scripts/BotRoster.cs)): a
@@ -2845,12 +2861,15 @@ A skill row reads in two parts. First **its figures**, from `SkillDef.Summary()`
 than words, always *damage · reach · area · cooldown* in that order, with damage in red, reach and
 area in blue and the cooldown in amber. A readout the skill does not have is left out, not shown as
 a dash. Then, on the next line, `SkillDef.Details()`: a generated clause for kinds whose range is a
-distance travelled, the authored `Text`, then each rule the skill carries as an underlined name -
-*Burns 2 turns*, *Ignores cover*, *Knocks back 1*, *Riposte*. The in-battle skill inspector shows
+distance travelled, the authored `Text`, then each rule the skill carries, as a sentence with the
+rule's name underlined in it - *Leaves the ground <u>burning</u> for 2 turns*, *<u>Ignores
+cover</u>*, *<u>Knocks them back</u> 1 tile*. The in-battle skill inspector shows
 the same two pieces, so the lobby and the battle cannot quote two sets of numbers or describe one
 skill in two shapes. **Skill `Text` must not repeat a number, or a shape**: Volley's prose still
 said "range 5" after its range dropped to 4, which is exactly why the numbers moved into generated
-text. The prose says what the figures cannot, and for half the skills that is now nothing.
+text. The prose says what the figures cannot - and **every skill has a sentence of it**. A pass
+that cut it to icons and bare rule names (*"Burns 2 turns. Ignores cover."*) was tried and went too
+far: the figures say how much and how far, and nothing was left saying what the thing is.
 
 ### Icons and underlined words
 
@@ -3070,8 +3089,8 @@ and a drawer left open over it costs a turn to the five-second clock.
 
 ### The hall and the result in portrait
 
-**The Great Hall** is one column: the heading, the roster under it, *Add a Bot* and *Remove a Bot*
-side by side under the roster instead of beside it, and *Call the Muster*, *Leave the Hall* and the
+**The Great Hall** is one column: the heading, the roster under it, the fill checkbox on a row of
+its own and then *Add a Bot* and *Remove a Bot* side by side under the roster instead of beside it, and *Call the Muster*, *Leave the Hall* and the
 hint at the bottom in thumb reach. The top half hangs from the top edge and the buttons from the
 bottom one, so a taller phone opens a gap in the middle rather than pushing the muster off screen.
 

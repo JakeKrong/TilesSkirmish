@@ -264,9 +264,10 @@ namespace TilesSkirmish
         {
             if (Shove <= 0) return string.Empty;
 
-            return Rule("knockback" + Shove, "Knocks back " + Shove, "Knockback",
+            return Rule("knockback" + Shove, "Knocks them back", "Knockback",
                 "Driven " + Shove + (Shove == 1 ? " tile" : " tiles")
-                + " straight away from you, if the ground behind is open and empty.", spelled);
+                + " straight away from you, if the ground behind is open and empty.", spelled,
+                string.Empty, " " + Shove + (Shove == 1 ? " tile." : " tiles."));
         }
 
         /// <summary>Whether this skill leaves burning ground behind it. Both numbers have to be set for it to.</summary>
@@ -280,10 +281,12 @@ namespace TilesSkirmish
         {
             if (!Burns) return string.Empty;
 
-            return Rule("burning" + Linger + "-" + LingerDamage, "Burns " + Linger + (Linger == 1 ? " turn" : " turns"),
+            string turns = Linger + (Linger == 1 ? " turn" : " turns");
+            return Rule("burning" + Linger + "-" + LingerDamage, spelled ? "Burning ground" : "burning",
                 "Burning ground",
-                "Lasts " + Linger + (Linger == 1 ? " turn" : " turns") + " after the blast. "
-                + Ink.Loud(Ink.Bad, LingerDamage.ToString()) + " to any enemy who ends a turn in it.", spelled);
+                (spelled ? "Lasts " + turns + " after the blast. " : string.Empty)
+                + Ink.Loud(Ink.Bad, LingerDamage.ToString()) + " to any enemy who ends a turn in it.", spelled,
+                "Leaves the ground ", " for " + turns + ".");
         }
 
         /// <summary>What a guard turns back on whoever strikes it from the next tile. Empty for a guard that only absorbs.</summary>
@@ -301,11 +304,17 @@ namespace TilesSkirmish
         /// <see cref="Glossary"/> for whoever points at it - or, <paramref name="spelled"/>, with
         /// the sentence written straight after it, for a panel that is itself what you get by
         /// pointing and so has no way to be asked a second question.
+        ///
+        /// <paramref name="lead"/> and <paramref name="tail"/> are the rest of the sentence the
+        /// name sits in. A row of bare names - "Burns 2 turns. Ignores cover." - was tried, and
+        /// read as a list of tags rather than as what the skill does.
         /// </summary>
-        static string Rule(string id, string label, string title, string body, bool spelled)
+        static string Rule(string id, string label, string title, string body, bool spelled,
+            string lead = "", string tail = ".")
         {
             if (spelled) return Ink.Loud(Ink.Warn, label) + Ink.Tint(Ink.Mute, " - " + body);
-            return Ink.Loud(Ink.Warn, Glossary.Term(id, label, title, body)) + Ink.Tint(Ink.Mute, ".");
+            return Ink.Tint(Ink.Mute, lead) + Ink.Loud(Ink.Warn, Glossary.Term(id, label, title, body))
+                   + Ink.Tint(Ink.Mute, tail);
         }
 
         /// <summary>
@@ -391,7 +400,9 @@ namespace TilesSkirmish
         /// <summary>
         /// Everything after the numbers: what the kind does with its range when that is not
         /// obvious, the authored <see cref="Text"/>, then the rules it carries by name. The
-        /// authored text is left to say what the numbers cannot, and should not repeat them.
+        /// authored text is left to say what the numbers cannot, and should not repeat them -
+        /// but every skill has a sentence of it. Icons and names alone were tried: a row of
+        /// figures says how much and how far, and nothing says what the thing *is*.
         ///
         /// <paramref name="spelled"/> writes each named rule out in full on a line of its own,
         /// for the battle inspector - see <see cref="Rule"/>.
@@ -402,9 +413,9 @@ namespace TilesSkirmish
 
             // Only the kinds whose "range" is a distance travelled rather than a distance reached
             // need saying; the rest are what the numbers already describe.
-            if (Kind == SkillKind.Dash) parts.Add("Straight line only.");
-            else if (Kind == SkillKind.Teleport) parts.Add("Passes through anything.");
-            else if (Kind == SkillKind.Beam) parts.Add("Hits everyone in the line.");
+            if (Kind == SkillKind.Dash) parts.Add("Moves in a straight line.");
+            else if (Kind == SkillKind.Teleport) parts.Add("Blinks there, through anything.");
+            else if (Kind == SkillKind.Beam) parts.Add("Strikes everyone in the line.");
 
             string text = string.IsNullOrEmpty(Text) ? string.Empty : Text.Trim();
             string riposte = RiposteClause(spelled);
@@ -821,14 +832,16 @@ namespace TilesSkirmish
         ///
         /// Its own entry rather than <see cref="Bad"/> because of where it is read. The badge sits
         /// on the board, on a tile already outlined in the attack tint, which is a salmon red - a
-        /// red figure on it was a red mark on a red mark. Dark orange separates from that outline
-        /// and from the green underneath it, which is the whole job.
+        /// red figure on it was a red mark on a red mark. It was a dark orange for a while, which
+        /// separated from that outline in hue and then sank into it in brightness: over a
+        /// highlighted tile the figure was the dimmest thing there. A pale amber is lighter than
+        /// the tint, the terrain and the plate behind it, which is the whole job.
         ///
         /// Distinct from <see cref="Warn"/>, which is the same terrain described *neutrally* in the
         /// tile inspector, where cover is equally a thing to stand behind. It is only once you are
         /// pointing through it that it is unambiguously against you.
         /// </summary>
-        public const string Cover = "#D97828";
+        public const string Cover = "#FFC56E";
 
         /// <summary>
         /// Someone going where you cannot see them, and coming back. Its own colour so a hiding

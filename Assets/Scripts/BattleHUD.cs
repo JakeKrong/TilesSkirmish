@@ -29,6 +29,10 @@ namespace TilesSkirmish
         public Button addBotButton;
         public Button removeBotButton;
 
+        [Tooltip("Fill every empty seat with a bot at the muster. Ticked unless the room says otherwise; " +
+                 "seating bots by hand is for when it is not.")]
+        public Toggle fillBotsToggle;
+
         [Header("Top bar")]
         public TMP_Text turnText;
         public Image timerFill;
@@ -175,6 +179,7 @@ namespace TilesSkirmish
             if (forfeitButton != null) forfeitButton.onClick.AddListener(Leave);
             if (addBotButton != null) addBotButton.onClick.AddListener(AddBot);
             if (removeBotButton != null) removeBotButton.onClick.AddListener(RemoveBot);
+            if (fillBotsToggle != null) fillBotsToggle.onValueChanged.AddListener(SetFill);
 
             moveButton.onClick.AddListener(delegate { PickOrder(OrderType.Move); });
             attackButton.onClick.AddListener(delegate { PickOrder(OrderType.Attack); });
@@ -352,6 +357,7 @@ namespace TilesSkirmish
             if (forfeitButton == null) missing.Add("forfeitButton");
             if (addBotButton == null) missing.Add("addBotButton");
             if (removeBotButton == null) missing.Add("removeBotButton");
+            if (fillBotsToggle == null) missing.Add("fillBotsToggle");
             if (matchSummaryText == null) missing.Add("matchSummaryText");
             if (matchStatsText == null) missing.Add("matchStatsText");
             if (terrainIcons == null || terrainIcons.Length == 0) missing.Add("terrainIcons");
@@ -394,7 +400,8 @@ namespace TilesSkirmish
 
         void RemoveBot()
         {
-            if (!PhotonNetwork.InRoom || BotRoster.Count(PhotonNetwork.CurrentRoom) == 0)
+            if (!PhotonNetwork.InRoom || BotRoster.Fills(PhotonNetwork.CurrentRoom)
+                || BotRoster.Read(PhotonNetwork.CurrentRoom).Length == 0)
             {
                 AudioBank.PlayUiCancel();
                 return;
@@ -403,6 +410,20 @@ namespace TilesSkirmish
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
             AudioBank.PlayUiCancel();
             BotRoster.RemoveLast(PhotonNetwork.CurrentRoom);
+        }
+
+        /// <summary>
+        /// The checkbox, by a click or by its key. It writes the room property and nothing else:
+        /// the tick itself is set from the room when the server echoes it back, like the roster,
+        /// so two people clicking at once both end up looking at what the room actually holds.
+        /// </summary>
+        void SetFill(bool on)
+        {
+            if (!PhotonNetwork.InRoom) return;
+
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            if (on) AudioBank.PlayUiConfirm(); else AudioBank.PlayUiCancel();
+            BotRoster.SetFill(PhotonNetwork.CurrentRoom, on);
         }
 
         /// <summary>How long the "-1" beside the alive count stays up, and how much of that is the fade.</summary>
@@ -550,6 +571,10 @@ namespace TilesSkirmish
                 {
                     RemoveBot();
                 }
+                else if (Input.GetKeyDown(KeyCode.F) && PhotonNetwork.InRoom)
+                {
+                    SetFill(!BotRoster.Fills(PhotonNetwork.CurrentRoom));
+                }
                 return;
             }
 
@@ -630,15 +655,25 @@ namespace TilesSkirmish
             }
             // Bots after the players, in the order they will be seated - and so in the order they
             // stand down if a late human needs the seat.
-            string bots = BotRoster.Read(room);
+            //
+            // While the hall is filling its empty seats there are no bots to name yet: their
+            // classes are rolled at the muster, against whoever is in the hall by then.
+            bool fills = BotRoster.Fills(room);
+            string bots = fills ? string.Empty : BotRoster.Read(room);
             for (int i = 0; i < bots.Length; i++)
                 builder.AppendLine("  " + Ink.Loud(Ink.Cool, BotRoster.NickFor(i))
                                    + Ink.Tint(Ink.Mute, "  -  " + ClassLibrary.Get(BotRoster.ClassAt(bots, i)).Name));
+
+            int filling = fills ? BotRoster.Count(room) : 0;
+            if (filling > 0)
+                builder.AppendLine("  " + Ink.Tint(Ink.Mute, "+ ") + Ink.Loud(Ink.Cool, filling.ToString())
+                                   + Ink.Tint(Ink.Mute, filling == 1 ? " bot takes the empty seat" : " bots take the empty seats"));
 
             rosterText.text = builder.ToString();
 
             bool enough = BotRoster.Combatants(room) >= 2;
             startButton.interactable = enough;
+            if (fillBotsToggle != null) fillBotsToggle.SetIsOnWithoutNotify(fills);
             if (addBotButton != null) addBotButton.interactable = BotRoster.CanAdd(room);
             if (removeBotButton != null) removeBotButton.interactable = bots.Length > 0;
 

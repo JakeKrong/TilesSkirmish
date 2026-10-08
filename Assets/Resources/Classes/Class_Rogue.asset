@@ -24,8 +24,8 @@ MonoBehaviour:
   Skills:
   - Name: Shadowstep
     Kind: 5
-    Text: Step unseen, or vanish on the spot. Hidden for 3 turns, or until you strike
-      or are struck.
+    Text: Slip out of sight as you step, or on the spot. You stay hidden for 3 turns,
+      or until you strike or are struck.
     Range: 1
     Radius: 0
     Shape: 0
@@ -42,7 +42,7 @@ MonoBehaviour:
     Sound: 0
   - Name: Swift Step
     Kind: 3
-    Text: Stopped by crags and water.
+    Text: A crag or water in the way stops it.
     Range: 2
     Radius: 0
     Shape: 0

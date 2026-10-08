@@ -78,7 +78,7 @@ always safe:
 | `Rebuild How To Play` | `UiBuilder.cs` | The ten-page guide and the lobby button that raises it; copies the Match object's turn, heal and mist figures into the lobby - rerun after changing them |
 | `Render Guide Pictures` | `GuidePictures.cs` | Photographs the board for the guide into `Assets/Art/Guide` - rerun after regenerating art |
 | `Rebuild Result Summary` | `UiBuilder.cs` | The match record in the result screen's corner |
-| `Rebuild Hall Bot Buttons` | `UiBuilder.cs` | Add / Remove a Bot beside the hall's roster |
+| `Rebuild Hall Bot Buttons` | `UiBuilder.cs` | The fill-with-bots checkbox and Add / Remove a Bot beside the hall's roster |
 | `Rebuild Menu Buttons` | `UiBuilder.cs` | Captions and colours of the lobby and hall buttons |
 | `Build Backdrops` | `UiBuilder.cs` | Backdrop + scrim behind the Great Hall |
 | `Rewire UI References` | `UiBuilder.cs` | Reconnects `LobbyUI` / `BattleHUD` / `BattleView` fields by path |

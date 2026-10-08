@@ -85,7 +85,11 @@ public static class MatchSim
         return Photon.Pun.PhotonNetwork.CreateRoom("OFFLINE", new Photon.Realtime.RoomOptions
         {
             MaxPlayers = RoomCode.MaxPlayers,
-            CustomRoomProperties = new ExitGames.Client.Photon.Hashtable { { BotRoster.RoomKey, bots } },
+            // Seated by hand, or the hall would fill every seat and ignore the roster asked for.
+            CustomRoomProperties = new ExitGames.Client.Photon.Hashtable
+            {
+                { BotRoster.RoomKey, bots }, { BotRoster.FillKey, false },
+            },
         });
     }
 

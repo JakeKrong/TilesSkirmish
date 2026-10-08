@@ -25,7 +25,7 @@ MonoBehaviour:
   Skills:
   - Name: Eldritch Blast
     Kind: 7
-    Text: 
+    Text: A bolt of force down a straight line.
     Range: 4
     Radius: 0
     Shape: 0
@@ -42,7 +42,7 @@ MonoBehaviour:
     Sound: 12
   - Name: Pact Weapon
     Kind: 7
-    Text: 
+    Text: A heavy swing that carries through the tile beyond.
     Range: 1
     Radius: 2
     Shape: 0

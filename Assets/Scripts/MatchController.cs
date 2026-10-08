@@ -1660,7 +1660,7 @@ namespace TilesSkirmish
         void BeginMatch()
         {
             Player[] players = PhotonNetwork.PlayerList;
-            string botClasses = BotRoster.Read(PhotonNetwork.CurrentRoom);
+            string botClasses = BotRoster.Muster(PhotonNetwork.CurrentRoom);
             int botCount = Mathf.Clamp(PhotonNetwork.CurrentRoom.MaxPlayers - players.Length, 0, botClasses.Length);
             int count = players.Length + botCount;
             int seed = Random.Range(int.MinValue, int.MaxValue);
@@ -4258,7 +4258,8 @@ namespace TilesSkirmish
         /// <summary>The hall's bot roster is a room property, so seating one arrives here on every client.</summary>
         public override void OnRoomPropertiesUpdate(Hashtable changed)
         {
-            if (changed != null && changed.ContainsKey(BotRoster.RoomKey)) hud.Refresh();
+            if (changed != null && (changed.ContainsKey(BotRoster.RoomKey) || changed.ContainsKey(BotRoster.FillKey)))
+                hud.Refresh();
         }
 
         public override void OnPlayerLeftRoom(Player otherPlayer)

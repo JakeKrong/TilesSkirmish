@@ -58,9 +58,53 @@ namespace TilesSkirmish
             return string.Empty;
         }
 
+        /// <summary>
+        /// Whether the muster seats a bot in every seat no player has taken. A room property like
+        /// the roster, so the hall's checkbox reads the same for everyone in it.
+        ///
+        /// On unless it has been switched off, which is why a room that has never heard of the
+        /// key fills: a hall of one used to be a hall that could not start until its only player
+        /// found the Add a Bot button, and most first matches are a hall of one.
+        /// </summary>
+        public const string FillKey = "fill";
+
+        public static bool Fills(Room room)
+        {
+            object value;
+            if (room != null && room.CustomProperties != null
+                && room.CustomProperties.TryGetValue(FillKey, out value) && value is bool)
+                return (bool)value;
+            return room != null;
+        }
+
+        /// <summary>Anyone in the hall may, as anyone may seat a bot. The last word wins; there is nothing to race.</summary>
+        public static void SetFill(Room room, bool on)
+        {
+            if (room != null) room.SetCustomProperties(new Hashtable { { FillKey, on } });
+        }
+
+        /// <summary>How many bots the muster will seat: every empty seat while filling, else the ones seated by hand.</summary>
         public static int Count(Room room)
         {
-            return Read(room).Length;
+            if (room == null) return 0;
+            return Fills(room) ? Mathf.Max(0, room.MaxPlayers - room.PlayerCount) : Read(room).Length;
+        }
+
+        /// <summary>
+        /// The bots to muster, one class digit each. Seated by hand it is the room's roster as it
+        /// stands. Filling, the classes are rolled here, each against the hall plus the bots
+        /// already rolled, so eight seats come out as two of everything rather than as luck -
+        /// and rolled on the host at the muster, which sends the result to everyone, so nobody
+        /// else needs to agree with the dice.
+        /// </summary>
+        public static string Muster(Room room)
+        {
+            if (!Fills(room)) return Read(room);
+
+            string roster = string.Empty;
+            for (int seats = Count(room); seats > 0; seats--)
+                roster += (char)('0' + (int)PickClass(room, roster));
+            return roster;
         }
 
         public static UnitClass ClassAt(string roster, int seat)
@@ -82,7 +126,7 @@ namespace TilesSkirmish
         /// </summary>
         public static bool CanAdd(Room room)
         {
-            return room != null && Combatants(room) < room.MaxPlayers;
+            return room != null && !Fills(room) && Combatants(room) < room.MaxPlayers;
         }
 
         public static void Add(Room room)

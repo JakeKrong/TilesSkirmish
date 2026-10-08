@@ -137,6 +137,10 @@ namespace TilesSkirmish
                  "of the bird's own ring - it says where the sight comes from, not where to aim.")]
         public Color birdWatchColor = new Color(1f, 0.85f, 0.30f, 0.30f);
 
+        [Tooltip("The line round the ground a Wayward Bolt lit, while its light lasts. The bolt's " +
+                 "purple, and fainter than the bird's: it is there for a turn.")]
+        public Color boltLightColor = new Color(0.74f, 0.56f, 1f, 0.24f);
+
         // The three below are ui_highlight's own measurements - its stroke, how far that sits in
         // from the tile's edge, and the turn of its corner - so the line round the patch is the
         // tile highlight with the sides between watched tiles left out, not a second kind of line.
@@ -967,7 +971,7 @@ namespace TilesSkirmish
             // A dark plate behind the figure, because heavier strokes still share their colour
             // family with the range tint below them. The plate is contrast, not meaning, so it sits
             // outside Ink - the figure's colour is still what says "cover".
-            label.text = "<mark=#140C06D0 padding=\"6,6,2,2\">" + text + "</mark>";
+            label.text = "<mark=#140C06F0 padding=\"6,6,2,2\">" + text + "</mark>";
             label.transform.position = at;
             label.transform.localScale = Vector3.one * aimLabelScale;
         }
@@ -1304,45 +1308,72 @@ namespace TilesSkirmish
         /// </summary>
         void RenderBirdWatch(MatchController match, ref int used)
         {
-            if (match.Birds.Count == 0 || match.Map == null) return;
+            if (match.Map == null) return;
 
             int localActor = match.LocalActorNumber;
-            int reach = match.BirdVisionFor(localActor);
-            float thick = tileSize * birdWatchWidth;
-            float round = tileSize * birdWatchRound;
-            float inset = tileSize * birdWatchInset;
 
             for (int i = 0; i < match.Birds.Count; i++)
             {
                 BirdState bird = match.Birds[i];
                 if (bird.OwnerActor != localActor || StillInFlight(match, bird)) continue;
 
-                FogOfWar.CellsAround(match.Map, bird.Cell, reach, birdWatch);
+                OutlinePatch(match, bird.Cell, match.BirdVisionFor(localActor), birdWatchColor, ref used);
+            }
 
-                // Walked by the corners between tiles rather than by the tiles: corner (x, y) is
-                // the bottom-left of tile (x, y), and a side of the patch runs from one corner to
-                // the next, drawn a little inside the watched tile it belongs to - where that
-                // tile's own highlight would be. Each side is cut short wherever the line turns,
-                // and the turn is filled with a quarter circle.
-                int ox = bird.Cell % width, oy = bird.Cell / width;
-                for (int y = oy - reach; y <= oy + reach + 1; y++)
+            // The ground your Wayward Bolt lit, for as long as its light lasts: the same line in
+            // the bolt's own colour, and fainter, because it is gone in a turn where a bird stays.
+            // It is the same question - which of these tiles am I only seeing for now - and it
+            // waits for the stroke to land, as the bird's waits for the bird.
+            UnitState me = match.LocalUnit();
+            if (me == null || me.RevealTurns <= 0 || me.RevealCell < 0) return;
+            if (match.Phase == MatchPhase.Resolving && match.BlowT < BlastAt && CastBoltThisTurn(match, me)) return;
+
+            OutlinePatch(match, me.RevealCell, match.BoltLightFor(localActor), boltLightColor, ref used);
+        }
+
+        /// <summary>Whether the local fighter's bolt is the one being played, and so has not struck yet.</summary>
+        bool CastBoltThisTurn(MatchController match, UnitState me)
+        {
+            int index = match.Units.IndexOf(me);
+            if (match.TurnActions == null || index < 0 || index >= match.TurnActions.Length) return false;
+
+            SkillDef cast = ClassLibrary.Get(me.Class).SkillAt(ClassLibrary.SkillSlot((OrderType)match.TurnActions[index]));
+            return cast != null && cast.Kind == SkillKind.Bolt;
+        }
+
+        /// <summary>One line round everything within <paramref name="reach"/> of a tile - see <see cref="RenderBirdWatch"/>.</summary>
+        void OutlinePatch(MatchController match, int cell, int reach, Color colour, ref int used)
+        {
+            float thick = tileSize * birdWatchWidth;
+            float round = tileSize * birdWatchRound;
+            float inset = tileSize * birdWatchInset;
+            watchStroke = colour;
+
+            FogOfWar.CellsAround(match.Map, cell, reach, birdWatch);
+
+            // Walked by the corners between tiles rather than by the tiles: corner (x, y) is the
+            // bottom-left of tile (x, y), and a side of the patch runs from one corner to the
+            // next, drawn a little inside the watched tile it belongs to - where that tile's own
+            // highlight would be. Each side is cut short wherever the line turns, and the turn is
+            // filled with a quarter circle.
+            int ox = cell % width, oy = cell / width;
+            for (int y = oy - reach; y <= oy + reach + 1; y++)
+            {
+                for (int x = ox - reach; x <= ox + reach + 1; x++)
                 {
-                    for (int x = ox - reach; x <= ox + reach + 1; x++)
-                    {
-                        Vector3 here = CornerToWorld(x, y);
-                        int turn = TurnAt(x, y);
+                    Vector3 here = CornerToWorld(x, y);
+                    int turn = TurnAt(x, y);
 
-                        if (Watched(x, y - 1) != Watched(x, y))
-                            WatchSide(ref used, here, CornerToWorld(x + 1, y),
-                                new Vector3(0f, Watched(x, y) ? inset : -inset),
-                                round + inset * turn, round + inset * TurnAt(x + 1, y), turn, TurnAt(x + 1, y), thick);
-                        if (Watched(x - 1, y) != Watched(x, y))
-                            WatchSide(ref used, here, CornerToWorld(x, y + 1),
-                                new Vector3(Watched(x, y) ? inset : -inset, 0f),
-                                round + inset * turn, round + inset * TurnAt(x, y + 1), turn, TurnAt(x, y + 1), thick);
+                    if (Watched(x, y - 1) != Watched(x, y))
+                        WatchSide(ref used, here, CornerToWorld(x + 1, y),
+                            new Vector3(0f, Watched(x, y) ? inset : -inset),
+                            round + inset * turn, round + inset * TurnAt(x + 1, y), turn, TurnAt(x + 1, y), thick);
+                    if (Watched(x - 1, y) != Watched(x, y))
+                        WatchSide(ref used, here, CornerToWorld(x, y + 1),
+                            new Vector3(Watched(x, y) ? inset : -inset, 0f),
+                            round + inset * turn, round + inset * TurnAt(x, y + 1), turn, TurnAt(x, y + 1), thick);
 
-                        if (turn != 0) WatchTurn(ref used, x, y, here, turn, inset, round, thick);
-                    }
+                    if (turn != 0) WatchTurn(ref used, x, y, here, turn, inset, round, thick);
                 }
             }
         }
@@ -1405,7 +1436,7 @@ namespace TilesSkirmish
             float length = span.magnitude;
             if (length <= 0.0001f) return;
 
-            PaintAt(overlayRoot, BarSprite, ref used, (from + to) * 0.5f, birdWatchColor, 1,
+            PaintAt(overlayRoot, BarSprite, ref used, (from + to) * 0.5f, watchStroke, 1,
                 new Vector2(length, thick), Mathf.Atan2(span.y, span.x) * Mathf.Rad2Deg);
         }
 
@@ -1434,6 +1465,9 @@ namespace TilesSkirmish
         }
 
         readonly List<int> birdWatch = new List<int>();
+
+        /// <summary>The colour of the patch being outlined. Set by <see cref="OutlinePatch"/>.</summary>
+        Color watchStroke;
 
         /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.

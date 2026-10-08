@@ -390,15 +390,52 @@ public static partial class UiBuilder
         // The roster panel is 560 wide on the centre line, so its right edge is at 280.
         BotButton(hall, template, "AddBotButton", "Add a Bot", HelpTint, 130f);
         BotButton(hall, template, "RemoveBotButton", "Remove a Bot", LeaveTint, 70f);
+        FillToggle(hall, canvas, template.GetComponentInChildren<TMP_Text>(true));
 
         var so = new SerializedObject(hud);
         so.FindProperty("addBotButton").objectReferenceValue = Find<Button>(hall, "AddBotButton");
         so.FindProperty("removeBotButton").objectReferenceValue = Find<Button>(hall, "RemoveBotButton");
+        so.FindProperty("fillBotsToggle").objectReferenceValue = Find<Toggle>(hall, "FillBotsToggle");
         so.ApplyModifiedPropertiesWithoutUndo();
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Debug.Log("Hall bot buttons rebuilt.");
+    }
+
+    /// <summary>
+    /// The checkbox over the two bot buttons: fill every empty seat at the muster. Over them
+    /// because it decides whether they do anything - ticked, the seats fill themselves and the
+    /// buttons are greyed.
+    ///
+    /// The whole row takes the click, not the box alone: a 26px square is a poor target for a
+    /// mouse and no target at all for a thumb.
+    /// </summary>
+    static void FillToggle(Transform hall, Transform canvas, TMP_Text like)
+    {
+        RectTransform row = Place(hall, "FillBotsToggle", 420f, 186f, 220f, 46f);
+        var hit = Ensure<Image>(row.gameObject);
+        hit.color = new Color(0f, 0f, 0f, 0f);
+        hit.raycastTarget = true;
+
+        var left = new Vector2(0f, 0.5f);
+        RectTransform box = Place(row, "Box", 0f, 0f, 26f, 26f, left, left);
+        Panel(box, canvas);
+
+        RectTransform check = Place(box, "Check", 0f, 0f, 14f, 14f);
+        var mark = Ensure<Image>(check.gameObject);
+        mark.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_solid.png");
+        mark.color = new Color(0.85f, 0.72f, 0.42f, 1f);
+        mark.raycastTarget = false;
+
+        RectTransform label = Place(row, "Label", 36f, 0f, 184f, 46f, left, left);
+        Label(label, like != null ? like.font : null, 17, "Fill empty slots with bots",
+            TextAlignmentOptions.Left, StatInk);
+
+        var toggle = Ensure<Toggle>(row.gameObject);
+        toggle.targetGraphic = box.GetComponent<Image>();
+        toggle.graphic = mark;
+        toggle.isOn = true;
     }
 
     static void BotButton(Transform hall, Transform template, string name, string caption, Color tint, float y)
@@ -1688,6 +1725,7 @@ public static partial class UiBuilder
         SetText(so, canvas, "startHintText", "WaitingPanel/StartHint");
         so.FindProperty("addBotButton").objectReferenceValue = Find<Button>(canvas, "WaitingPanel/AddBotButton");
         so.FindProperty("removeBotButton").objectReferenceValue = Find<Button>(canvas, "WaitingPanel/RemoveBotButton");
+        so.FindProperty("fillBotsToggle").objectReferenceValue = Find<Toggle>(canvas, "WaitingPanel/FillBotsToggle");
 
         SetText(so, canvas, "turnText", "BattlePanel/TopBar/Turn");
         SetText(so, canvas, "aliveText", "BattlePanel/TopBar/Alive");

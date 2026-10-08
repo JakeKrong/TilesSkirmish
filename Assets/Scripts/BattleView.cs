@@ -694,6 +694,7 @@ namespace TilesSkirmish
             RenderBirds(match, fog, ref used);
             RenderBirdFalls(match, fog, ref used);
             RenderEffects(match, fog, ref used);
+            RenderUnveils(match, fog, ref used);
             RenderAftermath(match, fog, ref used);
 
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
@@ -2269,12 +2270,8 @@ namespace TilesSkirmish
         /// </summary>
         void DrawVanish(ref int used, Vector3 from, Vector3 to, float t, bool ownedByViewer)
         {
-            const float shroudUntil = 0.45f;
-
-            // Lighter than the Rogue's own cloth on purpose. The shroud is the one moment the
-            // ability is legible to anyone else, and drawn in the figure's own near-black it was
-            // a dark cloud over a dark unit standing on woods.
-            var shade = new Color(0.55f, 0.46f, 0.72f);
+            const float shroudUntil = ShroudUntil;
+            Color shade = ShadowShade;
 
             if (t < shroudUntil)
             {
@@ -2312,6 +2309,85 @@ namespace TilesSkirmish
             PaintAt(overlayRoot, puffSprite, ref used, to,
                 new Color(shade.r, shade.g, shade.b, 0.50f * (1f - j)), 7,
                 tileSize * (0.45f + j * 1.20f), 41f);
+        }
+
+        /// <summary>The beat by which the shroud has closed over a fighter going into hiding.</summary>
+        const float ShroudUntil = 0.45f;
+
+        /// <summary>How long the shadow takes to come off one leaving it, on the same clock.</summary>
+        const float UnveilFor = 0.50f;
+
+        /// <summary>
+        /// The shadow a hiding is drawn in, going on and coming off. Lighter than the Rogue's own
+        /// cloth on purpose: these are the two moments the ability is legible to anyone else, and
+        /// in the figure's own near-black it was a dark cloud over a dark unit standing on woods.
+        /// </summary>
+        static readonly Color ShadowShade = new Color(0.55f, 0.46f, 0.72f);
+
+        /// <summary>
+        /// How far the shadow has come off a fighter who left hiding in the turn now playing: 0
+        /// with it still on them, 1 once it is gone - and 1 for everyone who did not, so a caller
+        /// can use it without asking first.
+        ///
+        /// It starts with the playback and not with the blow that broke the hiding, because the
+        /// playback is when the figure is first drawn: the state a turn arrives with is the state
+        /// after it, so someone who struck out of the shadows is on the board from the first
+        /// frame. The one exception is a fighter who went in and was knocked straight back out
+        /// in a single turn, whose shroud has to close before it can lift.
+        /// </summary>
+        static float UnveilProgress(MatchController match, int index, bool playing)
+        {
+            if (!playing || !match.Marked(index, MatchController.MarkUnveiled)) return 1f;
+
+            SkillDef cast = ClassLibrary.Get(match.Units[index].Class)
+                .SkillAt(ClassLibrary.SkillSlot(ActionFor(match, index)));
+            float from = cast != null && cast.Kind == SkillKind.Vanish ? ShroudUntil : 0f;
+
+            if (match.ResolveT < from) return 1f;
+            return Mathf.InverseLerp(from, from + UnveilFor, match.ResolveT);
+        }
+
+        /// <summary>
+        /// The shadow coming off a fighter who has left hiding: the shroud that closed over them,
+        /// run backwards - the cloud opening out and thinning, the ring thrown wide.
+        ///
+        /// There was nothing here. A Rogue whose three turns ran out was simply standing there
+        /// again, and their own player's only cue was a figure a little more solid than it had
+        /// been - easy to miss, on the turn it matters most to know you can be seen.
+        ///
+        /// **Drawn on the figure, and only where the figure is drawn.** It asks <see cref="Drawn"/>
+        /// and follows the unit's own position, so it shows exactly to those the fighter has just
+        /// become visible to and marks no tile they could not already see them on. It is laid
+        /// over the figure rather than under it, and the figure comes up through it - see
+        /// RenderUnits - so what is seen is someone emerging and not a puff beside a unit.
+        /// </summary>
+        void RenderUnveils(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (match.Phase != MatchPhase.Resolving || puffSprite == null) return;
+
+            float t = Mathf.Clamp01(match.ResolveT);
+
+            for (int i = 0; i < match.Units.Count; i++)
+            {
+                float k = UnveilProgress(match, i, true);
+                if (k >= 1f || !Drawn(match, fog, i, true)) continue;
+
+                Vector3 at = PositionFor(match, fog, i, ActionFor(match, i), t, true);
+                Color shade = ShadowShade;
+                float thin = 1f - k;
+
+                PaintAt(overlayRoot, puffSprite, ref used, at,
+                    new Color(shade.r, shade.g, shade.b, 0.80f * Mathf.Pow(thin, 1.3f)), 11,
+                    tileSize * (1.15f + k * 0.95f), -38f - k * 30f);
+
+                PaintAt(overlayRoot, puffSprite, ref used, at,
+                    new Color(shade.r, shade.g, shade.b, 0.95f * Mathf.Pow(thin, 1.7f)), 11,
+                    tileSize * (0.85f + k * 0.75f), k * 24f);
+
+                PaintAt(overlayRoot, burstSprite, ref used, at,
+                    new Color(shade.r, shade.g, shade.b, 0.60f * thin), 11,
+                    tileSize * (0.80f + (1f - thin * thin) * 1.15f), -k * 70f);
+            }
         }
 
         /// <summary>The wind-up on the staff, and the stroke that answers it.</summary>
@@ -3161,6 +3237,12 @@ namespace TilesSkirmish
                 float hidden = Mathf.Lerp(1f, floor, cover);
 
                 float vanished = unit.Hidden ? vanishedAlpha : 1f;
+
+                // Out of hiding this turn: the figure comes up through the shadow as it lifts -
+                // from nothing for an onlooker, and from the faded piece its own player has been
+                // steering - rather than standing there whole with a cloud going off it.
+                float unveiled = UnveilProgress(match, i, playing);
+                if (unveiled < 1f) vanished = Mathf.Lerp(isLocal ? vanishedAlpha : 0f, 1f, unveiled);
 
                 // Struck, and - if this is the turn it fell - going down. Both wait for the beat
                 // the blows land on: nothing about a figure should say what is about to hit it.

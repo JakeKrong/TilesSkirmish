@@ -367,6 +367,22 @@ leaving it, and a lucky blow into the right tile drags them out. Four turns to r
 A hidden unit is not drawn to anyone else — not faded, not drawn. Your own is drawn at
 `vanishedAlpha` so you can tell you are hidden while still seeing the piece you are commanding.
 
+**Coming out is drawn too** (`BattleView.RenderUnveils`): the shroud run backwards - the cloud
+opening out and thinning, the ring thrown wide - with the figure coming up through it, from nothing
+for an onlooker and from the faded piece for its own player. There was nothing here before: a Rogue
+whose turns ran out was simply standing there again, and their own cue was a figure a little more
+solid than it had been, on the turn it matters most to know you can be seen. The host marks the
+turn it happened (`MatchController.MarkUnveiled`, set where the hiding is broken and where it runs
+out), because the state only says a fighter is not hidden *now*, which is true of nearly everyone.
+It plays from the start of the playback - the state a turn arrives with is the state after it, so
+that is when the figure is first drawn - and it is drawn on the figure, only where the figure is
+drawn (`Drawn`), so it marks no tile an onlooker could not already see them on.
+
+On the sheet the skill reads *"Step out of sight, or vanish on the spot, and gain
+**Invisibility** for ⌛3."* The three is `MatchController.VanishTurns`, quoted by
+`SkillDef.VanishClause`; the skill's authored sentence used to say "3 turns" itself, the one number
+on the sheet that a balance pass could have left behind.
+
 Two things enforce it and both matter:
 
 | Where | Rule |
@@ -1721,6 +1737,7 @@ gets a blast in its own colour without another branch in the renderer.
 | Fall | the figure goes over from t 0.42 to 0.96 and a wisp rises from t 0.50 |
 | Blink puff | at the old tile before t 0.40, at the new tile after — it changes tiles as the figure does |
 | Vanish shroud | a cloud and a ring closing *in* on the caster to t 0.45, then a puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
+| Out of the shadows | the shroud backwards over the first half of the beat, on the walk's clock: the cloud opening and thinning over a figure that comes up through it. Drawn on the figure and only where the figure is drawn, see [Hiding](#hiding) |
 | Wayward Bolt | a spark gathers on the caster's staff to t 0.24 and is let go upward by t 0.36; over the target, a ring collapses to t 0.38 and lightning falls - three strokes flashed hard, dim, hard, out by t 0.56 |
 
 The Bolt is the one effect with two ends and nothing in between, and they are **gated separately**:

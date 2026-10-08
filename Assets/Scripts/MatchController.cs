@@ -256,6 +256,13 @@ namespace TilesSkirmish
         /// <summary>Was burned by ground left burning, rather than by the blast that lit it.</summary>
         public const byte MarkBurned = 16;
 
+        /// <summary>
+        /// Came out of hiding: struck, was struck, or the turns ran out. The state says only that
+        /// a fighter is not hidden now, which is true of nearly everyone nearly always - this is
+        /// the turn it stopped being true of them, for the view to draw the shadow coming off.
+        /// </summary>
+        public const byte MarkUnveiled = 32;
+
         public bool Marked(int index, byte mark)
         {
             return TurnMarks != null && index >= 0 && index < TurnMarks.Length && (TurnMarks[index] & mark) != 0;
@@ -2459,7 +2466,8 @@ namespace TilesSkirmish
 
                 // These two count down on the turn they are set as well, so "2" means the turn it
                 // was cast plus the one after - which is what the ability promises.
-                if (Units[i].InvisibleTurns > 0) Units[i].InvisibleTurns--;
+                if (Units[i].InvisibleTurns > 0 && --Units[i].InvisibleTurns == 0 && Units[i].Alive)
+                    turnMarks[i] |= MarkUnveiled;
                 if (Units[i].RevealTurns > 0) Units[i].RevealTurns--;
             }
 
@@ -3229,6 +3237,7 @@ namespace TilesSkirmish
             if (Units[index].InvisibleTurns <= 0) return;
 
             Units[index].InvisibleTurns = 0;
+            if (turnMarks != null) turnMarks[index] |= MarkUnveiled;
             log.At(LogKind.Effect, Named(index) + Ink.Tint(Ink.Shadow, " is out of the shadows."),
                 Units[index].Cell, Units[index].ActorNumber);
         }

@@ -77,17 +77,43 @@ namespace TilesSkirmish
             return room != null;
         }
 
-        /// <summary>Anyone in the hall may, as anyone may seat a bot. The last word wins; there is nothing to race.</summary>
+        /// <summary>
+        /// Anyone in the hall may, as anyone may seat a bot. The last word wins; there is nothing
+        /// to race.
+        ///
+        /// **Either way the roster seated by hand is emptied.** Ticking the box makes every bot
+        /// in the hall one of the hall's own - a seat-filler that stands down for whoever arrives
+        /// - so the ones seated by hand are not kept apart to come back later; and unticking it
+        /// leaves a hall with no bots at all, to be seated by hand from nothing.
+        /// </summary>
         public static void SetFill(Room room, bool on)
         {
-            if (room != null) room.SetCustomProperties(new Hashtable { { FillKey, on } });
+            if (room != null) room.SetCustomProperties(new Hashtable { { FillKey, on }, { RoomKey, string.Empty } });
+        }
+
+        /// <summary>The seats in a hall, bots and players together. Photon's own cap moves - see <see cref="DoorFor"/>.</summary>
+        public const int Seats = RoomCode.MaxPlayers;
+
+        /// <summary>
+        /// How many *players* the room should admit, which is what Photon's MaxPlayers counts.
+        ///
+        /// A bot the hall seated for itself is nobody's, and gives its seat to whoever walks in:
+        /// filling, every seat is open to a player. A bot seated by hand was put there by someone
+        /// who wanted it there, and Photon - which has never heard of bots - let people walk into
+        /// a hall those bots had filled, to find at the muster that one of them had been stood
+        /// down. So a seat taken by hand comes off what Photon will admit.
+        /// </summary>
+        public static int DoorFor(Room room)
+        {
+            if (room == null || Fills(room)) return Seats;
+            return Mathf.Clamp(Seats - Read(room).Length, Mathf.Max(1, room.PlayerCount), Seats);
         }
 
         /// <summary>How many bots the muster will seat: every empty seat while filling, else the ones seated by hand.</summary>
         public static int Count(Room room)
         {
             if (room == null) return 0;
-            return Fills(room) ? Mathf.Max(0, room.MaxPlayers - room.PlayerCount) : Read(room).Length;
+            return Fills(room) ? Mathf.Max(0, Seats - room.PlayerCount) : Read(room).Length;
         }
 
         /// <summary>
@@ -134,7 +160,7 @@ namespace TilesSkirmish
         /// </summary>
         public static bool CanAdd(Room room)
         {
-            return room != null && !Fills(room) && Combatants(room) < room.MaxPlayers;
+            return room != null && !Fills(room) && Combatants(room) < Seats;
         }
 
         public static void Add(Room room)

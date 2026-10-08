@@ -444,6 +444,32 @@ namespace TilesSkirmish
         }
 
         /// <summary>
+        /// Who the room lets in, kept by the host: nobody while a match is being fought, and
+        /// otherwise as many players as there are seats no hand-seated bot has taken
+        /// (<see cref="BotRoster.DoorFor"/>).
+        ///
+        /// A hall used to stay open through its match, and whoever walked in watched somebody
+        /// else's game until it ended. Closed, Photon answers the knock with GameClosed and the
+        /// lobby walks on to the next hall, which is the answer it already gave a full one.
+        ///
+        /// Asked every frame rather than at each moment that could change the answer - the
+        /// muster, the result, a bot seated, the box ticked, a host replaced. Both are one
+        /// comparison against what the room already holds, and the list of moments is exactly
+        /// the kind that grows a sixth entry nobody remembers to add here.
+        /// </summary>
+        void KeepTheDoor()
+        {
+            if (!PhotonNetwork.InRoom || !PhotonNetwork.IsMasterClient) return;
+
+            Room room = PhotonNetwork.CurrentRoom;
+            bool open = Phase == MatchPhase.Waiting || Phase == MatchPhase.Finished;
+            if (room.IsOpen != open) room.IsOpen = open;
+
+            int door = BotRoster.DoorFor(room);
+            if (room.MaxPlayers != door) room.MaxPlayers = door;
+        }
+
+        /// <summary>
         /// The planning window for the turn being planned. Shorter once only bots are standing.
         ///
         /// Derived rather than sent, and that constrains it: every client splits the shared
@@ -484,6 +510,8 @@ namespace TilesSkirmish
 
         void Update()
         {
+            KeepTheDoor();
+
             if (Phase != MatchPhase.Resolving && Phase != MatchPhase.Planning) return;
             if (!PhotonNetwork.InRoom) return;
 
@@ -1661,7 +1689,7 @@ namespace TilesSkirmish
         {
             Player[] players = PhotonNetwork.PlayerList;
             string botClasses = BotRoster.Muster(PhotonNetwork.CurrentRoom);
-            int botCount = Mathf.Clamp(PhotonNetwork.CurrentRoom.MaxPlayers - players.Length, 0, botClasses.Length);
+            int botCount = Mathf.Clamp(BotRoster.Seats - players.Length, 0, botClasses.Length);
             int count = players.Length + botCount;
             int seed = Random.Range(int.MinValue, int.MaxValue);
 

@@ -413,7 +413,7 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// A roster line at half strength. Every colour in it is given the alpha, because a colour
+        /// A roster line at a third of its strength. Every colour in it is given the alpha, because a colour
         /// tag sets all four channels and would put back what an alpha tag before it took away.
         /// Ink's colours are six digits, so the two more go straight after them.
         /// </summary>
@@ -423,7 +423,7 @@ namespace TilesSkirmish
             var dim = new StringBuilder(line);
             for (int at = line.LastIndexOf(open, System.StringComparison.Ordinal); at >= 0;
                  at = at > 0 ? line.LastIndexOf(open, at - 1, System.StringComparison.Ordinal) : -1)
-                dim.Insert(at + open.Length + 6, "80");
+                dim.Insert(at + open.Length + 6, "55");
             return dim.ToString();
         }
 
@@ -645,7 +645,7 @@ namespace TilesSkirmish
             Room room = PhotonNetwork.CurrentRoom;
             builder.AppendLine((RoomCode.IsPrivate(room) ? Ink.Tint(Ink.Mute, "Private room ") : string.Empty)
                                + Ink.Loud(Ink.Warn, room.Name)
-                               + Ink.Tint(Ink.Mute, "  (" + BotRoster.Combatants(room) + "/" + room.MaxPlayers + "):"));
+                               + Ink.Tint(Ink.Mute, "  (" + BotRoster.Combatants(room) + "/" + BotRoster.Seats + "):"));
 
             Player[] players = PhotonNetwork.PlayerList;
             for (int i = 0; i < players.Length; i++)
@@ -685,7 +685,7 @@ namespace TilesSkirmish
                 builder.AppendLine(fills ? Dimmed(line) : line);
             }
 
-            for (int seat = room.PlayerCount + bots.Length; seat < room.MaxPlayers; seat++)
+            for (int seat = room.PlayerCount + bots.Length; seat < BotRoster.Seats; seat++)
                 builder.AppendLine(Dimmed("  " + Ink.Tint(Ink.Mute, "- empty slot -")));
 
             rosterText.text = builder.ToString();

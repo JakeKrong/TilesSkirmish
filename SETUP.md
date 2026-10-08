@@ -2246,10 +2246,18 @@ Hall names contain spaces and codes are letters and digits only, so a typed code
 public hall. A private room is marked by the `priv` custom room property as well as by being
 invisible, because the roster needs a fact to read.
 
-A public hall stays joinable mid-match, as the single hall was: a late arrival spectates and joins the
-next muster. The cost is that a newcomer can be sent to watch a battle while the next hall along would
-have let them play. If that starts to matter, close the hall (`IsOpen = false`) during `Planning` and
-reopen it on `Finished` — the walk already treats a closed hall as one to step past.
+**A hall is closed while its match is fought.** The host sets `IsOpen` false at the muster and
+true again at the result (`MatchController.KeepTheDoor`), so Photon answers a knock with
+*GameClosed* and the walk steps on to the next hall, exactly as it does past a full one; a code
+typed for a private room mid-match reads *"is in the middle of a match"*. A hall used to stay open
+throughout, and whoever walked in watched somebody else's game until it ended. The catch-up a late
+arrival is sent (`OnPlayerEnteredRoom`) is still there for the one who slips in as the door shuts.
+
+**How many players a hall admits depends on who seated its bots** (`BotRoster.DoorFor`, also kept
+by the host). Photon counts players and has never heard of bots, so its `MaxPlayers` is moved to
+suit: eight while the hall fills its own seats, because those bots give way to whoever arrives,
+and eight less the bots seated by hand otherwise, because those were put there on purpose. The
+hall's own seat count is `BotRoster.Seats` and never `room.MaxPlayers`, which is now only the door.
 
 Neither hall numbers nor codes are a namespace of their own. Photon partitions matchmaking by **two things beyond the room
 name**, and mismatching either puts players in separate rooms that can share a name - which for codes
@@ -2294,9 +2302,11 @@ come, go or change class, which is the evening-out doing its job.
 never ends early and leaves the reader wondering whether the hall is waiting for someone.
 
 Unticked, **Add a Bot** and **Remove a Bot** under it seat them by hand (`+` and `-` do the
-same), up to the hall's eight seats, and a lone player plus one bot is enough to start. While the
-box is ticked the two are greyed, and the roster seated by hand is kept for when it is not. Anyone
-in the hall may use any of the three, as anyone may call the muster. Built by
+same), up to the hall's eight seats, and a lone player plus one bot is enough to start. A bot
+seated by hand **keeps its seat**: nobody joining can take it. While the box is ticked the two
+buttons are greyed. **Ticking or unticking empties the roster seated by hand** - ticked, every bot
+in the hall is one of the hall's own, and unticking then leaves a hall with none, to be seated
+from nothing. Anyone in the hall may use any of the three, as anyone may call the muster. Built by
 `TilesSkirmish/Rebuild Hall Bot Buttons`.
 
 **Where they live.** Photon has no notion of a player without a connection, so a bot is not a Photon

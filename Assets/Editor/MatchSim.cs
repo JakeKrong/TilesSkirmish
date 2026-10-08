@@ -94,6 +94,18 @@ public static class MatchSim
     }
 
     /// <summary>
+    /// Who the current room is letting in and who it holds, for checking the hall's door from a
+    /// snippet - which cannot name Photon's types to ask for itself.
+    /// </summary>
+    public static string Door()
+    {
+        Photon.Realtime.Room room = Photon.Pun.PhotonNetwork.CurrentRoom;
+        if (room == null) return "no room";
+        return (room.IsOpen ? "open" : "closed") + ", admits " + room.MaxPlayers + " players, holds "
+               + room.PlayerCount + ", fill " + BotRoster.Fills(room) + ", by hand '" + BotRoster.Read(room) + "'";
+    }
+
+    /// <summary>
     /// Photographs the Game view to <c>Temp/Shots/&lt;name&gt;.png</c> and says where the match
     /// stands, for looking at a running match from outside the editor window. The file lands a
     /// frame later, so read it after this returns.

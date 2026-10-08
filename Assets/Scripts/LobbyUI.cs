@@ -2081,7 +2081,7 @@ namespace TilesSkirmish
                     statusText.text = Ink.Tint(Ink.Warn, "Room " + code + " is full.");
                     break;
                 case ErrorCode.GameClosed:
-                    statusText.text = Ink.Tint(Ink.Warn, "Room " + code + " is closed.");
+                    statusText.text = Ink.Tint(Ink.Warn, "Room " + code + " is in the middle of a match.");
                     break;
                 default:
                     statusText.text = "Could not join (" + returnCode + "): " + message;

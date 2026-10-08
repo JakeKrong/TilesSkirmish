@@ -521,8 +521,8 @@ whoever wanted it.
 an effect obeys the fog. The inspector says whose it is: *"Burning 4 · 2 turns left"*, or *"Your
 fire 4 to enemies"*. It gutters on its last turn, so "this goes out" reads off the board. Each tile is one body of
 fire: a white-hot bed along the ground and three banks of `fx_flame` standing on it, dark red at
-the back, orange, then yellow, wide enough to overlap and running to both edges of the tile so
-tiles side by side join into one line of it. It was three tongues round the tile's middle and then
+the back, orange, then yellow, wide enough to overlap and running nearly to both edges of the tile - nearly,
+so it sits on its own tile - and tiles side by side still read as one line of it. It was three tongues round the tile's middle and then
 two rows of them, and both read as a count of candles - fire is brightest and unbroken at the
 bottom and only comes apart at the top.
 
@@ -796,7 +796,9 @@ going - - the cup at `relicUnripeAlpha` and its light at
 `relicUnripeLight`, both on the **Board** object - and it comes up solid only once it is lying
 there to be taken, the count gone. Through the turn the count reads **1** it is still a ghost:
 ending that turn on its tile does lift it, and it was drawn solid for that turn once, which read as
-a relic you could already have a turn before anyone could. On a phone, where the
+a relic you could already have a turn before anyone could. It turns solid as that turn's playback
+begins, so one taken at the first chance still stands in its full light for half the playback
+before it is lifted. On a phone, where the
 camera follows the fighter, a cup and a chevron on the edge of the view point towards one that is
 off it (`PointAtRelic`) - **not yet tried on a device**.
 

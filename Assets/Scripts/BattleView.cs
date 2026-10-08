@@ -2636,8 +2636,9 @@ namespace TilesSkirmish
         /// A body of fire rather than flames. It began as three tongues round the tile and then
         /// two rows of them, and both were a count of candles: what makes fire read as fire is
         /// that it is brightest and unbroken at the bottom and only comes apart at the top. So
-        /// the tongues are wide enough to overlap into one mass, they share a base that runs to
-        /// both edges of the tile, and tiles side by side join into a single line of it.
+        /// the tongues are wide enough to overlap into one mass and share a base that runs
+        /// nearly to both edges of the tile - nearly, so the fire sits on its own tile and does
+        /// not lick over the next, while tiles side by side still read as a single line of it.
         /// </summary>
         void PaintFire(int cell, float strength, ref int used)
         {
@@ -2651,19 +2652,19 @@ namespace TilesSkirmish
             {
                 PaintAt(overlayRoot, glowSprite, ref used, centre,
                     new Color(fireOuter.r, fireOuter.g, fireOuter.b,
-                        (0.36f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.8f, 0f);
+                        (0.36f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.6f, 0f);
 
                 // The bed: wide, flat and nearly white, under everything standing on it.
                 PaintAt(overlayRoot, glowSprite, ref used, foot + new Vector3(0f, 0.10f, 0f) * tileSize,
                     new Color(1f, 0.93f, 0.66f, 0.85f * strength), 8,
-                    new Vector2(tileSize * 1.45f, tileSize * 0.50f), 0f);
+                    new Vector2(tileSize * 1.22f, tileSize * 0.46f), 0f);
             }
 
             for (int layer = 0; layer < 3; layer++)
             {
                 // Back to front: tall and red, then orange, then short and yellow.
                 Color tint = layer == 0 ? new Color(0.86f, 0.17f, 0.05f, 0.92f) : layer == 1 ? fireOuter : fireInner;
-                float tall = layer == 0 ? 0.74f : layer == 1 ? 0.56f : 0.36f;
+                float tall = layer == 0 ? 0.68f : layer == 1 ? 0.52f : 0.34f;
 
                 for (int tongue = 0; tongue < FireRow; tongue++)
                 {
@@ -2679,10 +2680,10 @@ namespace TilesSkirmish
 
                     float height = tileSize * tall * (0.62f + Scatter(cell, 80 + key) * 0.38f)
                                    * (0.78f + flick * 0.32f) * strength;
-                    float wide = tileSize * (0.30f + Scatter(cell, 120 + key) * 0.10f);
+                    float wide = tileSize * (0.27f + Scatter(cell, 120 + key) * 0.09f);
 
                     PaintAt(overlayRoot, flameSprite, ref used,
-                        foot + new Vector3(along * tileSize * 1.04f, height * 0.42f, 0f), tint, 8 + (layer > 0 ? 1 : 0),
+                        foot + new Vector3(along * tileSize * 0.90f, height * 0.42f, 0f), tint, 8 + (layer > 0 ? 1 : 0),
                         new Vector2(wide, height), lean);
                 }
             }

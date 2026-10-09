@@ -13602,6 +13602,7 @@ MonoBehaviour:
   popupRise: 0.55
   lungeDistance: 0.42
   hitFlashStart: 0.42
+  parryReach: 0.14
   shoveReach: 0.52
   shoveRecoil: 0.2
   shoveThrow: 0.72

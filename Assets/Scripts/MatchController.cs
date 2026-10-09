@@ -230,6 +230,19 @@ namespace TilesSkirmish
         public int[] KnockedFrom { get; private set; }
 
         /// <summary>
+        /// For each unit, the unit whose blow its guard turned back this turn, or -1 - the first
+        /// of them, where a guard answered two. <see cref="MarkRiposte"/> already says that a
+        /// guard answered; this is who, so the view can punch the shield at them rather than at
+        /// nothing. It travels because only <see cref="Strike"/> knows: which blows count is
+        /// reach, cover and what landed, and the view working that out again from the orders
+        /// would be a second copy of the rule.
+        ///
+        /// For the view alone, and it names a fighter - so the view shows the direction only to
+        /// a screen that can already see them.
+        /// </summary>
+        public int[] TurnedBackOn { get; private set; }
+
+        /// <summary>
         /// What each unit's health did in the turn now playing, indexed like Units: negative for
         /// damage taken - blows and mist together, after cover and guarding - and positive for
         /// health recovered by holding. A unit that is hit does not heal, so one signed number
@@ -353,6 +366,7 @@ namespace TilesSkirmish
         /// </summary>
         byte[] turnMarks;
         int[] turnBoons;
+        int[] turnedBackOn;
 
         /// <summary>
         /// What blows - not the mist - took from each unit on the turn just resolved, indexed like
@@ -2171,6 +2185,7 @@ namespace TilesSkirmish
             ShovedOff = null;
             Balked = null;
             KnockedFrom = null;
+            TurnedBackOn = null;
             TurnHealthChange = null;
             TurnActions = null;
             TurnTargets = null;
@@ -2492,6 +2507,7 @@ namespace TilesSkirmish
             public int[] HealthChange;
             public int[] Boons;
             public byte[] Marks;
+            public int[] TurnedBackOn;
             public int RelicGoneFrom;
             public int RelicTakenBy;
 
@@ -2560,6 +2576,8 @@ namespace TilesSkirmish
             blowsBy = new int[count * count];
             turnMarks = new byte[count];
             turnBoons = new int[count];
+            turnedBackOn = new int[count];
+            for (int i = 0; i < count; i++) turnedBackOn[i] = -1;
 
             if (online) DropDepartedPlayers(log);
 
@@ -2666,6 +2684,7 @@ namespace TilesSkirmish
                 HealthChange = healthChange,
                 Boons = turnBoons,
                 Marks = turnMarks,
+                TurnedBackOn = turnedBackOn,
                 RelicGoneFrom = relicGoneFrom,
                 RelicTakenBy = relicTakenBy,
                 FellTo = fellTo,
@@ -3475,6 +3494,7 @@ namespace TilesSkirmish
             if (kind == BlowKind.Riposte)
             {
                 if (turnMarks != null) turnMarks[attacker] |= MarkRiposte;
+                if (turnedBackOn != null && turnedBackOn[attacker] < 0) turnedBackOn[attacker] = victim;
 
                 log.Landed(LogKind.Effect,
                     Named(attacker) + "'s guard turns the blow back on " + Named(victim) + " for " + figure + ".",
@@ -4053,7 +4073,7 @@ namespace TilesSkirmish
                 nextDeadline, turn.StartCells, turn.StartAlive, birdOwners, birdCells, PackMarks(), turn.Shoved,
                 turn.HealthChange, PackTallies(), turn.Balked, turn.Knocked,
                 new[] { Relic.Cell, Relic.RipeTurn, turn.RelicGoneFrom, turn.RelicTakenBy },
-                turn.Boons, turn.Marks, PackFires()
+                turn.Boons, turn.Marks, PackFires(), turn.TurnedBackOn
             };
 
             PhotonNetwork.RaiseEvent(NetEvent.TurnResult, payload,
@@ -4140,6 +4160,7 @@ namespace TilesSkirmish
             TurnMarks = d.Length > 23 ? (byte[])d[23] : null;
             NoteFiresOut(d.Length > 24 ? (int[])d[24] : null);
             UnpackFires(d.Length > 24 ? (int[])d[24] : null);
+            TurnedBackOn = d.Length > 25 ? (int[])d[25] : null;
 
             prevAlive = new bool[startAlive.Length];
             for (int i = 0; i < startAlive.Length; i++) prevAlive[i] = startAlive[i] != 0;

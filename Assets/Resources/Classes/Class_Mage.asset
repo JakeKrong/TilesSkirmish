@@ -65,6 +65,7 @@ MonoBehaviour:
   AttackPose: {fileID: 21300000, guid: 6afa5f8e27407d845ba39ab3f8d59b30, type: 3}
   GuardPose: {fileID: 21300000, guid: 7e0aecde0c2669b48bb06211ac3ebdbe, type: 3}
   CastPose: {fileID: 0}
+  ParryPose: {fileID: 0}
   Projectile: {fileID: 21300000, guid: 44285ed58bd2f6d469aa05e200188250, type: 3}
   ProjectileTint: {r: 1, g: 0.62, b: 0.3, a: 1}
   AttackSound: 3

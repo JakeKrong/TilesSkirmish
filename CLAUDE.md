@@ -283,6 +283,11 @@ breaks two things at once: the result lands on clients still counting down, and 
 last locks everyone else's order, which the bar says can be changed until the clock runs out. The
 deadline only ever moves nearer.
 
+**What the view needs from a blow travels with the turn; the view does not work it out again.**
+`ShovedOff`, `KnockedFrom` and `TurnedBackOn` are in the payload because only the resolver knows
+which step was contested or which blow a guard answered - and each names a tile or a fighter, so
+the view asks the fog before drawing a direction from one (`ShoveTarget`, `ParryTarget`).
+
 Class stats live in `Assets/Resources/Classes/Class_*.asset`, not in C#, and each client reads its
 own copy — treat a balance change as a version bump. Terrain is rebuilt locally by every client from
 a broadcast seed through an xorshift32 PRNG (**not** `System.Random`, whose output is not guaranteed

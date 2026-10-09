@@ -559,7 +559,31 @@ not answer an arrow; only a blow that landed, for the reason a shove hangs off t
 
 It goes back through `Strike` with the two fighters swapped (`BlowKind.Riposte`), so it is the
 guard's blow in every way that matters - theirs to be credited with, and theirs to fell someone by.
-The ward flashes gold on the Knight for as long as a parry takes.
+
+**The Knight answers with the shield.** On the beat the blow lands he turns on whoever struck him,
+goes from the square guard to the parry pose (`UnitPose.Parry` - see
+[Character art](#character-art)) and punches the shield out `parryReach` of a tile; the striker,
+who came in on a lunge, is thrown back off it to `rebuffRecoil` past their own tile and steps home.
+The ward still flashes gold for as long as the parry takes. It was only the flash before, and a
+ring changing colour over a figure standing still said that something had happened and not what.
+
+| Piece | Rule |
+| --- | --- |
+| Who was struck | travels in the turn payload: `TurnedBackOn`, one unit index per unit or -1, the first striker where a guard answered two. Only `Strike` knows - which blows count is reach, cover and what landed - and the view working it out again from the orders would be a second copy of the rule |
+| When | from `hitFlashStart` to `ParryUntil` on the blow clock. Nothing about a figure moves before the blow that causes it has landed; a shield that came up early would say a blow was on its way |
+| The shield's direction | shown only to a screen that can see the striker (`BattleView.ParryTarget`), **your own Knight included**. A shield thrown out to the north-east says somebody is standing there, and the log already keeps a striker it cannot see anonymous even to the fighter struck. Unseen, the parry is the pose on the spot, facing the way it already was |
+| The striker's recoil | no fog test. It runs back along the striker's own lunge, at the tile they named themselves, and the figure over their head already says a guard answered |
+| A guard that fell this turn | no parry - going down is the last thing a figure does |
+
+The two curves are opposites on purpose. A lunge is a sine: the striker chooses to go and chooses
+to come back. The parry is out in the first fifth of its window, held, and home slowly, because a
+reaction has to be all the way out on the frame the blow arrives or it reads as flinching after
+being hit - and the striker leaves a moment *after* that, when the shield is at full reach, so it
+is cause and then effect on two figures a tile apart.
+
+It was first built with a quarter-tile reach and no recoil. The parry pose already holds the shield
+a third of a tile out and the striker is leaning in by `lungeDistance` from the next tile over, so
+the shield was drawn over the striker's whole body: a bash that hid the thing it hit.
 
 The sheet says only that the guard **gains** it - *"Halve all damage taken this turn and gain
 Riposte."* - and the name's own pop-up says what it is: *"A counterattack while the guard is up:
@@ -1252,6 +1276,10 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`),
   and how far a step turned back at an occupied tile leans before returning (`balkReach`).
   The beat they meet on is `MatchController.ShoveAt`, shared with the thud rather than duplicated.
+- How far a guard punches its shield out, and how far the striker is thrown back off it → the
+  **Board** object (`parryReach`, `rebuffRecoil`). See [Riposte](#riposte).
+- Which weapon a class's Attack order is drawn as, and its parry pose → `AttackIcon` and
+  `ParryPose` on its class asset.
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
 - How bots weigh risk against reward → the constants at the top of
   [BotBrain.cs](Assets/Scripts/BotBrain.cs) and the multipliers in its `Position` (see [Bots](#bots)).
@@ -1492,8 +1520,8 @@ they looked like more loose blocks, and the tile looked blocked.
 
 ## Character art
 
-Sixteen sprites: five classes x three poses (idle / attack / guard), plus a fourth **cast** pose for
-the Warlock alone. All drawn in the editor script with signed-distance primitives (`Canvas2D`) and
+Seventeen sprites: five classes x three poses (idle / attack / guard), plus a fourth **cast** pose
+for the Warlock alone and a fifth **parry** pose for the Knight alone. All drawn in the editor script with signed-distance primitives (`Canvas2D`) and
 coverage antialiasing rather than hand-authored pixels. Class colour is baked into the artwork; each
 unit's **player identity** is the coloured ellipse at its feet, derived from the actor number, with
 the local player's in gold.
@@ -1508,6 +1536,18 @@ generator paints no cast sprite for them at all. Painting one anyway would put f
 under version control, each with its own `.meta`, for a pose those classes can never strike. Unlike
 `MaxSkills`, `PoseCount` is not on the wire — no payload carries a pose, the view derives it from
 the recorded action — so widening it cost the art generator a column and nothing else.
+
+`UnitPose.Parry` is the same bargain from the other side: a guard answering a blow, which only a
+guard with a [Riposte](#riposte) can do. `SpriteFor` falls back from Parry to Guard, so the
+generator paints it for the Knight and nobody else. No order asks for it - `PoseFor` never returns
+it - and the view shows it for the third of a second a Riposte lands in.
+
+It is built on the attack's stride rather than on the guard, because the guard is front-on and
+square - a man standing behind a wall - and this one has a direction, for `BattleView` to mirror at
+whoever struck. The shield is out in front at the reach of the arm, larger than the one he carries
+at his side and drawn last: it is the one thing in the picture that has to be read. The sword goes
+back over the rear shoulder rather than out in front, because out in front *is* the attack pose,
+and which hand is forward is how the two are told apart at a glance.
 
 Which pose a skill leaves its caster in is `SkillDef.PoseAs`, defaulting to Auto, which takes the
 pose the `SkillKind` implies. It has to be a field because one kind now covers two very different

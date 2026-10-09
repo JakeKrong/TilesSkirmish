@@ -48,6 +48,9 @@ public static class ArtPreview
     /// files, and Load would warn once per terrain row for each of them.
     /// </summary>
     static readonly string[] CastClasses = { "warlock" };
+
+    /// <summary>The same for the parry, which only the Knight's guard can strike.</summary>
+    static readonly string[] ParryClasses = { "knight" };
     static readonly string[] Terrain = { "plain", "forest", "rock", "water", "ruins" };
 
     static readonly string[] Effects =
@@ -103,6 +106,11 @@ public static class ArtPreview
             units.Add(Load(ArtDir + "/unit_" + cls + "_cast.png"));
             labels.Add(cls + "/cast");
         }
+        foreach (string cls in ParryClasses)
+        {
+            units.Add(Load(ArtDir + "/unit_" + cls + "_parry.png"));
+            labels.Add(cls + "/parry");
+        }
 
         int cols = units.Count;
         int rows = tiles.Count;
@@ -143,6 +151,8 @@ public static class ArtPreview
                 units.Add(Load(ArtDir + "/unit_" + cls + "_" + pose + ".png"));
         foreach (string cls in CastClasses)
             units.Add(Load(ArtDir + "/unit_" + cls + "_cast.png"));
+        foreach (string cls in ParryClasses)
+            units.Add(Load(ArtDir + "/unit_" + cls + "_parry.png"));
 
         var sheet = new Sheet(units.Count * TrueCell, tiles.Count * TrueCell, Backdrop);
 

@@ -255,6 +255,17 @@ namespace TilesSkirmish
         public float lungeDistance = 0.42f;
         public float hitFlashStart = 0.42f;
 
+        [Tooltip("How far a guard punches its shield out at whoever struck it, in tiles. Short, " +
+                 "because the parry pose already holds the shield a third of a tile out and the " +
+                 "striker is leaning in by lungeDistance from the next tile over: at a quarter of " +
+                 "a tile the shield was drawn over the striker's whole body instead of against it.")]
+        [Range(0f, 0.5f)] public float parryReach = 0.14f;
+
+        [Tooltip("How far past their own tile a striker is thrown when a guard turns the blow " +
+                 "back, as a fraction of lungeDistance. The answer to the lunge that provoked it: " +
+                 "they came in by their own choice and go back by the shield's.")]
+        [Range(0f, 1f)] public float rebuffRecoil = 0.35f;
+
         [Tooltip("How far a fighter who loses a contested tile gets before being thrown off it, as " +
                  "a fraction of the way there. Just over half, which puts him a foot onto the tile " +
                  "and shoulder to shoulder with the winner: a loser who stops short never looks like " +
@@ -3313,11 +3324,22 @@ namespace TilesSkirmish
                 float turned = FacingFor(match, fog, i, action, playing);
                 if (turned != 0f) facings[i] = turned;
 
+                // A guard answering a blow turns on whoever struck it - on the beat it answers,
+                // not at the top of the playback, where it would say a blow was coming.
+                float parry = ParryProgress(match, i, playing);
+                int struckFrom = parry >= 0f ? ParryTarget(match, fog, i, playing) : -1;
+                if (struckFrom >= 0)
+                {
+                    int side = match.Map.X(struckFrom) - match.Map.X(unit.Cell);
+                    if (side != 0) facings[i] = Mathf.Sign(side);
+                }
+
                 units[i].enabled = show;
                 rings[i].enabled = show;
                 if (!show) continue;
 
                 UnitPose pose = playing ? ClassLibrary.PoseFor(unit.Class, action) : UnitPose.Idle;
+                if (parry >= 0f) pose = UnitPose.Parry;
 
                 units[i].sprite = SpriteForUnit(unit.Class, pose);
 
@@ -3348,6 +3370,16 @@ namespace TilesSkirmish
 
                 Vector3 position = PositionFor(match, fog, i, action, t, playing);
 
+                // The shield goes out at the striker and comes home. The guard itself never
+                // leaves its tile - this is the reach of an arm, drawn on the whole figure
+                // because the figure is one sprite.
+                if (struckFrom >= 0)
+                {
+                    Vector3 toward = CellToWorld(struckFrom) - CellToWorld(unit.Cell);
+                    if (toward.sqrMagnitude > 0.0001f)
+                        position += toward.normalized * ParryCurve(parry) * parryReach * tileSize;
+                }
+
                 // A jolt, not a movement: a few hundredths of a tile, gone with the flush.
                 Vector3 jolt = new Vector3(Mathf.Sin(Time.time * 85f) * tileSize * 0.045f * struck,
                     -tileSize * 0.16f * down, 0f);
@@ -3376,6 +3408,126 @@ namespace TilesSkirmish
                 ring.a *= hidden * vanished * (1f - down);
                 rings[i].color = ring;
             }
+        }
+
+        /// <summary>The beat a parry is over by, on the blow clock. The ward's gold flash is gone a moment before.</summary>
+        const float ParryUntil = 0.80f;
+
+        /// <summary>
+        /// How far through its parry a guard is, 0 to 1, or -1 when it is not parrying: it turned
+        /// no blow back this turn, the blow has not landed yet, or the parry is over.
+        ///
+        /// It starts on <see cref="hitFlashStart"/>, the beat the blow that provoked it lands on,
+        /// for the reason nothing else about a figure moves before then - a shield that came up
+        /// early would say a blow was on its way. And not for a guard that fell this turn: going
+        /// down is the last thing a figure does, and it does it from the pose it was struck in.
+        /// </summary>
+        float ParryProgress(MatchController match, int index, bool playing)
+        {
+            if (!playing || !match.Marked(index, MatchController.MarkRiposte)) return -1f;
+            if (!match.Units[index].Alive) return -1f;
+
+            float t = match.BlowT;
+            if (t < hitFlashStart || t > ParryUntil) return -1f;
+            return Mathf.InverseLerp(hitFlashStart, ParryUntil, t);
+        }
+
+        /// <summary>
+        /// The tile of whoever this guard turned a blow back on, or -1 - and -1 as well when the
+        /// player sitting here cannot see them.
+        ///
+        /// The same fog rule as <see cref="ShoveTarget"/>, and it has no exception for your own
+        /// Knight. A shield thrown out to the north-east says somebody is standing to the
+        /// north-east, as plainly as drawing them would, and the log already keeps a striker it
+        /// cannot see anonymous even to the fighter it struck. So an unseen striker gets the
+        /// parry with no direction to it: the pose, on the spot, facing the way it already was.
+        ///
+        /// Where the striker stood when the blow landed, which is not always where the turn left
+        /// them: a beam from a third fighter can have driven them off that tile since.
+        /// </summary>
+        static int ParryTarget(MatchController match, FogOfWar fog, int index, bool playing)
+        {
+            int[] onto = match.TurnedBackOn;
+            if (!playing || onto == null || index >= onto.Length) return -1;
+
+            int striker = onto[index];
+            if (striker < 0 || striker >= match.Units.Count) return -1;
+            if (!Drawn(match, fog, striker, playing)) return -1;
+
+            int thrownFrom = KnockedFrom(match, striker, playing);
+            return thrownFrom >= 0 ? thrownFrom : match.Units[striker].Cell;
+        }
+
+        /// <summary>
+        /// How far out the shield is, as a fraction of <see cref="parryReach"/>: out in the first
+        /// fifth, held, and home by the end.
+        ///
+        /// Out fast and back slowly, which is the opposite of a lunge and the point of the
+        /// difference. A lunge is a sine - the striker chooses to go and chooses to come back. A
+        /// parry is a reaction: it has to be all the way out on the frame the blow arrives or it
+        /// reads as the Knight flinching after being hit, and the hold is what lets the eye
+        /// catch the two figures against each other before either moves again.
+        /// </summary>
+        static float ParryCurve(float k)
+        {
+            const float outBy = 0.22f, heldTo = 0.45f;
+
+            if (k < outBy)
+            {
+                float a = 1f - k / outBy;
+                return 1f - a * a * a;
+            }
+            if (k < heldTo) return 1f;
+
+            float b = (k - heldTo) / (1f - heldTo);
+            return 1f - b * b * (3f - 2f * b);
+        }
+
+        /// <summary>
+        /// Whether a guard turned this unit's blow back on it this turn.
+        ///
+        /// No fog test, unlike <see cref="ParryTarget"/>, and the difference is which way the
+        /// motion points. A striker is thrown back along its own lunge - the line it was already
+        /// drawn leaning down, at the tile it named itself - and the figure over its head and
+        /// the log line both already say a guard answered. Nothing here is news to anyone who
+        /// could see the striker at all.
+        /// </summary>
+        static bool Rebuffed(MatchController match, int index)
+        {
+            int[] onto = match.TurnedBackOn;
+            if (onto == null) return false;
+
+            for (int i = 0; i < onto.Length; i++)
+                if (onto[i] == index) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Where a striker who met a Riposte is along its lunge, in place of the sine: thrown
+        /// from as far in as it had got to <see cref="rebuffRecoil"/> behind its own tile, and
+        /// then stepping back onto it.
+        ///
+        /// It leaves a moment after the blow lands rather than on it, which is the moment the
+        /// shield is all the way out (<see cref="ParryCurve"/>) - cause, then effect, on two
+        /// figures a tile apart. Out hard and home slowly, for the reason every other throw on
+        /// this board is: an ease both ways is a fighter changing its mind.
+        /// </summary>
+        float RebuffCurve(float blowT)
+        {
+            const float leavesAt = 0.14f, thrownBy = 0.45f;
+
+            float met = Mathf.Sin(hitFlashStart * Mathf.PI);
+            float k = Mathf.InverseLerp(hitFlashStart, ParryUntil, blowT);
+
+            if (k < leavesAt) return met;
+            if (k < thrownBy)
+            {
+                float a = 1f - (k - leavesAt) / (thrownBy - leavesAt);
+                return Mathf.Lerp(-rebuffRecoil, met, a * a * a);
+            }
+
+            float b = (k - thrownBy) / (1f - thrownBy);
+            return Mathf.Lerp(-rebuffRecoil, 0f, b * b * (3f - 2f * b));
         }
 
         /// <summary>
@@ -3594,8 +3746,11 @@ namespace TilesSkirmish
                 Vector3 toward = CellToWorld(match.TurnTargets[index]) - from;
                 if (toward.sqrMagnitude > 0.0001f)
                 {
-                    // Out on the first half of the blow, back on the second.
-                    float lunge = Mathf.Sin(match.BlowT * Mathf.PI);
+                    // Out on the first half of the blow, back on the second - unless a guard
+                    // turned it back, and then back is not theirs to choose.
+                    float lunge = Rebuffed(match, index) && match.BlowT >= hitFlashStart
+                        ? RebuffCurve(match.BlowT)
+                        : Mathf.Sin(match.BlowT * Mathf.PI);
                     return from + toward.normalized * lunge * lungeDistance * tileSize;
                 }
             }

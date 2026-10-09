@@ -26,8 +26,12 @@ namespace TilesSkirmish
     /// <see cref="Cast"/> is for a blow thrown from the hand rather than struck with the weapon.
     /// It costs nothing to the four classes that have no such art: <see cref="ClassDef.SpriteFor"/>
     /// falls back through Attack to Idle, so a class without a cast sprite simply swings.
+    ///
+    /// <see cref="Parry"/> is a guard answering a blow - the shield punched out at whoever struck
+    /// it. No order asks for it: the view shows it on the beat a Riposte lands, and a class with
+    /// no such art goes on standing behind its guard.
     /// </summary>
-    public enum UnitPose : byte { Idle = 0, Attack = 1, Guard = 2, Cast = 3 }
+    public enum UnitPose : byte { Idle = 0, Attack = 1, Guard = 2, Cast = 3, Parry = 4 }
 
     /// <summary>
     /// Which pose a skill leaves its caster in. Auto takes the pose its <see cref="SkillKind"/>
@@ -645,7 +649,7 @@ namespace TilesSkirmish
         /// payload carries a pose, and the view derives it from the recorded action - so widening
         /// it costs the art generator a column and nothing else.
         /// </summary>
-        public const int PoseCount = 4;
+        public const int PoseCount = 5;
 
         /// <summary>
         /// Skill slots per class. Raising it widens the order bar and the per-unit cooldown array

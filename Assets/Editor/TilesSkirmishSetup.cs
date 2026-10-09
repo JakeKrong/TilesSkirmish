@@ -467,7 +467,7 @@ public static class TilesSkirmishSetup
     {
         var result = new Sprite[ClassLibrary.Count * ClassLibrary.PoseCount];
         string[] classNames = { "knight", "archer", "mage", "rogue", "warlock" };
-        string[] poseNames = { "idle", "attack", "guard", "cast" };
+        string[] poseNames = { "idle", "attack", "guard", "cast", "parry" };
 
         for (int cls = 0; cls < ClassLibrary.Count; cls++)
         {
@@ -480,6 +480,10 @@ public static class TilesSkirmishSetup
                 // painting one anyway would put four duplicate PNGs under version control, each
                 // with its own .meta, for a pose those classes can never strike.
                 if (pose == UnitPose.Cast && (UnitClass)cls != UnitClass.Warlock) continue;
+
+                // The same for the parry, which only a guard that turns a blow back can strike:
+                // the Knight's. Everyone else falls back to their guard.
+                if (pose == UnitPose.Parry && (UnitClass)cls != UnitClass.Knight) continue;
 
                 var canvas = new Canvas2D(CharacterSize);
                 float shadow;
@@ -617,6 +621,12 @@ public static class TilesSkirmishSetup
             return;
         }
 
+        if (pose == UnitPose.Parry)
+        {
+            DrawKnightParry(c);
+            return;
+        }
+
         c.Capsule(-0.14f, -0.76f, -0.12f, -0.34f, 0.085f, SteelDark);
         c.Capsule(0.14f, -0.76f, 0.12f, -0.34f, 0.085f, SteelDark);
 
@@ -665,6 +675,54 @@ public static class TilesSkirmishSetup
         c.Box(0f, -0.04f + drop, 0.24f, 0.27f, 0.07f, KnightBlue);
         c.Box(0f, -0.04f + drop, 0.045f, 0.23f, 0.02f, Gold);
         c.Box(0f, 0.04f + drop, 0.20f, 0.045f, 0.02f, Gold);
+    }
+
+    /// <summary>
+    /// The parry: Riposte, on the beat the blow it answers lands. The shield is punched out in
+    /// front at the reach of the arm with the weight coming in behind it, and the sword is drawn
+    /// back over the rear shoulder for the answer.
+    ///
+    /// The guard pose is front-on and square because it is a man standing behind a wall. This
+    /// one has a direction, so it is built on the attack's stride and faces right like it, for
+    /// BattleView to mirror at whoever struck. The shield is larger than the one he carries at
+    /// his side and drawn last, over the arm that holds it: it is the one thing in the picture
+    /// that has to be read, in the third of a second the pose is up for. And the sword goes
+    /// behind the torso rather than out in front, because out in front is the attack pose -
+    /// the two have to be told apart at a glance, and which hand is forward is how.
+    /// </summary>
+    static void DrawKnightParry(Canvas2D c)
+    {
+        const float lean = 0.06f;
+        const float drop = -0.05f;
+
+        // The attack's legs, a little wider: braced to take a blow rather than striding into one.
+        c.Capsule(-0.10f, -0.32f + drop, -0.25f, -0.76f, 0.10f, SteelDark);
+        c.Capsule(0.12f, -0.32f + drop, 0.27f, -0.54f, 0.10f, SteelDark);
+        c.Capsule(0.27f, -0.54f, 0.28f, -0.76f, 0.095f, SteelDark);
+
+        // Sword arm first, so the torso lands over the shoulder it hangs from.
+        c.Capsule(lean - 0.26f, 0.12f + drop, lean - 0.43f, 0.25f + drop, 0.05f, Steel);
+        Sword(c, lean - 0.43f, 0.25f + drop, 116f, 0.54f, 0.045f, 0.115f, true);
+
+        c.Box(lean, -0.08f + drop, 0.25f, 0.27f, 0.09f, Steel);
+        c.Box(lean, -0.12f + drop, 0.11f, 0.23f, 0.03f, KnightBlue);
+        c.Ellipse(lean - 0.26f, 0.12f + drop, 0.13f, 0.10f, Steel);
+        c.Ellipse(lean + 0.26f, 0.12f + drop, 0.13f, 0.10f, Steel);
+
+        float headX = lean + 0.05f;
+        c.Ellipse(headX, 0.38f + drop, 0.19f, 0.20f, Steel);
+        c.Box(headX, 0.36f + drop, 0.17f, 0.045f, 0.02f, new Color(0.13f, 0.14f, 0.18f));
+        c.Capsule(headX, 0.52f + drop, headX - 0.10f, 0.70f + drop, 0.035f, Crimson);
+
+        const float shieldX = 0.60f;
+        float shieldY = 0.02f + drop;
+
+        c.Capsule(lean + 0.28f, 0.10f + drop, shieldX - 0.06f, shieldY + 0.04f, 0.05f, Steel);
+
+        c.Box(shieldX, shieldY, 0.20f, 0.32f, 0.08f, SteelDark);
+        c.Box(shieldX, shieldY, 0.145f, 0.265f, 0.06f, KnightBlue);
+        c.Box(shieldX, shieldY, 0.036f, 0.20f, 0.02f, Gold);
+        c.Box(shieldX, shieldY + 0.075f, 0.115f, 0.036f, 0.02f, Gold);
     }
 
     /// <summary>

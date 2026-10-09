@@ -43,6 +43,9 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   `planningSeconds = 600` before `RequestStart()`, aim with `SimAim(order, cell)` - which rests
   the cursor on a tile without committing - and let the turn go with `SimEndPlanning()`. An aim or
   a pop-up raised and photographed in the same snippet is in the picture.
+  **To look at the portrait layout**, make the Game view a phone before entering play mode -
+  `PlayModeWindow.SetCustomRenderingResolution(1080, 2400, "Phone")`, and `1080, 1920` for the
+  shortest one - and put it back to `1920, 1080` afterwards; it is the owner's Game view.
 - **`MatchSim.Trace(seed, classes, turns)`** writes one bot match out turn by turn with the fog
   lifted, and with a fourth argument every order the bots weighed on that turn beside its score.
   **When a table says bots lose a pairing, read a trace before moving a number**: twice in one

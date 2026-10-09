@@ -3284,10 +3284,17 @@ every phone.
 | --- | --- | --- |
 | 0 | 64 | Top bar, in two rows: turn and Leave, then the alive count and the safe radius |
 | 64 | 6 | Timer rail |
-| 76 | 76 | Your fighter, as one strip: art, name, and health, strength, damage and sight on a row |
-| 160 | 170 | The inspector, in two columns - the tile on the left, the occupant or a skill's description on the right |
-| 338 | the rest | **The board's gap** (`BoardArea`) |
-| 128 from the bottom | 128 | The order bar: the hint and the Log button, then Move, Attack, Hold, both skills and the passive in one row of 66px squares |
+| 76 | 170 | The inspector, in two columns - the tile on the left, the occupant or a skill's description on the right |
+| 254 | the rest | **The board's gap** (`BoardArea`) |
+| 212 from the bottom | 128 | The order bar: the hint and the Log button, then Move, Attack, Hold, the skills and the passive in one centred row of 66px squares |
+| 80 from the bottom | 76 | Your fighter, as one strip: art, name, and health, strength, damage and sight on a row |
+
+**What you are looking at is above the board, and what you are is below it.** Your fighter's strip
+used to sit between the timer and the inspector - the one panel that does not change, between the
+two read every turn. It went to the bottom edge, under the orders, after a playtest on a phone. The
+board's gap is the same 466 units shorter than the screen that it was; only which side of it each
+panel is on has changed. The order bar is a band and the strip a framed panel drawn before it, so
+the two are placed clear of each other rather than the strip inside the band.
 
 **The inspector sits side by side** because a phone has width to spare and no height; stacked, the
 occupant pushed the panel two rows down the board.
@@ -3307,6 +3314,14 @@ Three things make the content fit:
   onto the list under it. The worst cases are a crag in the mist (14.4) and Wayward Bolt (about 14).
   On a wide screen none of it applies and the panel grows as before.
 
+**A figure never breaks across lines.** The occupant's four numbers sit in boxes cut close to their
+digits, because it is the drawn gap that groups an icon with its number. In portrait the health box
+was 38 wide. At full health a Knight's figure measures 35.3, a Warlock's 36.0, a Rogue's 37.2, an
+Archer's 37.9 - and a Mage's *20/20* 39.8, a nought being wider than a 2, a 3 or a 4. So
+hers alone broke at the stroke and read as 20 over /20. The box is 46 now, and the four values are
+set never to wrap (`BuildInspectStats`), in both shapes: a number a unit too long for its box runs a
+unit past it, which nobody sees, where wrapping it is the first thing anybody sees.
+
 The board's gap does not move with what is inspected: a viewport that jumped with every tile would
 be worse than any of this.
 
@@ -3315,6 +3330,15 @@ is at the bottom and these are buttons. They move together: `ShowPassiveTile` sl
 along from the first skill tile's position, which only means anything while the two share a parent.
 The order buttons become squares with their glyph above a centred name, and drop the key from their
 caption in portrait - `Move` rather than `Move  [Q]`.
+
+**The row is centred on what it shows.** It was laid out from the bar's left edge with a slot for
+every tile a class could have, which is six - three orders, two skills, a passive. No class has
+six: it is two skills, or a skill and a passive. So every row stopped a slot short of the right
+edge and sat 36 units left of the middle. The tiles now hang from the middle of the bar, placed as
+a row of five, and `BattleHUD.CentreOrderRow` moves them along for whatever is really showing -
+five for every class today, six if one is ever given both, and three for the fallen and for anyone
+watching, whose skills are put away. It moves every skill tile, shown or not, because
+`ShowPassiveTile` reads the row's pitch off the first two.
 
 **The log is a drawer.** On a wide screen it keeps its column; on a tall one it is shut until the Log
 button opens it, over the board above the order bar. It shuts from its own Close button, the Log

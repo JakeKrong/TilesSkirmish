@@ -53,13 +53,19 @@ namespace TilesSkirmish
         [Tooltip("Art for the passive's row on the character sheet. Falls back to a generic glyph.")]
         public Sprite PassiveIcon;
 
-        [Tooltip("Board sprite per pose. Attack and Guard fall back to Idle when left empty, and " +
-                 "Cast falls back to Attack - so a class with nothing thrown from the hand needs " +
-                 "no fourth drawing.")]
+        [Tooltip("The Attack order's glyph for this class: its weapon, as a flat white shape the " +
+                 "UI tints. Shown on the order bar, on the sheet's Attack row and over the tile " +
+                 "being aimed at. Leave empty for the sword.")]
+        public Sprite AttackIcon;
+
+        [Tooltip("Board sprite per pose. Attack and Guard fall back to Idle when left empty, " +
+                 "Cast falls back to Attack and Parry to Guard - so a class with nothing thrown " +
+                 "from the hand, or no guard that answers a blow, needs no drawing for it.")]
         public Sprite IdlePose;
         public Sprite AttackPose;
         public Sprite GuardPose;
         public Sprite CastPose;
+        public Sprite ParryPose;
 
         [Tooltip("What this class throws: drawn for its ranged basic attack and for a skill it " +
                  "hurls across the ground. Leave empty for an arrow. A field rather than a test on " +
@@ -174,12 +180,14 @@ namespace TilesSkirmish
         /// The board sprite for a pose, falling back so a gap never renders nothing. Cast falls to
         /// Attack rather than straight to Idle: a class throwing something with no art for it
         /// should look like it is doing *something*, and standing idle mid-blow reads as a bug.
+        /// Parry falls to Guard for the same reason from the other side: the guard is still up.
         /// </summary>
         public Sprite SpriteFor(UnitPose pose)
         {
             Sprite chosen = pose == UnitPose.Attack ? AttackPose
                           : pose == UnitPose.Guard ? GuardPose
                           : pose == UnitPose.Cast ? (CastPose != null ? CastPose : AttackPose)
+                          : pose == UnitPose.Parry ? (ParryPose != null ? ParryPose : GuardPose)
                           : IdlePose;
 
             return chosen != null ? chosen : IdlePose;

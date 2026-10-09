@@ -155,6 +155,7 @@ MonoBehaviour:
   planningSeconds: 5
   botsOnlyPlanningSeconds: 1
   openingGraceSeconds: 2
+  allInSeconds: 1
   resolveSeconds: 1.15
   warnAtSeconds: 2
   zoneShrinkEveryTurns: 3
@@ -11113,6 +11114,7 @@ MonoBehaviour:
   moveButton: {fileID: 385565025}
   attackButton: {fileID: 1520867388}
   waitButton: {fileID: 1598193906}
+  attackOrderIcon: {fileID: 1851420067}
   resultText: {fileID: 1928717989}
   rematchButton: {fileID: 2041891890}
   leaveButton: {fileID: 762628057}
@@ -13600,6 +13602,7 @@ MonoBehaviour:
   popupRise: 0.55
   lungeDistance: 0.42
   hitFlashStart: 0.42
+  parryReach: 0.14
   shoveReach: 0.52
   shoveRecoil: 0.2
   shoveThrow: 0.72

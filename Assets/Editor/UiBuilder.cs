@@ -1855,6 +1855,7 @@ public static partial class UiBuilder
 
         SetText(so, canvas, "logText", "BattlePanel/LogPanel/LogText");
         SetText(so, canvas, "orderHintText", "BattlePanel/OrderBar/OrderHint");
+        SetComponent<Image>(so, canvas, "attackOrderIcon", "BattlePanel/OrderBar/AttackButton/Icon");
         SetText(so, canvas, "resultText", "ResultPanel/ResultCard/ResultText");
 
         so.ApplyModifiedProperties();

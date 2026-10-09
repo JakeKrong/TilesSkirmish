@@ -48,6 +48,9 @@ public static class ArtPreview
     /// files, and Load would warn once per terrain row for each of them.
     /// </summary>
     static readonly string[] CastClasses = { "warlock" };
+
+    /// <summary>The same for the parry, which only the Knight's guard can strike.</summary>
+    static readonly string[] ParryClasses = { "knight" };
     static readonly string[] Terrain = { "plain", "forest", "rock", "water", "ruins" };
 
     static readonly string[] Effects =
@@ -62,7 +65,8 @@ public static class ArtPreview
     {
         "icon_move", "icon_attack", "icon_skill", "icon_hold", "icon_hp",
         "icon_range", "icon_sight", "icon_clock", "icon_players", "icon_zone",
-        "icon_damage", "icon_area", "icon_duration", "icon_cover", "icon_strength"
+        "icon_damage", "icon_area", "icon_duration", "icon_cover", "icon_strength",
+        "icon_attack_bow", "icon_attack_staff", "icon_attack_dagger"
     };
 
     [MenuItem("TilesSkirmish/Preview Art Sheet")]
@@ -101,6 +105,11 @@ public static class ArtPreview
         {
             units.Add(Load(ArtDir + "/unit_" + cls + "_cast.png"));
             labels.Add(cls + "/cast");
+        }
+        foreach (string cls in ParryClasses)
+        {
+            units.Add(Load(ArtDir + "/unit_" + cls + "_parry.png"));
+            labels.Add(cls + "/parry");
         }
 
         int cols = units.Count;
@@ -142,6 +151,8 @@ public static class ArtPreview
                 units.Add(Load(ArtDir + "/unit_" + cls + "_" + pose + ".png"));
         foreach (string cls in CastClasses)
             units.Add(Load(ArtDir + "/unit_" + cls + "_cast.png"));
+        foreach (string cls in ParryClasses)
+            units.Add(Load(ArtDir + "/unit_" + cls + "_parry.png"));
 
         var sheet = new Sheet(units.Count * TrueCell, tiles.Count * TrueCell, Backdrop);
 

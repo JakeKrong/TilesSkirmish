@@ -60,10 +60,12 @@ MonoBehaviour:
   ExtraAbilities: []
   Icon: {fileID: 21300000, guid: 0c3e033f394e2d44ab75f7a57fa5a11c, type: 3}
   PassiveIcon: {fileID: 0}
+  AttackIcon: {fileID: 21300000, guid: d2397a039869c734b9154fd6588c90c1, type: 3}
   IdlePose: {fileID: 21300000, guid: 0c3e033f394e2d44ab75f7a57fa5a11c, type: 3}
   AttackPose: {fileID: 21300000, guid: ac707ab1be3a59940a9ad36de8812a2a, type: 3}
   GuardPose: {fileID: 21300000, guid: 61c7da74e12298a479613da740061c56, type: 3}
   CastPose: {fileID: 0}
+  ParryPose: {fileID: 0}
   Projectile: {fileID: 0}
   ProjectileTint: {r: 1, g: 1, b: 1, a: 1}
   AttackSound: 0

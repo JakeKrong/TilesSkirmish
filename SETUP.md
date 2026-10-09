@@ -76,6 +76,9 @@ unit panel, which already show the art, the cooldown and the key.
 | **Skill R** | A second ability, if the class has one. Its tile is hidden if it does not. |
 | **Hold** | Recover 2 HP. |
 
+The turn does not sit out its clock once everybody has chosen: with every order in, the clock drops
+to a second and the turn goes. See [When every order is in](#when-every-order-is-in).
+
 Resolution order is fixed: guards → movement → attacks and blasts → shoves → burning ground →
 zone damage → deaths → scouts → the relic. Damage is pooled and applied at the end, so a
 unit that dies this turn still lands its blow. Birds are placed last so a scout cast into a tile
@@ -556,7 +559,31 @@ not answer an arrow; only a blow that landed, for the reason a shove hangs off t
 
 It goes back through `Strike` with the two fighters swapped (`BlowKind.Riposte`), so it is the
 guard's blow in every way that matters - theirs to be credited with, and theirs to fell someone by.
-The ward flashes gold on the Knight for as long as a parry takes.
+
+**The Knight answers with the shield.** On the beat the blow lands he turns on whoever struck him,
+goes from the square guard to the parry pose (`UnitPose.Parry` - see
+[Character art](#character-art)) and punches the shield out `parryReach` of a tile; the striker,
+who came in on a lunge, is thrown back off it to `rebuffRecoil` past their own tile and steps home.
+The ward still flashes gold for as long as the parry takes. It was only the flash before, and a
+ring changing colour over a figure standing still said that something had happened and not what.
+
+| Piece | Rule |
+| --- | --- |
+| Who was struck | travels in the turn payload: `TurnedBackOn`, one unit index per unit or -1, the first striker where a guard answered two. Only `Strike` knows - which blows count is reach, cover and what landed - and the view working it out again from the orders would be a second copy of the rule |
+| When | from `hitFlashStart` to `ParryUntil` on the blow clock. Nothing about a figure moves before the blow that causes it has landed; a shield that came up early would say a blow was on its way |
+| The shield's direction | shown only to a screen that can see the striker (`BattleView.ParryTarget`), **your own Knight included**. A shield thrown out to the north-east says somebody is standing there, and the log already keeps a striker it cannot see anonymous even to the fighter struck. Unseen, the parry is the pose on the spot, facing the way it already was |
+| The striker's recoil | no fog test. It runs back along the striker's own lunge, at the tile they named themselves, and the figure over their head already says a guard answered |
+| A guard that fell this turn | no parry - going down is the last thing a figure does |
+
+The two curves are opposites on purpose. A lunge is a sine: the striker chooses to go and chooses
+to come back. The parry is out in the first fifth of its window, held, and home slowly, because a
+reaction has to be all the way out on the frame the blow arrives or it reads as flinching after
+being hit - and the striker leaves a moment *after* that, when the shield is at full reach, so it
+is cause and then effect on two figures a tile apart.
+
+It was first built with a quarter-tile reach and no recoil. The parry pose already holds the shield
+a third of a tile out and the striker is leaning in by `lungeDistance` from the next tile over, so
+the shield was drawn over the striker's whole body: a bash that hid the thing it hit.
 
 The sheet says only that the guard **gains** it - *"Halve all damage taken this turn and gain
 Riposte."* - and the name's own pop-up says what it is: *"A counterattack while the guard is up:
@@ -1222,7 +1249,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 ## Knobs
 
 - Turn length, map size, zone pacing and the final safe radius (`finalZoneRadius`) → the **Match**
-  object in the Game scene. `botsOnlyPlanningSeconds` is the shorter window once only bots stand.
+  object in the Game scene. `botsOnlyPlanningSeconds` is the shorter window once only bots stand,
+  and `allInSeconds` is what the clock drops to once every order is in (0 leaves it alone).
 - How often a relic can be taken, how far ahead it is foretold and what it gives (`relicEveryTurns`,
   `relicWarmTurns`, `relicHeal` - 0 for the first fields none) → the **Match** object too. The
   lobby's guide quotes them from its own copy.
@@ -1248,6 +1276,10 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 - How a lost tile is fought over → the **Board** object (`shoveReach`, `shoveRecoil`, `shoveThrow`),
   and how far a step turned back at an occupied tile leans before returning (`balkReach`).
   The beat they meet on is `MatchController.ShoveAt`, shared with the thud rather than duplicated.
+- How far a guard punches its shield out, and how far the striker is thrown back off it → the
+  **Board** object (`parryReach`, `rebuffRecoil`). See [Riposte](#riposte).
+- Which weapon a class's Attack order is drawn as, and its parry pose → `AttackIcon` and
+  `ParryPose` on its class asset.
 - Text colours (log and HUD) → `Ink` in [GameTypes.cs](Assets/Scripts/GameTypes.cs).
 - How bots weigh risk against reward → the constants at the top of
   [BotBrain.cs](Assets/Scripts/BotBrain.cs) and the multipliers in its `Position` (see [Bots](#bots)).
@@ -1488,8 +1520,8 @@ they looked like more loose blocks, and the tile looked blocked.
 
 ## Character art
 
-Sixteen sprites: five classes x three poses (idle / attack / guard), plus a fourth **cast** pose for
-the Warlock alone. All drawn in the editor script with signed-distance primitives (`Canvas2D`) and
+Seventeen sprites: five classes x three poses (idle / attack / guard), plus a fourth **cast** pose
+for the Warlock alone and a fifth **parry** pose for the Knight alone. All drawn in the editor script with signed-distance primitives (`Canvas2D`) and
 coverage antialiasing rather than hand-authored pixels. Class colour is baked into the artwork; each
 unit's **player identity** is the coloured ellipse at its feet, derived from the actor number, with
 the local player's in gold.
@@ -1504,6 +1536,18 @@ generator paints no cast sprite for them at all. Painting one anyway would put f
 under version control, each with its own `.meta`, for a pose those classes can never strike. Unlike
 `MaxSkills`, `PoseCount` is not on the wire — no payload carries a pose, the view derives it from
 the recorded action — so widening it cost the art generator a column and nothing else.
+
+`UnitPose.Parry` is the same bargain from the other side: a guard answering a blow, which only a
+guard with a [Riposte](#riposte) can do. `SpriteFor` falls back from Parry to Guard, so the
+generator paints it for the Knight and nobody else. No order asks for it - `PoseFor` never returns
+it - and the view shows it for the third of a second a Riposte lands in.
+
+It is built on the attack's stride rather than on the guard, because the guard is front-on and
+square - a man standing behind a wall - and this one has a direction, for `BattleView` to mirror at
+whoever struck. The shield is out in front at the reach of the arm, larger than the one he carries
+at his side and drawn last: it is the one thing in the picture that has to be read. The sword goes
+back over the rear shoulder rather than out in front, because out in front *is* the attack pose,
+and which hand is forward is how the two are told apart at a glance.
 
 Which pose a skill leaves its caster in is `SkillDef.PoseAs`, defaulting to Auto, which takes the
 pose the `SkillKind` implies. It has to be a field because one kind now covers two very different
@@ -2118,6 +2162,54 @@ who had fallen and were watching it finish. It is a dark pill rather than bare t
 over the board's top row. Built by `Rebuild Unit Panel` (`BotsNotice`), shown by
 `BattleHUD.UpdateBotsNotice`.
 
+### When every order is in
+
+Once everyone a person is steering has given an order, the clock drops to `allInSeconds` (1s) and
+the turn resolves when that runs out. Five seconds is sized for the hardest decision of a match and
+most turns do not hold one: against a hall of bots, everything after your own click was a wait on
+a clock nobody was using.
+
+**The deadline is moved; the turn is not resolved ahead of it.** `MatchController.CallTheTurnEarly`
+stamps a new `nextDeadline` on the host and sends it to the room as `NetEvent.TurnCalledEarly`,
+and everything downstream of the deadline goes on exactly as it did - input closes when the clock
+does, the host listens one [allowance](#one-latency-allowance-budgeted-at-both-ends) past it, and
+`WatchTheHost` measures a stalled host from it. Resolving on the spot would have been less code and
+wrong twice over:
+
+- Every client derives its clock from the deadline, so a result that arrived ahead of it would
+  land on screens still counting down - input cut off mid-aim, with nothing having said why.
+- An order can be given again until the clock runs out, and the order bar says so. Resolved the
+  instant the last order landed, whoever committed last would lock everybody else's in. The second
+  that is left is the same second for everyone.
+
+| | Rule |
+| --- | --- |
+| Waited for | every living fighter with a person behind it who is still in the room |
+| Not waited for | bots, who choose as the turn resolves; the fallen; and anyone who has walked out, whose fighter falls at the resolve anyway |
+| Only bots standing | never called early - that turn has `botsOnlyPlanningSeconds`, and it is that knob's to set |
+| Less than `allInSeconds` left already | nothing happens. The clock is only ever moved nearer |
+| An order changed inside the second | stands, and does not win the window back - or one player picking again and again could hold the turn open |
+| The turn after a host takeover | the new host holds only its own order, so it is called early only if the others give theirs again |
+
+It is asked every frame on the host rather than as each order arrives (`EveryOrderIsIn`), for the
+reason `KeepTheDoor` is: an order landing is one of the moments that can settle it, somebody
+leaving the room is another, and that list is the kind that grows.
+
+**The event names its turn.** It carries the turn number beside the deadline, and a client applies
+it only while planning that turn. The room can change hands between its being sent and its
+landing, and a deadline from the turn before, applied to the one after, would close a planning
+window that had only just opened.
+
+**The screen says so**, for the reason it says when only bots are left - a clock that jumps without
+a word reads as the game having broken. The order hint becomes *"Order set: Hold. Every order is
+in - pick again to change it."*, a phone's narrower row drops the second half, and the fallen, whose
+hint is otherwise empty, are told *"Every order is in."* The timer bar is still measured against
+the whole window, so it drops to a fifth and drains from there.
+
+Nothing about it is in the turn payload, so a client on the build before simply has the result
+arrive while its clock still shows time, and a host on the build before never calls a turn early.
+The board cannot disagree either way - only that second of the clock.
+
 ## Tile inspector
 
 The panel under your unit describes whatever the pointer is over - or, while aiming by keyboard,
@@ -2374,11 +2466,34 @@ same rule, or the panel would describe a tile nothing on screen is pointing at.
 
 ## Icons
 
-Sixteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
+Nineteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
 them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area,
-cover, tick, damage, duration. They appear on the order buttons, the stat rows in your unit panel,
-the top bar, and the class strip in the lobby. Strength is a flexed arm, and a lean one: its bicep
-was once a ball as wide as the arm is long.
+cover, tick, damage, duration - and the attack three more times, as a bow, a staff and a dagger.
+They appear on the order buttons, the stat rows in your unit panel, the top bar, and the class
+strip in the lobby. Strength is a flexed arm, and a lean one: its bicep was once a ball as wide as
+the arm is long.
+
+**The Attack order carries the weapon of whoever is playing.** `ClassDef.AttackIcon` is the glyph,
+set on the class asset like its portrait: the sword for the Knight, `icon_attack_bow` for the
+Archer, `icon_attack_staff` for the Mage, `icon_attack_dagger` for the Rogue. Left empty it is the
+sword, which is what the Warlock has. It is read in the three places the Attack order is drawn for
+a particular class:
+
+| Where | Reads it |
+| --- | --- |
+| The Attack button on the order bar | `BattleHUD.RefreshBattle`, into `attackOrderIcon` - the fallen keep theirs on a dark bar, and someone only watching gets the sword back |
+| The Attack row of the character sheet | `LobbyUI.FillAbilities` |
+| The badge on the tile being aimed at | `BattleView.OrderIcon`, the way a skill's own art already replaces the sparkle there |
+
+How to Play keeps the sword: its cards speak for no class.
+
+This does not break *one picture means one thing*, below. All four still mean "your basic attack"
+and only say whose - but they do have to be told from each other at the 26px the order bar shows
+them, so each is drawn against the sword: the sword is the one upright, parallel-sided shape, the
+bow is at full draw across the tile, the staff leans with an orb in an open crook, and the dagger
+lies on the diagonal with a blade that narrows the whole way from the guard. That blade springs
+from the *middle* of its guard: two shapes that only meet are each half-covered along the line
+they meet on, and the pair of halves drew a grey hair across the blade just above the hilt.
 
 **One picture means one thing.** Three of them were doing two jobs, and each read as the wrong one:
 
@@ -2781,7 +2896,10 @@ takes to run, so anything that only exists for a third of a second - which is ev
 board - could otherwise only be caught by luck. For a moment that has to be *held* rather than
 caught - an aim, a pop-up - raise `planningSeconds` to minutes before the muster, put the cursor
 where it is wanted with `SimAim(order, cell)`, and let the turn go with `SimEndPlanning()` when
-the photograph is taken. A change of text or layout has to be looked at this way: the How to Play
+the photograph is taken. An order that is *given* (`SimOrder`) no longer needs letting go: yours is
+the only order a room of bots waits for, so the turn is [called early](#when-every-order-is-in) and
+resolves a second later - raise `allInSeconds` as well to hold that second open. A change of text
+or layout has to be looked at this way: the How to Play
 pages do not shrink their text, and two of them ran on under the page buttons before anyone opened
 them.
 

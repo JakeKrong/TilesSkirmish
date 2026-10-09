@@ -138,6 +138,18 @@ namespace TilesSkirmish
         public Button attackButton;
         public Button waitButton;
 
+        [Tooltip("The glyph on the Attack button. The scene gives it the sword; in a match it is " +
+                 "the weapon of whoever is playing - ClassDef.AttackIcon.")]
+        public Image attackOrderIcon;
+
+        /// <summary>
+        /// The sword the scene put on the Attack button, kept for a class with no weapon glyph of
+        /// its own. Taken the first time the button is dressed rather than in Start, because the
+        /// match can ask for a refresh before this object has started.
+        /// </summary>
+        Sprite swordIcon;
+        bool swordKept;
+
         [Header("Result")]
         public TMP_Text resultText;
         public Button rematchButton;
@@ -367,6 +379,7 @@ namespace TilesSkirmish
             if (logPanel == null) missing.Add("logPanel");
             if (logButton == null) missing.Add("logButton");
             if (logCloseButton == null) missing.Add("logCloseButton");
+            if (attackOrderIcon == null) missing.Add("attackOrderIcon");
             if (missing.Count == 0) return;
 
             Debug.LogError("BattleHUD is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -713,6 +726,20 @@ namespace TilesSkirmish
             UnitState me = match.LocalUnit();
             bool resolving = match.Phase == MatchPhase.Resolving;
 
+            // The Attack button carries your own weapon. Set for the fallen too, whose bar is
+            // dark but still theirs, and back to the sword for someone only watching.
+            if (attackOrderIcon != null)
+            {
+                if (!swordKept)
+                {
+                    swordIcon = attackOrderIcon.sprite;
+                    swordKept = true;
+                }
+
+                Sprite weapon = me != null ? ClassLibrary.Get(me.Class).AttackIcon : null;
+                attackOrderIcon.sprite = weapon != null ? weapon : swordIcon;
+            }
+
             if (me == null || !me.Alive)
             {
                 selfClassIcon.enabled = me != null;
@@ -730,7 +757,11 @@ namespace TilesSkirmish
                 HideSkillTiles();
 
                 SetOrderButtons(false);
-                orderHintText.text = string.Empty;
+
+                // The fallen watch the same clock, and it drops for them too.
+                orderHintText.text = match.CalledEarly && !resolving
+                    ? Ink.Tint(Ink.Mute, "Every order is in.")
+                    : string.Empty;
             }
             else
             {
@@ -764,9 +795,17 @@ namespace TilesSkirmish
                 else if (match.OrderLocked)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Order set: ")
                                          + Ink.Loud(Ink.Good, OrderName(def, match.PendingType))
-                                         + Ink.Tint(Ink.Mute, compact
-                                             ? ". Pick again to change it."
-                                             : ".  Waiting for the turn - pick again to change it.");
+                                         // Called early, this is the one line that says why the
+                                         // clock has just dropped to a second. The narrow row has
+                                         // room for that or for how to change an order, and how to
+                                         // change one was on it until a moment ago.
+                                         + (match.CalledEarly
+                                             ? Ink.Tint(Ink.Mute, compact ? ". " : ".  ")
+                                               + Ink.Tint(Ink.Warn, "Every order is in")
+                                               + Ink.Tint(Ink.Mute, compact ? "." : " - pick again to change it.")
+                                             : Ink.Tint(Ink.Mute, compact
+                                                 ? ". Pick again to change it."
+                                                 : ".  Waiting for the turn - pick again to change it."));
                 else if (match.HighlightCells.Count > 0)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Aiming ")
                                          + Ink.Loud(Ink.Warn, OrderName(def, match.PendingType))

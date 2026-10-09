@@ -467,7 +467,7 @@ public static class TilesSkirmishSetup
     {
         var result = new Sprite[ClassLibrary.Count * ClassLibrary.PoseCount];
         string[] classNames = { "knight", "archer", "mage", "rogue", "warlock" };
-        string[] poseNames = { "idle", "attack", "guard", "cast" };
+        string[] poseNames = { "idle", "attack", "guard", "cast", "parry" };
 
         for (int cls = 0; cls < ClassLibrary.Count; cls++)
         {
@@ -480,6 +480,10 @@ public static class TilesSkirmishSetup
                 // painting one anyway would put four duplicate PNGs under version control, each
                 // with its own .meta, for a pose those classes can never strike.
                 if (pose == UnitPose.Cast && (UnitClass)cls != UnitClass.Warlock) continue;
+
+                // The same for the parry, which only a guard that turns a blow back can strike:
+                // the Knight's. Everyone else falls back to their guard.
+                if (pose == UnitPose.Parry && (UnitClass)cls != UnitClass.Knight) continue;
 
                 var canvas = new Canvas2D(CharacterSize);
                 float shadow;
@@ -617,6 +621,12 @@ public static class TilesSkirmishSetup
             return;
         }
 
+        if (pose == UnitPose.Parry)
+        {
+            DrawKnightParry(c);
+            return;
+        }
+
         c.Capsule(-0.14f, -0.76f, -0.12f, -0.34f, 0.085f, SteelDark);
         c.Capsule(0.14f, -0.76f, 0.12f, -0.34f, 0.085f, SteelDark);
 
@@ -665,6 +675,54 @@ public static class TilesSkirmishSetup
         c.Box(0f, -0.04f + drop, 0.24f, 0.27f, 0.07f, KnightBlue);
         c.Box(0f, -0.04f + drop, 0.045f, 0.23f, 0.02f, Gold);
         c.Box(0f, 0.04f + drop, 0.20f, 0.045f, 0.02f, Gold);
+    }
+
+    /// <summary>
+    /// The parry: Riposte, on the beat the blow it answers lands. The shield is punched out in
+    /// front at the reach of the arm with the weight coming in behind it, and the sword is drawn
+    /// back over the rear shoulder for the answer.
+    ///
+    /// The guard pose is front-on and square because it is a man standing behind a wall. This
+    /// one has a direction, so it is built on the attack's stride and faces right like it, for
+    /// BattleView to mirror at whoever struck. The shield is larger than the one he carries at
+    /// his side and drawn last, over the arm that holds it: it is the one thing in the picture
+    /// that has to be read, in the third of a second the pose is up for. And the sword goes
+    /// behind the torso rather than out in front, because out in front is the attack pose -
+    /// the two have to be told apart at a glance, and which hand is forward is how.
+    /// </summary>
+    static void DrawKnightParry(Canvas2D c)
+    {
+        const float lean = 0.06f;
+        const float drop = -0.05f;
+
+        // The attack's legs, a little wider: braced to take a blow rather than striding into one.
+        c.Capsule(-0.10f, -0.32f + drop, -0.25f, -0.76f, 0.10f, SteelDark);
+        c.Capsule(0.12f, -0.32f + drop, 0.27f, -0.54f, 0.10f, SteelDark);
+        c.Capsule(0.27f, -0.54f, 0.28f, -0.76f, 0.095f, SteelDark);
+
+        // Sword arm first, so the torso lands over the shoulder it hangs from.
+        c.Capsule(lean - 0.26f, 0.12f + drop, lean - 0.43f, 0.25f + drop, 0.05f, Steel);
+        Sword(c, lean - 0.43f, 0.25f + drop, 116f, 0.54f, 0.045f, 0.115f, true);
+
+        c.Box(lean, -0.08f + drop, 0.25f, 0.27f, 0.09f, Steel);
+        c.Box(lean, -0.12f + drop, 0.11f, 0.23f, 0.03f, KnightBlue);
+        c.Ellipse(lean - 0.26f, 0.12f + drop, 0.13f, 0.10f, Steel);
+        c.Ellipse(lean + 0.26f, 0.12f + drop, 0.13f, 0.10f, Steel);
+
+        float headX = lean + 0.05f;
+        c.Ellipse(headX, 0.38f + drop, 0.19f, 0.20f, Steel);
+        c.Box(headX, 0.36f + drop, 0.17f, 0.045f, 0.02f, new Color(0.13f, 0.14f, 0.18f));
+        c.Capsule(headX, 0.52f + drop, headX - 0.10f, 0.70f + drop, 0.035f, Crimson);
+
+        const float shieldX = 0.60f;
+        float shieldY = 0.02f + drop;
+
+        c.Capsule(lean + 0.28f, 0.10f + drop, shieldX - 0.06f, shieldY + 0.04f, 0.05f, Steel);
+
+        c.Box(shieldX, shieldY, 0.20f, 0.32f, 0.08f, SteelDark);
+        c.Box(shieldX, shieldY, 0.145f, 0.265f, 0.06f, KnightBlue);
+        c.Box(shieldX, shieldY, 0.036f, 0.20f, 0.02f, Gold);
+        c.Box(shieldX, shieldY + 0.075f, 0.115f, 0.036f, 0.02f, Gold);
     }
 
     /// <summary>
@@ -1674,6 +1732,53 @@ public static class TilesSkirmishSetup
         attack.Capsule(0f, -0.60f, 0f, -0.26f, 0.065f, w);
         attack.Ellipse(0f, -0.70f, 0.12f, 0.12f, w);
 
+        // The Attack order again, once for each weapon that is not a sword. The sword above is
+        // the Knight's and what a class with no glyph of its own falls back to; these are
+        // ClassDef.AttackIcon for the other three. They still mean one thing - "your basic
+        // attack" - and only say whose, so each is drawn to be told from the sword at the 26px
+        // the order bar shows it: the sword is the one upright, parallel-sided shape, and none
+        // of these is either.
+
+        // Bow: at full draw and loosing to the right. The string is two runs back to the nock,
+        // as it is on the Archer's own attack pose, and the ends come out of ArcEnd for the
+        // reason they do there.
+        var bow = new Canvas2D(TileSize);
+        const float bowX = -0.48f, bowRadius = 0.84f, bowSweep = 64f, nockX = -0.78f;
+        Arc(bow, bowX, 0f, bowRadius, -bowSweep, bowSweep, 0.085f, w, 16);
+        Vector2 upperTip = ArcEnd(bowX, 0f, bowRadius, bowSweep);
+        Vector2 lowerTip = ArcEnd(bowX, 0f, bowRadius, -bowSweep);
+        bow.Capsule(upperTip.x, upperTip.y, nockX, 0f, 0.042f, w);
+        bow.Capsule(lowerTip.x, lowerTip.y, nockX, 0f, 0.042f, w);
+        bow.Capsule(nockX, 0f, 0.58f, 0f, 0.060f, w);
+        bow.Tri(new Vector2(0.50f, -0.21f), new Vector2(0.50f, 0.21f), new Vector2(0.90f, 0f), w);
+
+        // Staff: leant over, with an orb held in a crook at its head. The crook is an arc
+        // round the orb and open on the far side, with clear space between the two - closed,
+        // or touching, the head is a blob and the whole thing is a club.
+        var staff = new Canvas2D(TileSize);
+        Vector2 foot = new Vector2(-0.62f, -0.82f), neck = new Vector2(0.18f, 0.22f);
+        Vector2 up = (neck - foot).normalized;
+        Vector2 orb = neck + up * 0.38f;
+        float back = Mathf.Atan2(-up.y, -up.x) * Mathf.Rad2Deg;
+        staff.Capsule(foot.x, foot.y, neck.x, neck.y, 0.085f, w);
+        Arc(staff, orb.x, orb.y, 0.42f, back - 78f, back + 78f, 0.07f, w, 12);
+        staff.Ellipse(orb.x, orb.y, 0.23f, 0.23f, w);
+
+        // Dagger: short, and a blade that narrows the whole way from the guard to the point -
+        // one triangle, where the sword's is a bar with a tip on it. Laid on the diagonal.
+        //
+        // The blade springs from the middle of the guard, not from its edge. Two shapes that
+        // only meet are each half-covered along the line they meet on, and the pair of halves
+        // drew a grey hair across the blade just above the hilt.
+        var dagger = new Canvas2D(TileSize);
+        Vector2 along = new Vector2(0.7071f, 0.7071f), side = new Vector2(-0.7071f, 0.7071f);
+        Vector2 hilt = along * -0.30f, grip = along * -0.72f, pommel = along * -0.84f;
+        dagger.Polygon(new[] { hilt + side * 0.225f, along * 0.98f, hilt - side * 0.225f }, w);
+        dagger.Capsule(hilt.x + side.x * 0.36f, hilt.y + side.y * 0.36f,
+            hilt.x - side.x * 0.36f, hilt.y - side.y * 0.36f, 0.085f, w);
+        dagger.Capsule(hilt.x, hilt.y, grip.x, grip.y, 0.080f, w);
+        dagger.Ellipse(pommel.x, pommel.y, 0.13f, 0.13f, w);
+
         var skill = new Canvas2D(TileSize);
         skill.Capsule(0f, -0.84f, 0f, 0.84f, 0.07f, w);
         skill.Capsule(-0.84f, 0f, 0.84f, 0f, 0.07f, w);
@@ -1813,6 +1918,9 @@ public static class TilesSkirmishSetup
         Encode("icon_cover", TileSize, cover.Pixels, TileSize);
         Encode("icon_damage", TileSize, damage.Pixels, TileSize);
         Encode("icon_duration", TileSize, duration.Pixels, TileSize);
+        Encode("icon_attack_bow", TileSize, bow.Pixels, TileSize);
+        Encode("icon_attack_staff", TileSize, staff.Pixels, TileSize);
+        Encode("icon_attack_dagger", TileSize, dagger.Pixels, TileSize);
 
         return new[]
         {

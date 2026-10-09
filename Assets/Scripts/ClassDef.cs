@@ -53,6 +53,11 @@ namespace TilesSkirmish
         [Tooltip("Art for the passive's row on the character sheet. Falls back to a generic glyph.")]
         public Sprite PassiveIcon;
 
+        [Tooltip("The Attack order's glyph for this class: its weapon, as a flat white shape the " +
+                 "UI tints. Shown on the order bar, on the sheet's Attack row and over the tile " +
+                 "being aimed at. Leave empty for the sword.")]
+        public Sprite AttackIcon;
+
         [Tooltip("Board sprite per pose. Attack and Guard fall back to Idle when left empty, and " +
                  "Cast falls back to Attack - so a class with nothing thrown from the hand needs " +
                  "no fourth drawing.")]

@@ -1674,6 +1674,53 @@ public static class TilesSkirmishSetup
         attack.Capsule(0f, -0.60f, 0f, -0.26f, 0.065f, w);
         attack.Ellipse(0f, -0.70f, 0.12f, 0.12f, w);
 
+        // The Attack order again, once for each weapon that is not a sword. The sword above is
+        // the Knight's and what a class with no glyph of its own falls back to; these are
+        // ClassDef.AttackIcon for the other three. They still mean one thing - "your basic
+        // attack" - and only say whose, so each is drawn to be told from the sword at the 26px
+        // the order bar shows it: the sword is the one upright, parallel-sided shape, and none
+        // of these is either.
+
+        // Bow: at full draw and loosing to the right. The string is two runs back to the nock,
+        // as it is on the Archer's own attack pose, and the ends come out of ArcEnd for the
+        // reason they do there.
+        var bow = new Canvas2D(TileSize);
+        const float bowX = -0.48f, bowRadius = 0.84f, bowSweep = 64f, nockX = -0.78f;
+        Arc(bow, bowX, 0f, bowRadius, -bowSweep, bowSweep, 0.085f, w, 16);
+        Vector2 upperTip = ArcEnd(bowX, 0f, bowRadius, bowSweep);
+        Vector2 lowerTip = ArcEnd(bowX, 0f, bowRadius, -bowSweep);
+        bow.Capsule(upperTip.x, upperTip.y, nockX, 0f, 0.042f, w);
+        bow.Capsule(lowerTip.x, lowerTip.y, nockX, 0f, 0.042f, w);
+        bow.Capsule(nockX, 0f, 0.58f, 0f, 0.060f, w);
+        bow.Tri(new Vector2(0.50f, -0.21f), new Vector2(0.50f, 0.21f), new Vector2(0.90f, 0f), w);
+
+        // Staff: leant over, with an orb held in a crook at its head. The crook is an arc
+        // round the orb and open on the far side, with clear space between the two - closed,
+        // or touching, the head is a blob and the whole thing is a club.
+        var staff = new Canvas2D(TileSize);
+        Vector2 foot = new Vector2(-0.62f, -0.82f), neck = new Vector2(0.18f, 0.22f);
+        Vector2 up = (neck - foot).normalized;
+        Vector2 orb = neck + up * 0.38f;
+        float back = Mathf.Atan2(-up.y, -up.x) * Mathf.Rad2Deg;
+        staff.Capsule(foot.x, foot.y, neck.x, neck.y, 0.085f, w);
+        Arc(staff, orb.x, orb.y, 0.42f, back - 78f, back + 78f, 0.07f, w, 12);
+        staff.Ellipse(orb.x, orb.y, 0.23f, 0.23f, w);
+
+        // Dagger: short, and a blade that narrows the whole way from the guard to the point -
+        // one triangle, where the sword's is a bar with a tip on it. Laid on the diagonal.
+        //
+        // The blade springs from the middle of the guard, not from its edge. Two shapes that
+        // only meet are each half-covered along the line they meet on, and the pair of halves
+        // drew a grey hair across the blade just above the hilt.
+        var dagger = new Canvas2D(TileSize);
+        Vector2 along = new Vector2(0.7071f, 0.7071f), side = new Vector2(-0.7071f, 0.7071f);
+        Vector2 hilt = along * -0.30f, grip = along * -0.72f, pommel = along * -0.84f;
+        dagger.Polygon(new[] { hilt + side * 0.225f, along * 0.98f, hilt - side * 0.225f }, w);
+        dagger.Capsule(hilt.x + side.x * 0.36f, hilt.y + side.y * 0.36f,
+            hilt.x - side.x * 0.36f, hilt.y - side.y * 0.36f, 0.085f, w);
+        dagger.Capsule(hilt.x, hilt.y, grip.x, grip.y, 0.080f, w);
+        dagger.Ellipse(pommel.x, pommel.y, 0.13f, 0.13f, w);
+
         var skill = new Canvas2D(TileSize);
         skill.Capsule(0f, -0.84f, 0f, 0.84f, 0.07f, w);
         skill.Capsule(-0.84f, 0f, 0.84f, 0f, 0.07f, w);
@@ -1813,6 +1860,9 @@ public static class TilesSkirmishSetup
         Encode("icon_cover", TileSize, cover.Pixels, TileSize);
         Encode("icon_damage", TileSize, damage.Pixels, TileSize);
         Encode("icon_duration", TileSize, duration.Pixels, TileSize);
+        Encode("icon_attack_bow", TileSize, bow.Pixels, TileSize);
+        Encode("icon_attack_staff", TileSize, staff.Pixels, TileSize);
+        Encode("icon_attack_dagger", TileSize, dagger.Pixels, TileSize);
 
         return new[]
         {

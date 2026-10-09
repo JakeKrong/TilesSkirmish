@@ -11114,6 +11114,7 @@ MonoBehaviour:
   moveButton: {fileID: 385565025}
   attackButton: {fileID: 1520867388}
   waitButton: {fileID: 1598193906}
+  attackOrderIcon: {fileID: 1851420067}
   resultText: {fileID: 1928717989}
   rematchButton: {fileID: 2041891890}
   leaveButton: {fileID: 762628057}

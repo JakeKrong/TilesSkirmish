@@ -138,6 +138,18 @@ namespace TilesSkirmish
         public Button attackButton;
         public Button waitButton;
 
+        [Tooltip("The glyph on the Attack button. The scene gives it the sword; in a match it is " +
+                 "the weapon of whoever is playing - ClassDef.AttackIcon.")]
+        public Image attackOrderIcon;
+
+        /// <summary>
+        /// The sword the scene put on the Attack button, kept for a class with no weapon glyph of
+        /// its own. Taken the first time the button is dressed rather than in Start, because the
+        /// match can ask for a refresh before this object has started.
+        /// </summary>
+        Sprite swordIcon;
+        bool swordKept;
+
         [Header("Result")]
         public TMP_Text resultText;
         public Button rematchButton;
@@ -367,6 +379,7 @@ namespace TilesSkirmish
             if (logPanel == null) missing.Add("logPanel");
             if (logButton == null) missing.Add("logButton");
             if (logCloseButton == null) missing.Add("logCloseButton");
+            if (attackOrderIcon == null) missing.Add("attackOrderIcon");
             if (missing.Count == 0) return;
 
             Debug.LogError("BattleHUD is missing scene references: " + string.Join(", ", missing.ToArray())
@@ -712,6 +725,20 @@ namespace TilesSkirmish
         {
             UnitState me = match.LocalUnit();
             bool resolving = match.Phase == MatchPhase.Resolving;
+
+            // The Attack button carries your own weapon. Set for the fallen too, whose bar is
+            // dark but still theirs, and back to the sword for someone only watching.
+            if (attackOrderIcon != null)
+            {
+                if (!swordKept)
+                {
+                    swordIcon = attackOrderIcon.sprite;
+                    swordKept = true;
+                }
+
+                Sprite weapon = me != null ? ClassLibrary.Get(me.Class).AttackIcon : null;
+                attackOrderIcon.sprite = weapon != null ? weapon : swordIcon;
+            }
 
             if (me == null || !me.Alive)
             {

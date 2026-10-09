@@ -2426,11 +2426,34 @@ same rule, or the panel would describe a tile nothing on screen is pointing at.
 
 ## Icons
 
-Sixteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
+Nineteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
 them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area,
-cover, tick, damage, duration. They appear on the order buttons, the stat rows in your unit panel,
-the top bar, and the class strip in the lobby. Strength is a flexed arm, and a lean one: its bicep
-was once a ball as wide as the arm is long.
+cover, tick, damage, duration - and the attack three more times, as a bow, a staff and a dagger.
+They appear on the order buttons, the stat rows in your unit panel, the top bar, and the class
+strip in the lobby. Strength is a flexed arm, and a lean one: its bicep was once a ball as wide as
+the arm is long.
+
+**The Attack order carries the weapon of whoever is playing.** `ClassDef.AttackIcon` is the glyph,
+set on the class asset like its portrait: the sword for the Knight, `icon_attack_bow` for the
+Archer, `icon_attack_staff` for the Mage, `icon_attack_dagger` for the Rogue. Left empty it is the
+sword, which is what the Warlock has. It is read in the three places the Attack order is drawn for
+a particular class:
+
+| Where | Reads it |
+| --- | --- |
+| The Attack button on the order bar | `BattleHUD.RefreshBattle`, into `attackOrderIcon` - the fallen keep theirs on a dark bar, and someone only watching gets the sword back |
+| The Attack row of the character sheet | `LobbyUI.FillAbilities` |
+| The badge on the tile being aimed at | `BattleView.OrderIcon`, the way a skill's own art already replaces the sparkle there |
+
+How to Play keeps the sword: its cards speak for no class.
+
+This does not break *one picture means one thing*, below. All four still mean "your basic attack"
+and only say whose - but they do have to be told from each other at the 26px the order bar shows
+them, so each is drawn against the sword: the sword is the one upright, parallel-sided shape, the
+bow is at full draw across the tile, the staff leans with an orb in an open crook, and the dagger
+lies on the diagonal with a blade that narrows the whole way from the guard. That blade springs
+from the *middle* of its guard: two shapes that only meet are each half-covered along the line
+they meet on, and the pair of halves drew a grey hair across the blade just above the hilt.
 
 **One picture means one thing.** Three of them were doing two jobs, and each read as the wrong one:
 

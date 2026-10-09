@@ -1798,7 +1798,9 @@ namespace TilesSkirmish
 
             int row = 0;
 
-            row = Write(row, attackIcon, "Attack", AbilityRole.Attack, 0, def.AttackSummary());
+            // The class's own weapon, where it has one drawn; the sword otherwise.
+            row = Write(row, def.AttackIcon != null ? def.AttackIcon : attackIcon, "Attack",
+                AbilityRole.Attack, 0, def.AttackSummary());
 
             for (int slot = 0; slot < def.SkillCount; slot++)
             {

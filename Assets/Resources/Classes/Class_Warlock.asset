@@ -61,6 +61,7 @@ MonoBehaviour:
   ExtraAbilities: []
   Icon: {fileID: 21300000, guid: c1817038da49d024e81f6737e7c346a1, type: 3}
   PassiveIcon: {fileID: 0}
+  AttackIcon: {fileID: 0}
   IdlePose: {fileID: 21300000, guid: c1817038da49d024e81f6737e7c346a1, type: 3}
   AttackPose: {fileID: 21300000, guid: b396ab2f71cd6ce49afccf78ff790348, type: 3}
   GuardPose: {fileID: 21300000, guid: 03419c1e3d06dd64d83c88b216a8ecb5, type: 3}

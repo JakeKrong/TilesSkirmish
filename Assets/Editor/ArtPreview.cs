@@ -62,7 +62,8 @@ public static class ArtPreview
     {
         "icon_move", "icon_attack", "icon_skill", "icon_hold", "icon_hp",
         "icon_range", "icon_sight", "icon_clock", "icon_players", "icon_zone",
-        "icon_damage", "icon_area", "icon_duration", "icon_cover", "icon_strength"
+        "icon_damage", "icon_area", "icon_duration", "icon_cover", "icon_strength",
+        "icon_attack_bow", "icon_attack_staff", "icon_attack_dagger"
     };
 
     [MenuItem("TilesSkirmish/Preview Art Sheet")]

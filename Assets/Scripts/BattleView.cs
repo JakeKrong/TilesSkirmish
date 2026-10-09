@@ -1137,12 +1137,22 @@ namespace TilesSkirmish
         /// that is the one thing the badge is there for. Both slots share the generic glyph, so
         /// without this a Mage aiming Fireball and a Mage aiming Wayward Bolt drew the same badge.
         ///
-        /// Falls back to the per-order array, which is also all Move and Attack ever have.
+        /// An attack is the same argument with a shorter list: the sword says "attack" and a
+        /// class's own weapon says whose, which is the picture already on its Attack button.
+        ///
+        /// Falls back to the per-order array, which is also all Move ever has.
         /// </summary>
         Sprite OrderIcon(MatchController match)
         {
             SkillDef skill = match.PendingSkill;
             if (skill != null && skill.Icon != null) return skill.Icon;
+
+            UnitState me = match.LocalUnit();
+            if (match.PendingType == OrderType.Attack && me != null)
+            {
+                Sprite weapon = ClassLibrary.Get(me.Class).AttackIcon;
+                if (weapon != null) return weapon;
+            }
 
             int index = (int)match.PendingType;
             if (orderIcons == null || index < 0 || index >= orderIcons.Length) return null;

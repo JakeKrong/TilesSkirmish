@@ -249,6 +249,15 @@ involved, which is what lets parts of the scenes be rebuilt from script.
 The subtraction is plain `int` arithmetic on purpose — the timestamp wraps and two's-complement
 wrap-around cancels in the difference. Don't "fix" it with a cast or a long.
 
+**That clock reads zero for the first second in a room.** Every room is a new connection to a game
+server, and `ServerTimestamp` is 0 until the server's timestamp comes back over it - with the hall
+already on screen and its button live. A muster called in that gap stamped the opening deadline
+from zero, and the first turn either resolved the instant the clock arrived or counted down from
+millions of seconds, depending on the sign of that server's tick count. So nothing stamps a deadline
+without asking `MatchController.ClockReady` (the muster waits - `MusterOwed`), and nothing reads one
+except through `MsUntilDeadline`, which holds the phase at its start until there is a clock. A
+deadline that looks long past is also what `WatchTheHost` takes a dead host for.
+
 A shared deadline keeps clients in step and, left alone, **pays for it by eating the front of every
 animation** — a client learns the turn resolved a hop late and derives a beat already that far
 along, so playback starts part-way through rather than late. `latencyAllowanceMs` is one hop of

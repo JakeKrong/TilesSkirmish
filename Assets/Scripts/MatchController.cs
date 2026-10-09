@@ -511,17 +511,67 @@ namespace TilesSkirmish
         int ResolveMs { get { return Mathf.Max(1, Mathf.RoundToInt(resolveSeconds * 1000f)); } }
 
         /// <summary>
+        /// Whether Photon's server clock can be read yet.
+        ///
+        /// Every room is a fresh connection to a game server, and until the server's timestamp
+        /// has come back over it <c>ServerTimestamp</c> reads zero. That is the best part of a
+        /// second on a WebSocket, where the timestamp rides on a ping, and the hall is on screen
+        /// and its button live for a third of it. A muster called in that gap stamped its
+        /// deadline as zero plus seven seconds - and when the clock arrived, at whatever the
+        /// server's uptime happened to be, the opening turn was either a billion milliseconds
+        /// overdue and resolved at once, before anyone had moved, or weeks away, with the
+        /// countdown reading in the millions of seconds. Which of the two depended on the
+        /// sign of that server's tick count, so it came and went with the server the room
+        /// landed on.
+        ///
+        /// A true zero lasts one millisecond in every forty-nine days of a server's uptime, and
+        /// being wrong about it costs that one frame.
+        /// </summary>
+        public static bool ClockReady
+        {
+            get { return PhotonNetwork.OfflineMode || PhotonNetwork.ServerTimestamp != 0; }
+        }
+
+        /// <summary>
         /// Milliseconds until the deadline on Photon's server-synced clock. Plain int subtraction
         /// is deliberate: ServerTimestamp wraps, and two's-complement wrap-around cancels out.
+        ///
+        /// Before the clock can be read (<see cref="ClockReady"/>) the difference is the deadline
+        /// itself, so the phase is held at its start instead - a full window to plan in, or a
+        /// playback not yet begun. That is the client who walked in a moment before the muster:
+        /// its own clock snaps it to the true time within the second, and until then nothing here
+        /// may read as a deadline long past, which is what <see cref="WatchTheHost"/> takes a
+        /// dead host for.
         /// </summary>
         int MsUntilDeadline()
         {
+            if (!ClockReady) return Phase == MatchPhase.Resolving ? ResolveMs + PlanningMs : PlanningMs;
             return nextDeadline - PhotonNetwork.ServerTimestamp;
+        }
+
+        /// <summary>A muster asked for before the host's clock could be read, and owed once it can.</summary>
+        bool musterOwed;
+
+        /// <summary>The muster has been called and is waiting on the clock. The hall says so.</summary>
+        public bool MusterOwed { get { return musterOwed; } }
+
+        void CallOwedMuster()
+        {
+            if (!ClockReady) return;
+
+            musterOwed = false;
+
+            // Asked again rather than assumed: the room may have changed hands or emptied while
+            // the clock was on its way.
+            if (PhotonNetwork.InRoom && PhotonNetwork.IsMasterClient && Phase != MatchPhase.Planning
+                && BotRoster.Combatants(PhotonNetwork.CurrentRoom) >= 2) BeginMatch();
+            else hud.Refresh();
         }
 
         void Update()
         {
             KeepTheDoor();
+            if (musterOwed) CallOwedMuster();
 
             if (Phase != MatchPhase.Resolving && Phase != MatchPhase.Planning) return;
             if (!PhotonNetwork.InRoom) return;
@@ -1698,6 +1748,17 @@ namespace TilesSkirmish
         /// </summary>
         void BeginMatch()
         {
+            // The opening deadline is stamped from the server's clock, so the muster waits for
+            // there to be one - see ClockReady. Update calls it the frame the clock can be read.
+            if (!ClockReady)
+            {
+                musterOwed = true;
+                PhotonNetwork.FetchServerTimestamp();
+                hud.Refresh();
+                return;
+            }
+            musterOwed = false;
+
             Player[] players = PhotonNetwork.PlayerList;
             string botClasses = BotRoster.Muster(PhotonNetwork.CurrentRoom);
             int botCount = Mathf.Clamp(BotRoster.Seats - players.Length, 0, botClasses.Length);

@@ -2033,6 +2033,46 @@ extra time on the first round"* - sometimes being whenever the last match had go
 Anything else `BeginMatch` reads off `Units` has the same trap, for the reason `BroadcastState`
 already sends no marks or tallies on turn 0.
 
+### The muster waits for the clock
+
+**For the first second in a room there is no server clock to read.** Every room is a fresh
+connection to a game server, and `PhotonNetwork.ServerTimestamp` is zero until that server's
+timestamp has come back over it - one round trip on UDP, and on a WebSocket (the web build, and the
+editor while its build target is WebGL) whenever the next ping carries it. Traced in the editor from
+the moment of joining:
+
+| | Before | Now |
+| --- | --- | --- |
+| The hall is on screen, its button live | 602ms, clock 0 | 422ms, clock 0 |
+| *Call the Muster* pressed at once | deadline stamped `0 + 7000` | muster owed; the hall says *"The muster is called..."* |
+| The server's clock arrives | 917ms, reading 1,243,157,079 | 930ms |
+| | turn 0 is a billion ms overdue and resolves on the spot | the muster is called, 7ms later |
+| The first turn resolves | 1.1s after joining, nobody having moved | about 7.2s after the muster: the opening window and one allowance |
+
+That is the report *"entering the hall and quickly pressing start, the timer sometimes goes up to an
+absurd amount"*. Whether the opening turn came out a billion milliseconds overdue or weeks away
+depended on the sign of that server's tick count, which wraps every 49 days - so one server skipped
+the first turn and another showed a countdown in the millions of seconds, and *sometimes* was
+whichever the room landed on, and whether the button was pressed inside the gap. The trace is the
+first of those. The second is the same subtraction against a server whose count has gone negative,
+and was not caught in the act.
+
+`MatchController.ClockReady` is the test - offline, or a timestamp that is not zero - and it is
+asked at both ends:
+
+- **The host does not stamp a deadline without a clock.** `BeginMatch` called too early sets
+  `MusterOwed` and returns; `Update` calls it the frame the clock can be read, having checked again
+  that this is still the host and there are still two to fight. The hall's button goes quiet and
+  its hint says the muster was heard, or the wait reads as a press that missed.
+- **Nobody derives a countdown without one.** `MsUntilDeadline` holds the phase at its start - a
+  full window, or a playback not yet begun - until the clock arrives, then snaps to the true time.
+  That is the client who walked in a moment before somebody else called the muster. It matters
+  beyond the readout: a deadline that looks long past is exactly what `WatchTheHost` takes a dead
+  host for, and a client with no clock would have asked for the room.
+
+Anything new that stamps or reads the deadline goes through those two, never `ServerTimestamp`
+directly.
+
 ### When only bots are left
 
 Once every unit still standing is a bot, the planning window drops from `planningSeconds` to

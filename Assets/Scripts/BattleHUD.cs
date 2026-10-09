@@ -690,16 +690,22 @@ namespace TilesSkirmish
 
             rosterText.text = builder.ToString();
 
+            // A muster called in the first moment of a new room waits on the server's clock, for
+            // less than a second. The button goes quiet and the hint says it was heard, or the
+            // wait reads as a press that missed and gets pressed again.
+            bool owed = match.MusterOwed;
             bool enough = BotRoster.Combatants(room) >= 2;
-            startButton.interactable = enough;
+            startButton.interactable = enough && !owed;
             if (fillBotsToggle != null) fillBotsToggle.SetIsOnWithoutNotify(fills);
             if (addBotButton != null) addBotButton.interactable = BotRoster.CanAdd(room);
             if (removeBotButton != null) removeBotButton.interactable = !fills && bots.Length > 0;
 
             // No key hints here, as in the lobby: the keys still work, the hall just doesn't list them.
-            startHintText.text = enough
-                ? Ink.Tint(Ink.Mute, "Anyone may call the muster.")
-                : Ink.Tint(Ink.Warn, "At least two combatants are needed - add a bot to fight alone.");
+            startHintText.text = owed
+                ? Ink.Tint(Ink.Good, "The muster is called...")
+                : enough
+                    ? Ink.Tint(Ink.Mute, "Anyone may call the muster.")
+                    : Ink.Tint(Ink.Warn, "At least two combatants are needed - add a bot to fight alone.");
         }
 
         void RefreshBattle()

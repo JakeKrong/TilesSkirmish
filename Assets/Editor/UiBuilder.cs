@@ -1049,7 +1049,7 @@ public static partial class UiBuilder
         // below 30 of the 86px it has to grow into. The value box is cut close for the reason the
         // inspector's are - it is the drawn gap that groups an icon with its number.
         RectTransform damageIcon = Place(panel, "DamageIcon", 96f, -135f, 22f, 22f, topLeft, topLeft);
-        Sprite(damageIcon, canvas, "icon_attack");
+        Sprite(damageIcon, canvas, "icon_damage");
         RectTransform damageValue = Place(panel, "DamageValue", 126f, -136f, 42f, 24f, topLeft, topLeft);
         Label(damageValue, body, 19, "", TextAlignmentOptions.Left, StatInk);
 
@@ -1072,15 +1072,36 @@ public static partial class UiBuilder
         for (int slot = 0; slot < TilesSkirmish.ClassLibrary.MaxSkills; slot++)
         {
             RectTransform tile = Place(panel, "SkillTile" + slot,
-                180f + slot * 54f, -122f, 48f, 48f, topLeft, topLeft);
+                SkillTileX + slot * SkillTilePitch, SkillTileY, SkillTileSize, SkillTileSize, topLeft, topLeft);
 
-            var art = Ensure<Image>(tile.gameObject);
-            art.preserveAspect = true;
-
+            // Framed as Move, Attack and Hold are - the same plate, the same rim - because it is
+            // the same thing: an order you give by pressing it. As bare art beside the stat icons
+            // a skill read as a picture of itself, one more readout in a panel of readouts, and
+            // the two orders a class is chosen for were the only ones that did not look pressable.
+            //
             // The tile is how a mouse casts a skill now that the order bar has no button for one,
             // so unlike every other image in these panels it has to be hit-testable. Board clicks
             // are already gated on IsPointerOverGameObject, so this takes nothing from the map.
-            art.raycastTarget = true;
+            var plate = Ensure<Image>(tile.gameObject);
+            plate.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
+            plate.type = Image.Type.Sliced;
+            plate.preserveAspect = false;
+            plate.color = SkillPlate;
+            plate.raycastTarget = true;
+
+            // The art, in from the frame on every side. Six units and not the four that clears
+            // a frame's straight edges: the plate's corners are cut, and a square picture four in
+            // puts its own corners out through the cuts.
+            RectTransform picture = Place(tile, "Art", 0f, 0f, -SkillArtInset * 2f, -SkillArtInset * 2f,
+                Vector2.zero, Vector2.one);
+            picture.SetSiblingIndex(0);
+
+            var art = Ensure<Image>(picture.gameObject);
+            art.preserveAspect = true;
+            art.raycastTarget = false;
+
+            // The button tints the art, as it always has: a skill that cannot be cast is a dim
+            // picture in a frame that is still there.
             Ensure<Button>(tile.gameObject).targetGraphic = art;
 
             // The cooldown covers the whole tile and prints down the middle of it. It used to be a
@@ -1102,7 +1123,7 @@ public static partial class UiBuilder
             // The key, in the corner the cooldown left. It is what the order bar's caption used to
             // say, and the only thing on the tile that never changes.
             var corner = new Vector2(1f, 0f);
-            RectTransform key = Place(tile, "KeyBadge", -2f, 2f, 20f, 18f, corner, corner);
+            RectTransform key = Place(tile, "KeyBadge", -SkillArtInset, SkillArtInset, 20f, 18f, corner, corner);
 
             var chip = Ensure<Image>(key.gameObject);
             chip.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_fill.png");
@@ -1112,6 +1133,17 @@ public static partial class UiBuilder
 
             RectTransform keyText = Place(key, "KeyLabel", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
             Label(keyText, body, 13, "", TextAlignmentOptions.Center, KeyInk);
+
+            // The rim, last and so over everything: the cooldown's scrim darkens the picture and
+            // the plate, and the frame goes on being a frame round it.
+            RectTransform edge = Place(tile, "Edge", 0f, 0f, 0f, 0f, Vector2.zero, Vector2.one);
+            edge.SetAsLastSibling();
+
+            var rim = Ensure<Image>(edge.gameObject);
+            rim.sprite = AssetDatabase.LoadAssetAtPath<UnityEngine.Sprite>("Assets/Art/ui_frame_edge.png");
+            rim.type = Image.Type.Sliced;
+            rim.color = ButtonRim;
+            rim.raycastTarget = false;
         }
 
         PassiveTile(panel, body, topLeft);
@@ -1125,6 +1157,24 @@ public static partial class UiBuilder
         EditorSceneManager.SaveScene(scene);
         Debug.Log("Rebuilt the unit panel and the inspector's stat row.");
     }
+
+    // A skill tile, in the unit panel: 56 square on a 60 pitch from 176, which is as large as two
+    // of them go - the stat values end at 168 on the left, and the second tile's far edge is 292
+    // of a panel 300 wide whose own frame wants the last four and a little air before it.
+    const float SkillTileX = 176f, SkillTileY = -118f, SkillTileSize = 56f, SkillTilePitch = 60f;
+
+    /// <summary>How far in from the tile's edge its art starts. See where the tiles are built.</summary>
+    const float SkillArtInset = 6f;
+
+    /// <summary>
+    /// The plate behind a skill's art. Purple, the colour a skill's aim is washed in on the board,
+    /// at the weight of the order buttons' blue, red and slate - so it is one more of those and
+    /// not one of them over again.
+    /// </summary>
+    static readonly Color SkillPlate = new Color(0.31f, 0.22f, 0.42f);
+
+    /// <summary>The order buttons' rim: white, a little over a fifth there. The skill tiles wear the same one.</summary>
+    static readonly Color ButtonRim = new Color(1f, 1f, 1f, 0.22f);
 
     /// <summary>
     /// The class's passive, as a tile after its skills. Built at the slot past the last skill tile;
@@ -1140,8 +1190,11 @@ public static partial class UiBuilder
     /// </summary>
     static void PassiveTile(Transform panel, TMP_FontAsset body, Vector2 topLeft)
     {
+        // Unframed, and a size down from the skills beside it, on purpose: a frame is what says
+        // "press me" in this panel now, and this is the one tile there is nothing to press on.
+        // BattleHUD seats it against the last skill and centres it on that row.
         RectTransform tile = Place(panel, "PassiveTile",
-            180f + TilesSkirmish.ClassLibrary.MaxSkills * 54f, -122f, 48f, 48f, topLeft, topLeft);
+            SkillTileX + TilesSkirmish.ClassLibrary.MaxSkills * SkillTilePitch, -122f, 48f, 48f, topLeft, topLeft);
 
         var art = Ensure<Image>(tile.gameObject);
         art.preserveAspect = true;
@@ -1330,7 +1383,7 @@ public static partial class UiBuilder
         float[] iconX = { 0f, 76f, 140f, 186f };
         float[] valueX = { 22f, 98f, 162f, 208f };
         float[] valueW = { 52f, 22f, 24f, 24f };
-        string[] art = { "icon_hp", "icon_strength", "icon_attack", "icon_range" };
+        string[] art = { "icon_hp", "icon_strength", "icon_damage", "icon_range" };
         string[] names = { "Hp", "Strength", "Damage", "Range" };
 
         for (int i = 0; i < names.Length; i++)
@@ -1755,7 +1808,11 @@ public static partial class UiBuilder
             Transform badge = tile.Find("CooldownBadge");
 
             element.FindPropertyRelative("root").objectReferenceValue = tile.gameObject;
-            element.FindPropertyRelative("icon").objectReferenceValue = tile.GetComponent<Image>();
+            // The art is a child now: the tile's own image is the frame's plate.
+            Transform art = tile.Find("Art");
+            if (art == null) { Debug.LogError("SkillTile" + slot + " has no Art - run Rebuild Unit Panel."); continue; }
+
+            element.FindPropertyRelative("icon").objectReferenceValue = art.GetComponent<Image>();
             element.FindPropertyRelative("button").objectReferenceValue = tile.GetComponent<Button>();
             element.FindPropertyRelative("badge").objectReferenceValue = badge.gameObject;
 

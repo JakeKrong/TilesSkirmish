@@ -256,6 +256,13 @@ namespace TilesSkirmish
         /// <summary>Was burned by ground left burning, rather than by the blast that lit it.</summary>
         public const byte MarkBurned = 16;
 
+        /// <summary>
+        /// Came out of hiding: struck, was struck, or the turns ran out. The state says only that
+        /// a fighter is not hidden now, which is true of nearly everyone nearly always - this is
+        /// the turn it stopped being true of them, for the view to draw the shadow coming off.
+        /// </summary>
+        public const byte MarkUnveiled = 32;
+
         public bool Marked(int index, byte mark)
         {
             return TurnMarks != null && index >= 0 && index < TurnMarks.Length && (TurnMarks[index] & mark) != 0;
@@ -373,9 +380,13 @@ namespace TilesSkirmish
         /// <summary>
         /// Both counters tick down on the turn they are set, so the number is inclusive of the cast
         /// itself: 3 is the turn it was cast plus the two after it.
+        ///
+        /// Both are public for the one reader outside a turn: each skill's own description quotes
+        /// its figure, so the sheet cannot go on promising three turns of a hiding that was tuned
+        /// to two.
         /// </summary>
-        const int VanishTurns = 3;
-        const int RevealTurns = 2;
+        public const int VanishTurns = 3;
+        public const int RevealTurns = 2;
 
         /// <summary>
         /// Tiles the muster tries to leave between any two spawns. Three, because that is what the
@@ -1744,7 +1755,12 @@ namespace TilesSkirmish
             // No playback beat before the first turn, so the opening deadline is one planning window -
             // plus the grace for reading a map nobody has seen yet. It rides in the deadline, which
             // every client already receives, so nothing else needs to know the first turn is longer.
-            nextDeadline = PhotonNetwork.ServerTimestamp + PlanningMs
+            //
+            // The full window, and not PlanningMs: that asks who is standing, and at the muster
+            // Units is still the match before this one. A rematch after a bot had won it took the
+            // bots-only window for its first turn - three seconds to read a new map, not seven.
+            // Whoever called this muster is a person, so the bots-only window never opens a match.
+            nextDeadline = PhotonNetwork.ServerTimestamp + Mathf.RoundToInt(planningSeconds * 1000f)
                            + Mathf.RoundToInt(openingGraceSeconds * 1000f);
 
             Birds.Clear();
@@ -2450,7 +2466,8 @@ namespace TilesSkirmish
 
                 // These two count down on the turn they are set as well, so "2" means the turn it
                 // was cast plus the one after - which is what the ability promises.
-                if (Units[i].InvisibleTurns > 0) Units[i].InvisibleTurns--;
+                if (Units[i].InvisibleTurns > 0 && --Units[i].InvisibleTurns == 0 && Units[i].Alive)
+                    turnMarks[i] |= MarkUnveiled;
                 if (Units[i].RevealTurns > 0) Units[i].RevealTurns--;
             }
 
@@ -3220,6 +3237,7 @@ namespace TilesSkirmish
             if (Units[index].InvisibleTurns <= 0) return;
 
             Units[index].InvisibleTurns = 0;
+            if (turnMarks != null) turnMarks[index] |= MarkUnveiled;
             log.At(LogKind.Effect, Named(index) + Ink.Tint(Ink.Shadow, " is out of the shadows."),
                 Units[index].Cell, Units[index].ActorNumber);
         }

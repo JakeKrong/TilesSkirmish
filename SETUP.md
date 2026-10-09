@@ -293,8 +293,11 @@ blade passes the target at 0.368, three frames before the impact flash at 0.42, 
 as causing the hit rather than wandering through it.
 
 Aiming shows it too. While a cleaving class is choosing an attack, the two flanking tiles are
-washed in a **paler** version of the attack highlight — struck, but not the tile you picked.
-Colouring all three identically made them read as three separate choices.
+outlined in the footprint's colour - the attack tint lifted, as a blast's tiles are - and the tile
+aimed at in **white** among them (see [the aimed tile](#the-aimed-tile-is-white)). They were a
+*paler* wash of the attack tint for a long time, so the three would not read as three separate
+choices; paler, over a ring of eight tiles the range highlight had already outlined in that tint,
+was nothing anyone could see, and the preview's three tiles looked like the other five.
 
 ### Aiming a blast shows the square it lands on
 
@@ -319,12 +322,31 @@ with nothing else to keep in step.
 one the cleave preview makes, dropping the tint's alpha, and here it produces nothing you can see:
 `ui_highlight` is an *outline*, not a fill, and every tile of the footprint already has one from the
 range wash, so a dimmer ring drawn over a brighter ring is invisible. The footprint is the subset of
-the range that matters most, so it has to read as *more* — the tint lifted halfway to white and
-drawn at nearly full opacity (`blastPreviewLift`, `blastPreviewBoost`).
+the range that matters most, so it has to read as *more* — the tint lifted a quarter of the way to
+white and drawn at nearly full opacity (`blastPreviewLift`, `blastPreviewBoost`,
+`BattleView.FootprintColor`).
 
-The middle tile is included, unlike the cleave's. Nine tiles will not be mistaken for nine choices
-the way two flanks were, a ring of eight with a hole in it reads as a donut rather than as a square,
-and all nine take the same damage. The reticle on top is what says which one you placed.
+The middle tile is part of it. A ring of eight with a hole in it reads as a donut rather than as a
+square, and all nine take the same damage.
+
+#### The aimed tile is white
+
+The tile the order is given on is outlined in the reticle's white, and the rest of what the blow
+strikes in the footprint's colour: a blast's middle, the tile a cleave is swung at, the tile a beam
+is pointed down the line to (`BattleView.PaintAimedTile`). The footprint was one colour throughout
+at first, on the reasoning that the reticle says which tile was placed. That is true and no help in
+*moving* one - the question while aiming is "which tile do I shift to shift this", and a thin cross
+over a fighter in a field of identical outlines did not answer it at a glance.
+
+- **The lift came down from a half to a quarter to make room for it.** Lifted halfway to white, the
+  footprint was too near the white of its own middle to tell from it.
+- **Only while aiming.** Once the order is in, that tile wears the committed gold, which is a colour
+  of its own already.
+- **An order's glyph takes the order's colour on that tile.** The badge in the tile's corner is
+  bare white strokes for Move and Attack, and the Attack sword's blade lies exactly along the edge
+  now outlined in white - it was simply gone. A skill's art is a picture and needs nothing.
+- **The same white is the aimed tile in a shape's pop-up** (`Ink.Aim`, `Glossary.AimedAt`), so the
+  picture on the character sheet and the board agree about which tile is which.
 
 The footprint comes from **`MatchController.BlastCells`**, the same call the resolver strikes
 through — for the reason `CellsForOrder` is shared, and more so: a preview that worked the square out
@@ -344,6 +366,22 @@ leaving it, and a lucky blow into the right tile drags them out. Four turns to r
 
 A hidden unit is not drawn to anyone else — not faded, not drawn. Your own is drawn at
 `vanishedAlpha` so you can tell you are hidden while still seeing the piece you are commanding.
+
+**Coming out is drawn too** (`BattleView.RenderUnveils`): the shroud run backwards - the cloud
+opening out and thinning, the ring thrown wide - with the figure coming up through it, from nothing
+for an onlooker and from the faded piece for its own player. There was nothing here before: a Rogue
+whose turns ran out was simply standing there again, and their own cue was a figure a little more
+solid than it had been, on the turn it matters most to know you can be seen. The host marks the
+turn it happened (`MatchController.MarkUnveiled`, set where the hiding is broken and where it runs
+out), because the state only says a fighter is not hidden *now*, which is true of nearly everyone.
+It plays from the start of the playback - the state a turn arrives with is the state after it, so
+that is when the figure is first drawn - and it is drawn on the figure, only where the figure is
+drawn (`Drawn`), so it marks no tile an onlooker could not already see them on.
+
+On the sheet the skill reads *"Step out of sight, or vanish on the spot, and gain
+**Invisibility** for ⌛3."* The three is `MatchController.VanishTurns`, quoted by
+`SkillDef.VanishClause`; the skill's authored sentence used to say "3 turns" itself, the one number
+on the sheet that a balance pass could have left behind.
 
 Two things enforce it and both matter:
 
@@ -367,11 +405,16 @@ declines to draw it, so a modified client could see through it. Same caveat, sam
 ### Wayward Bolt
 
 The Mage's second skill has **no range at all** — it strikes any tile on the map for 7, seen or
-not, and lights that tile and the ground round it for a moment afterwards (`UnitState.RevealCell` /
-`RevealTurns`, revealed out to the skill's own `Radius` - 1, so the 3×3). The radius is what the
-bolt *shows*, never what it hits: the blow is still the one tile, and the character sheet says
-*Lights 3x3* rather than *Area* so the two are not confused. It was radius 0, the struck tile
-alone, before.
+not, and grants vision of that tile and the ground round it for two turns, the one it is cast on
+included (`UnitState.RevealCell` / `RevealTurns`, revealed out to the skill's own `Radius` - 1, so
+the 3×3). The sheet says so in those words - *"...and grants vision around it for ⌛2."* - with the
+two read off `MatchController.RevealTurns`; it said *"lights the ground around it for a moment"*,
+which is a length nobody can plan on and a different verb from the bird's for the same thing
+(see [Icons and underlined words](#icons-and-underlined-words)). The radius is what the
+bolt *shows*, never what it hits: the blow is still the one tile, and the character sheet puts it
+under the eye rather than the area icon so the two are not confused - *radius 1*, as the bird's is
+*radius 2* and a fighter's own sight is one number beside the same eye. It read *3x3* for a while,
+a second way of saying how far something sees. It was radius 0, the struck tile alone, before.
 
 It is mostly a way to buy information, and it is the answer to hiding: damage drops a unit out of
 the shadows whether or not the blow was aimed at something the caster could see. Aiming it washes
@@ -432,6 +475,16 @@ that opens it, so the line cannot claim a tile the bird does not see.
 (`boltLightColor`), for as long as its light lasts and from the moment the stroke lands. It is the
 same question - which of these tiles am I only seeing for now - and one routine draws both
 (`OutlinePatch`).
+
+**The line glows, slightly, and the glow breathes** (`BattleView.WatchStroke`). The line alone was
+a border, and a border reads as a fact about the ground. What it marks is sight on loan - a bird
+that can be shot down, a light gone in a turn - and a line that is lit and slowly breathing says
+the ground inside is being held open by something. Slight on purpose: it lies under every aim made
+across it. The glow is **a run of soft discs along the line, not a soft-edged bar**: a bar the
+width of the glow was drawn first and was right along a side, but each turn of the line is five
+short strokes, and a bar far wider than it is long is a sliver - five of them fanned round a corner
+drew a small starburst at every turn of the patch. Each disc carries the light of the length it
+stands for, so a side and a corner come out equally bright.
 
 It is the patch's edge and not an outline on each tile. The first version outlined all twenty-one,
 which was a second range wash on a board that already has one while you aim. A side is drawn
@@ -495,6 +548,12 @@ It goes back through `Strike` with the two fighters swapped (`BlowKind.Riposte`)
 guard's blow in every way that matters - theirs to be credited with, and theirs to fell someone by.
 The ward flashes gold on the Knight for as long as a parry takes.
 
+The sheet says only that the guard **gains** it - *"Halve all damage taken this turn and gain
+Riposte."* - and the name's own pop-up says what it is: *"A counterattack while the guard is up:
+whoever strikes you from the next tile takes 4."* It was put as *"a blow struck from the next tile
+costs whoever struck it 4"*, which is the rule exactly and read as a tax rather than as the guard
+hitting back.
+
 ### Burning ground
 
 `SkillDef.Linger` and `LingerDamage`: how many turns the ground a blast struck goes on burning, and
@@ -518,13 +577,24 @@ whoever wanted it.
 - Cover takes nothing off it, and a guard still halves it.
 
 **Only on tiles the viewer can see**, on the board and in the inspector alike - it is an effect, and
-an effect obeys the fog. The inspector says whose it is: *"Burning 4 · 2 turns left"*, or *"Your
-fire 4 to enemies"*. It gutters on its last turn, so "this goes out" reads off the board. Each tile is one body of
-fire: a white-hot bed along the ground and three banks of `fx_flame` standing on it, dark red at
-the back, orange, then yellow, wide enough to overlap and running nearly to both edges of the tile - nearly,
-so it sits on its own tile - and tiles side by side still read as one line of it. It was three tongues round the tile's middle and then
-two rows of them, and both read as a count of candles - fire is brightest and unbroken at the
-bottom and only comes apart at the top.
+an effect obeys the fog. The inspector says whose it is and how long it has, in the icons the sheet
+uses: *"Burning [damage]4 ⌛2"*, or *"Your fire [damage]4 to enemies ⌛2"*. It gutters on its last
+turn, so "this goes out" reads off the board.
+
+Each tile is **two short trails of fire**, one behind where a fighter stands and one before, set
+off to opposite sides, under a glow no wider than the tile (`BattleView.PaintFire`,
+`PaintFireTrail`). A trail is a white-hot bed along the ground and three banks of `fx_flame`
+standing on it, dark red at the back, orange, then yellow, wide enough to overlap and lower towards
+its ends. Which side each trail leans to is the tile's own hash, so the five tiles of a Fireball do
+not repeat one arrangement. What it was before, and why not:
+
+- **Three tongues round the tile's middle** read as a count of candles - fire is brightest and
+  unbroken at the bottom and only comes apart at the top, which is what a trail's shared bed is for.
+- **One body from edge to edge along the foot of the tile**, built so tiles side by side read as a
+  single line. They did, as a bar across the bottom of each tile with the rest of it unlit: a
+  burning skirting board. Two trails at two heights put the fire on the tile's area, and each stops
+  short of the sides, so a burning tile is plainly *that* tile. Its glow was 1.6 tiles across and
+  washed half of each neighbour, which read as them burning too.
 
 **A fire is drawn through the whole of its last turn.** The state that arrives with a turn is the
 state after it, so a fire burning down to nothing had already left `Fires` while its last bite was
@@ -1686,12 +1756,13 @@ gets a blast in its own colour without another branch in the renderer.
 | Shove | both fighters converge on the contested tile by t 0.40, then the loser is thrown back out past its own tile and steps onto it by t 1.00 |
 | Balk | a step into a held tile leans `balkReach` of the way by t 0.40 and eases back to its own tile by t 1.00 — no overshoot, and silent |
 | Ward | pulses on the guarding unit for the whole beat; struck gold over t 0.42 - 0.74 when the guard turned a blow back |
-| Burning ground | wall clock, not the beat: a bright bed and three banks of flame across the tile, each tongue on its own hash, over a glow, with sparks rising. Ground lit this turn waits for the blast at t 0.42; ground that went out this turn burns on to the end of it |
+| Burning ground | wall clock, not the beat: two short trails of flame per tile at two heights, each a bright bed under three banks of tongues on their own hash, over a glow, with sparks rising. Ground lit this turn waits for the blast at t 0.42; ground that went out this turn burns on to the end of it |
 | Relic | wall clock: light, shaft and cup, beating faster as it nears - a ghost of itself until the turn it can be lifted, solid from then. Lifted, it bursts and the cup rises over t 0.50 - 0.98 |
 | Mist haze | wall clock: long low banks over the dead ground, shifting a fifth of a tile over twenty seconds. None within a tile and a half of the ring, full strength three tiles further out, and thinner as the ring closes (`mistHazeAlpha`) |
 | Fall | the figure goes over from t 0.42 to 0.96 and a wisp rises from t 0.50 |
 | Blink puff | at the old tile before t 0.40, at the new tile after — it changes tiles as the figure does |
 | Vanish shroud | a cloud and a ring closing *in* on the caster to t 0.45, then a puff at the tile stepped to — **that second puff is drawn only for the Rogue**, see [Hiding](#hiding) |
+| Out of the shadows | the shroud backwards over the first half of the beat, on the walk's clock: the cloud opening and thinning over a figure that comes up through it. Drawn on the figure and only where the figure is drawn, see [Hiding](#hiding) |
 | Wayward Bolt | a spark gathers on the caster's staff to t 0.24 and is let go upward by t 0.36; over the target, a ring collapses to t 0.38 and lightning falls - three strokes flashed hard, dim, hard, out by t 0.56 |
 
 The Bolt is the one effect with two ends and nothing in between, and they are **gated separately**:
@@ -1954,6 +2025,14 @@ a first move went mostly on the first two. It is added to the opening deadline a
 every client already derives its clock from that deadline, so nothing has to be told that the first
 turn is special. The timer bar sits full through the grace and then drains as usual.
 
+**The opening window is `planningSeconds` itself, never `PlanningSeconds`.** The derived one asks
+who is standing, and at the muster `Units` is still the roster of the match before: a rematch after
+a bot had won took the bots-only second for its first turn, and opened on three seconds to read a
+new map where the first match of the session had seven. It showed up as *"sometimes there is no
+extra time on the first round"* - sometimes being whenever the last match had gone to a bot.
+Anything else `BeginMatch` reads off `Units` has the same trap, for the reason `BroadcastState`
+already sends no marks or tallies on turn 0.
+
 ### When only bots are left
 
 Once every unit still standing is a bot, the planning window drops from `planningSeconds` to
@@ -2006,8 +2085,8 @@ terrain, with "No cover" and "Passable" spelled out on nearly every tile of the 
 it read "30% cover, crossed or stood in", which is the rule stated correctly and four extra words on
 a line you read on every tile you point at. That the figure counts both ways is what the amber is
 already saying, and it is written out once here rather than on every hover. What else lies on the
-tile is a short line each: *In the mist*, *Relic - in 3 turns · +12 health, skills ready*,
-*Burning 4 · 2 turns left*.
+tile is a short line each: *In the mist*, *Relic - in 3 turns · +8 health, refresh skills CD*,
+*Burning [damage]4 ⌛2*.
 
 What the panel does *not* carry is the cover on the shot you are lining up. That reads on the board
 instead — see [Aiming reads on the board](#aiming-reads-on-the-board).
@@ -2198,10 +2277,24 @@ The header caption says which job it is doing — **TILE** with the coordinates 
 passive tile, and **INSPECT** over *"Hover a tile or skill"* before any of them.
 It used to be scene text reading TILE whatever the panel held.
 
+Beside the skill's name is whether it can be cast: *ready*, or *On CD: 2 ⌛* - that it is cooling,
+and the turns that has left to run (`BattleHUD.ReadyLabel`). The hourglass and not the clock, on
+purpose: the clock on the line below is the skill's cooldown, the figure that never changes, and
+this is a wait already under way, counted down like a fire's turns left. Under one picture they
+would be two different numbers both labelled "cooldown". It read *"ready in 2"*, which named the
+state it was not in.
+
+That word - *ready*, *On CD*, a passive's *passive* - is set at 70% of the name's size and kept in
+one piece (`BattleHUD.Status`). It has to be: the name's line is 218 units wide, and at the name's
+own size *"Scouting Bird   ready in 3"* was already a line and a word, the figure wrapped down onto
+the row of icons underneath. That was true of the three longest skill names - Scouting Bird,
+Wayward Bolt, Eldritch Blast - and went unseen because it takes casting one and then pointing at it.
+**A new skill name longer than those needs measuring against that line**, in the running game.
+
 Above the rule are the skill's figures as icons on one line - **damage, reach, area, cooldown**,
 in that order for every skill, leaving out any the skill does not have. Below the rule is the
-description, and under it each rule the skill carries by name, **written out**: *"Riposte - A blow
-struck from the next tile costs whoever struck it 4."* The lobby's sheet only names those and
+description, and under it each rule the skill carries by name, **written out**: *"Riposte - A
+counterattack while the guard is up: whoever strikes you from the next tile takes 4."* The lobby's sheet only names those and
 answers when the name is pointed at; this panel is itself what pointing gets you, so nothing in it
 can be asked a second question, and it carries no underlines for the same reason. A bolt's range
 reads *anywhere* rather than a digit, a reach of one reads *Melee*, and a kind whose range is a
@@ -2217,16 +2310,26 @@ same rule, or the panel would describe a tile nothing on screen is pointing at.
 
 ## Icons
 
-Fourteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
-them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area, cover, tick. They appear on the
-order buttons, the stat rows in your unit panel, the top bar, and the class strip in the lobby.
-Strength is a flexed arm, and a lean one: its bicep was once a ball as wide as the arm is long.
+Sixteen placeholder glyphs are generated into `Assets/Art` as flat white shapes, so the UI can tint
+them freely: move, attack, skill, hold, HP, range, sight, clock, players, zone, strength, area,
+cover, tick, damage, duration. They appear on the order buttons, the stat rows in your unit panel,
+the top bar, and the class strip in the lobby. Strength is a flexed arm, and a lean one: its bicep
+was once a ball as wide as the arm is long.
 
-**Nine of them are also drawn inside text.** `GlyphSheet.Build` (`TilesSkirmish/Build Glyph Sheet`,
+**One picture means one thing.** Three of them were doing two jobs, and each read as the wrong one:
+
+| Glyph | Was | Why it moved |
+| --- | --- | --- |
+| **damage** - three raked cuts | the Attack button's sword | a skill's damage figure read as "its basic attack". The sword is an order; this is what any blow takes off |
+| **area** - the jagged outline of a blast | nine tiles in a grid | beside *cross* or *line 4* the picture went on saying 3x3. It has to mean "covers ground" and leave which ground to the word next to it. Uneven spikes, turned off the vertical, no dot in the middle: even and upright it was a cog |
+| **duration** - the hourglass | (the Hold button's glyph) | how many turns a thing lasts, beside the clock that is how long until it is ready again |
+| **hold** - a raised palm | the hourglass | the hourglass went to duration, and on the one order that spends no time it had been the same picture meaning two things |
+
+**Ten of them are also drawn inside text.** `GlyphSheet.Build` (`TilesSkirmish/Build Glyph Sheet`,
 and the last step of `Regenerate Art and Audio`) reads those PNGs back into one sheet,
 `Assets/Art/glyph_sheet.png`, and fills the TextMeshPro sprite asset
 `Assets/Resources/Sprite Assets/Glyphs.asset`, which a text finds by the name in the tag -
-`<sprite="Glyphs" name="range" tint=1>` - so no text needs one assigned. Which nine, and in what
+`<sprite="Glyphs" name="range" tint=1>` - so no text needs one assigned. Which ten, and in what
 order, is `Glossary.Icons`. See [Icons and underlined words](#icons-and-underlined-words).
 Terrain and class icons are not separate assets - the inspector reuses the tile and character
 sprites directly. Replace the `icon_*.png` files to restyle without touching code.
@@ -2596,7 +2699,10 @@ second client, no App Id, no network. `MatchSim.Shot("name")` photographs the Ga
 can be watched whole. `MatchSim.Film("name", 0.3f, 0.5f, 0.7f)` photographs the *next playback* at
 those moments of its clock: a call from outside the editor takes longer to arrive than a playback
 takes to run, so anything that only exists for a third of a second - which is every effect on the
-board - could otherwise only be caught by luck. A change of text or layout has to be looked at this way: the How to Play
+board - could otherwise only be caught by luck. For a moment that has to be *held* rather than
+caught - an aim, a pop-up - raise `planningSeconds` to minutes before the muster, put the cursor
+where it is wanted with `SimAim(order, cell)`, and let the turn go with `SimEndPlanning()` when
+the photograph is taken. A change of text or layout has to be looked at this way: the How to Play
 pages do not shrink their text, and two of them ran on under the page buttons before anyone opened
 them.
 
@@ -2905,13 +3011,32 @@ or press and hold it, and a pop-up gives its name and the sentence it stands for
   two things - the eye is a fighter's sight on their sheet, ground revealed on a skill, and
   see-through on a tile - so the link carries the meaning, not the picture.
 - **A named rule** (`Glossary.Term`) keeps the sentence the description used to spell out, quoting
-  the skill's own numbers, so it is derived like everything else on the sheet. Shield Wall reads
-  *"Halves all damage taken this turn and activates Riposte."*
+  the skill's own numbers, so it is derived like everything else on the sheet. What casting a skill
+  gives its caster is said in the skill's own sentence, as a thing gained: *"Halve all damage taken
+  this turn and gain Riposte."*, *"Step out of sight, or vanish on the spot, and gain Invisibility
+  for ⌛3."* (`SkillDef.Details`; a sentence that already turns on a comma takes one before the
+  *and*).
+- **How long a thing lasts is the hourglass and a number** (`Glossary.Duration`), wherever it is
+  said: *"Leaves the ground burning for ⌛2."*, the hiding above, the turns a burning tile has left
+  in the battle inspector. The clock stays the cooldown.
 - **A shape that is not a plain square** is named and underlined beside the area icon - *cross*,
   *radius 2*, *line 4*, and the Knight's *sweep* - and its pop-up **draws it** as a little board,
-  lit where it strikes, with the caster's tile marked where it is measured from them. What is lit
-  is `Glossary.Covers`, which measures as `BattleMap.Distance` does. A 3x3 is just said.
+  lit where it strikes, with the caster's tile marked where it is measured from them and the tile
+  the order is given on in white (`Glossary.AimedAt`; the words for it in the sentence above are
+  white too). What is lit is `Glossary.Covers`, which measures as `BattleMap.Distance` does. A
+  blast's 3x3 is just said.
+- **The sweep's pop-up draws two boards** (`Glossary.Pictures`): swung straight ahead and swung at
+  a corner. Aimed straight the three tiles are a wall and aimed at a corner they wrap it, and one
+  picture of the first left the second to be found out on the board. Both sit in the same frame -
+  the eight tiles round the fighter, who is in the middle - so they can be told apart at a glance.
 - **A reach of one is *Melee***, for a skill and for the basic attack alike.
+- **Sight a skill hands out is "vision", and the skill "grants" it.** The eye beside a skill's
+  radius answers *Grants vision - Ground it shows you, through fog* (`Glossary.Watch`; it was
+  titled *Lights*), and the two skills that do it say it the same way in their own sentences:
+  Scouting Bird *"Grants vision around where it lands, through woods and crags, until it is struck
+  down."*, Wayward Bolt *"Strikes any tile, seen or not, and grants vision around it for ⌛2."*
+  One *watched* and the other *lit*, which were two words for one thing and neither of them the
+  word a player would use for it.
 
 The pop-up is a copy of the stat tip, made at runtime, so the two look alike. The screen hands it
 the texts to watch each frame - the sheet's rows, or the guide's cards while the guide is up,
@@ -2977,12 +3102,29 @@ where you put something a player is allowed to miss - and the turns left on a sk
 thing about a recharging one you have to read. The tile is also the button: clicking it casts,
 because the order bar no longer has anything to click.
 
+**A skill tile wears the order buttons' frame** - the same cut-corner plate and the same rim as
+Move, Attack and Hold, in a purple of their weight (`UiBuilder.SkillPlate`; purple is the colour a
+skill's aim is washed in on the board). It is the same thing they are, an order given by pressing
+it, and as bare art beside the stat icons it read as a picture of itself: the two orders a class is
+chosen for were the only ones that did not look pressable.
+
+- The art is a child of the tile now (`Art`), six units in from its edge. Four clears a frame's
+  straight sides, but the plate's corners are cut and a square picture four in puts its own
+  corners out through the cuts.
+- The rim is the tile's last child, over the cooldown's scrim, so a cooling skill is a dimmed
+  picture in a frame that is still a frame.
+- 56 square on a 60 pitch from 176 is as large as two go: the stat values end at 168, and the
+  second tile ends at 292 of a panel 300 wide whose own frame wants the last four.
+- On a phone the tiles are already in the bar beside those buttons, and are now framed like them.
+
 **A passive gets a tile too**, after the class's skills - the Knight's Sword Cleave sits beside
 Shield Wall. It shows the class's `PassiveIcon` with a strip reading **PASSIVE** along its foot
 where a skill tile carries its key, and it is neither a button nor a raycast target: there is
 nothing to cast, and a tile that lit up under the pointer like its neighbours would promise that
 there was. `BattleHUD.ShowPassiveTile` slides it up against the last skill the class actually has,
 so a one-skill class shows two tiles side by side rather than a skill, a gap and the passive.
+**It has no frame, and is a size down from the skills** (48 against 56, centred on their row): a
+frame is what says "press me" in this panel, and this is the one tile there is nothing to press on.
 
 **With both skill slots filled, the passive sits beside the class's name instead.** A third tile
 in the row hangs 36 units out over the panel's right edge. No class fills both slots and has a

@@ -154,8 +154,9 @@ namespace TilesSkirmish
         [Range(0f, 0.4f)] public float birdWatchRound = 0.14f;
 
         [Tooltip("How far the blast footprint's colour is lifted toward white. It sits on tiles the " +
-                 "range highlight has already outlined, so it has to read as brighter, not fainter.")]
-        [Range(0f, 1f)] public float blastPreviewLift = 0.5f;
+                 "range highlight has already outlined, so it has to read as brighter, not fainter - " +
+                 "and no further than this, or it is the white of the aimed tile in its middle.")]
+        [Range(0f, 1f)] public float blastPreviewLift = 0.25f;
 
         [Tooltip("Multiplier on the range highlight's opacity for the blast footprint.")]
         [Range(1f, 2f)] public float blastPreviewBoost = 1.7f;
@@ -208,7 +209,7 @@ namespace TilesSkirmish
 
         [Tooltip("Size of the cover figure. World-space text, so this is a transform scale rather " +
                  "than a point size - raise it until the number reads at a glance.")]
-        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.26f;
+        [Range(0.05f, 0.6f)] public float aimLabelScale = 0.31f;
 
         /// <summary>Made on demand by EnsureAimCover and kept, the way the overlay pool is.</summary>
         TMPro.TextMeshPro aimLabel;
@@ -693,6 +694,7 @@ namespace TilesSkirmish
             RenderBirds(match, fog, ref used);
             RenderBirdFalls(match, fog, ref used);
             RenderEffects(match, fog, ref used);
+            RenderUnveils(match, fog, ref used);
             RenderAftermath(match, fog, ref used);
 
             for (int i = used; i < overlays.Count; i++) overlays[i].enabled = false;
@@ -700,6 +702,8 @@ namespace TilesSkirmish
 
         void RenderAiming(MatchController match, FogOfWar fog, ref int used)
         {
+            aimedTileShown = false;
+
             RenderZone(match, fog, ref used);
             RenderBirdWatch(match, ref used);
 
@@ -882,8 +886,21 @@ namespace TilesSkirmish
 
             Sprite icon = OrderIcon(match);
             if (icon != null)
+            {
+                // A skill's art is a picture and brings its own ground. An order's glyph is bare
+                // white strokes, and on a tile outlined in the aim's white they run into it: the
+                // Attack sword's blade lies along that tile's edge and was simply gone. There
+                // the glyph takes the order's colour instead, which the outline no longer has.
+                var ink = new Color(1f, 1f, 1f, 0.92f);
+                if (aimedTileShown && (pending == null || pending.Icon == null))
+                {
+                    ink = HighlightColorFor(match.PendingType);
+                    ink.a = 1f;
+                }
+
                 PaintAt(overlayRoot, icon, ref used, to + new Vector3(badge, -badge, 0f),
-                    new Color(1f, 1f, 1f, 0.92f), AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
+                    ink, AimOrder, FitBox(icon, tileSize * aimIconScale), 0f);
+            }
 
             RenderAimCover(cover, atLeast, to + new Vector3(badge, badge, 0f));
         }
@@ -1167,8 +1184,11 @@ namespace TilesSkirmish
         /// The two tiles either side of the one a cleaving attack is aimed at, so the area is
         /// visible while you are choosing rather than only once the blow has landed.
         ///
-        /// Drawn in a paler wash than the target itself: they are struck, but they are not what you
-        /// picked, and colouring them identically made the three read as three separate choices.
+        /// In the footprint's colour, as a blast's tiles are, with the tile aimed at in white among
+        /// them. They were a paler wash of the attack tint for a long time, so as not to read as
+        /// three separate choices - and paler, over a ring of eight tiles the range highlight had
+        /// already outlined in that tint, was nothing anyone could see: the preview was there
+        /// and the three tiles looked like the other five.
         /// </summary>
         void RenderCleavePreview(MatchController match, ref int used)
         {
@@ -1186,15 +1206,63 @@ namespace TilesSkirmish
             int direction = match.Map.RingDirection(me.Cell, at);
             if (direction < 0) return;
 
-            Color pale = attackHighlight;
-            pale.a *= 0.55f;
+            Color lit = FootprintColor(OrderType.Attack);
 
             for (int side = -1; side <= 1; side += 2)
             {
                 int cell = match.Map.RingStep(me.Cell, direction + side);
-                if (cell >= 0) Paint(overlayRoot, highlightSprite, ref used, cell, pale, 3, 1f);
+                if (cell >= 0) Paint(overlayRoot, highlightSprite, ref used, cell, lit, 3, 1f);
             }
+
+            PaintAimedTile(match, at, ref used);
         }
+
+        /// <summary>
+        /// What the tiles of a footprint are outlined in, round the aimed one: the order's tint
+        /// lifted toward white and drawn at full strength. Lighter, not fainter - every tile of
+        /// a footprint already wears the range highlight's outline in that tint, and a dimmer
+        /// ring drawn over a brighter one is invisible.
+        /// </summary>
+        Color FootprintColor(OrderType type)
+        {
+            Color tint = HighlightColorFor(type);
+            Color lit = Color.Lerp(tint, Color.white, blastPreviewLift);
+            lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
+            return lit;
+        }
+
+        /// <summary>
+        /// The reticle's white, as a tile's outline: the one tile of a footprint the order is
+        /// actually given on. <see cref="Ink.Aim"/> is the same white in a shape's picture.
+        /// </summary>
+        static readonly Color AimedTile = new Color(1f, 1f, 1f, 0.95f);
+
+        /// <summary>
+        /// Picks the aimed tile out of a blow that strikes more than it - a blast's middle, the
+        /// tile a cleave is swung at, the tile a beam is pointed down the line to.
+        ///
+        /// The footprint was one colour throughout, on the reasoning that every tile of it takes
+        /// the same damage and the reticle says which one was placed. That is true of a blast
+        /// and no help in moving one: the question while aiming is "which tile do I move to
+        /// shift this", and a thin cross over a fighter in a field of identical outlines did not
+        /// answer it at a glance. White here and the order's own colour round it reads as one
+        /// tile chosen and the rest brought along, which is what happened.
+        ///
+        /// Only while aiming. Once the order is in, that tile wears the committed gold, which is
+        /// already a colour of its own and says the more useful thing.
+        /// </summary>
+        void PaintAimedTile(MatchController match, int cell, ref int used)
+        {
+            if (match.OrderLocked) return;
+            Paint(overlayRoot, highlightSprite, ref used, cell, AimedTile, 3, 1f);
+            aimedTileShown = true;
+        }
+
+        /// <summary>
+        /// Whether this frame outlined the aimed tile in white. The order's badge sits on that
+        /// tile's corner and has to know - see where RenderAim tints it.
+        /// </summary>
+        bool aimedTileShown;
 
         /// <summary>
         /// The square a blast will land on, washed in while you are still choosing where to put it.
@@ -1215,7 +1283,8 @@ namespace TilesSkirmish
         /// All of the square, the middle included. Nine tiles will not be mistaken for nine choices
         /// the way the cleave's two flanks were, a ring of eight with a hole in it reads as a donut
         /// rather than as a 3x3, and every one of them takes the same damage - which is what the
-        /// preview is for. The reticle on top is what says which tile is the one you placed.
+        /// preview is for. The middle is outlined in the reticle's white rather than the
+        /// footprint's colour, so which tile was placed can be read without finding the reticle.
         ///
         /// The footprint comes from <see cref="MatchController.BlastCells"/>, the same call the
         /// resolver strikes through - a preview that worked the square out for itself would drift
@@ -1240,17 +1309,25 @@ namespace TilesSkirmish
             if (at < 0) return;
             if (!match.OrderLocked && !match.HighlightCells.Contains(at)) return;
 
-            Color tint = HighlightColorFor(match.PendingType);
-            var lit = Color.Lerp(tint, Color.white, blastPreviewLift);
-            lit.a = Mathf.Clamp01(tint.a * blastPreviewBoost);
+            Color lit = FootprintColor(match.PendingType);
 
             if (skill.Kind == SkillKind.Beam)
                 KnownBeam(match, fog, skill, me.Cell, at, blastPreview);
             else
                 match.BlastCells(skill, at, blastPreview);
 
+            // The tile the order is on is drawn apart from the rest of what it strikes - see
+            // PaintAimedTile - so it is left out here rather than painted twice on one layer.
+            bool aimedStruck = false;
             for (int i = 0; i < blastPreview.Count; i++)
+            {
+                if (blastPreview[i] == at) { aimedStruck = true; continue; }
                 Paint(overlayRoot, highlightSprite, ref used, blastPreview[i], lit, 3, 1f);
+            }
+
+            // A beam known to stop short never reaches the tile it was pointed at, and that tile
+            // is then no part of the footprint to pick out.
+            if (aimedStruck) PaintAimedTile(match, at, ref used);
         }
 
         /// <summary>The view's own list, so it never shares the resolver's mid-walk.</summary>
@@ -1349,6 +1426,11 @@ namespace TilesSkirmish
             float inset = tileSize * birdWatchInset;
             watchStroke = colour;
 
+            // The line's own colour, spilling off it and breathing: see WatchStroke.
+            watchGlow = colour;
+            watchGlow.a = Mathf.Clamp01(colour.a * WatchGlowStrength)
+                          * (1f - WatchGlowBreath * (0.5f + 0.5f * Mathf.Sin(Time.time * WatchGlowRate)));
+
             FogOfWar.CellsAround(match.Map, cell, reach, birdWatch);
 
             // Walked by the corners between tiles rather than by the tiles: corner (x, y) is the
@@ -1430,15 +1512,58 @@ namespace TilesSkirmish
             }
         }
 
+        /// <summary>
+        /// One stroke of the line round a patch, and the glow it stands in.
+        ///
+        /// The line alone was a border, and a border reads as a fact about the ground: this is
+        /// where the patch is. What it marks is sight on loan - a bird that can be shot down, a
+        /// bolt's light that is gone in a turn - and a line that is lit and slowly breathing says
+        /// the ground inside is being held open by something, which a still one does not. Slight
+        /// on purpose: it lies under every aim made across it and must not compete with one.
+        ///
+        /// **The glow is a run of soft discs, not a soft-edged bar.** A bar the width of the glow
+        /// was drawn first, and along a side it was right. But the line turns, each turn is five
+        /// short strokes, and a bar far wider than it is long is a sliver: five of them fanned
+        /// round a corner drew a small starburst at every turn of the patch. A disc has no
+        /// direction to fan. Each one carries the light of the length it stands for, so a
+        /// tile's side and a corner's short strokes come out equally bright, close enough
+        /// together to merge into one band.
+        /// </summary>
         void WatchStroke(ref int used, Vector3 from, Vector3 to, float thick)
         {
             Vector3 span = to - from;
             float length = span.magnitude;
             if (length <= 0.0001f) return;
 
+            if (glowSprite != null)
+            {
+                float pitch = tileSize * WatchGlowPitch;
+                int count = Mathf.Max(1, Mathf.CeilToInt(length / pitch));
+
+                Color light = watchGlow;
+                light.a *= length / count / pitch;
+
+                for (int i = 0; i < count; i++)
+                    PaintAt(overlayRoot, glowSprite, ref used, Vector3.Lerp(from, to, (i + 0.5f) / count),
+                        light, 1, thick * WatchGlowSpread, 0f);
+            }
+
             PaintAt(overlayRoot, BarSprite, ref used, (from + to) * 0.5f, watchStroke, 1,
                 new Vector2(length, thick), Mathf.Atan2(span.y, span.x) * Mathf.Rad2Deg);
         }
+
+        /// <summary>How many times the line's own width its glow spreads to.</summary>
+        const float WatchGlowSpread = 5.5f;
+
+        /// <summary>How far apart the glow's discs stand along the line, in tiles: about a third of their own width.</summary>
+        const float WatchGlowPitch = 0.125f;
+
+        /// <summary>One disc's opacity at the glow's brightest, as a multiple of the line's.</summary>
+        const float WatchGlowStrength = 0.5f;
+
+        /// <summary>How much of that it gives up at the bottom of each breath, and how fast it breathes.</summary>
+        const float WatchGlowBreath = 0.45f;
+        const float WatchGlowRate = 2.2f;
 
         /// <summary>The bottom-left corner of tile (x, y), which need not be a tile on the board.</summary>
         Vector3 CornerToWorld(int x, int y)
@@ -1466,8 +1591,8 @@ namespace TilesSkirmish
 
         readonly List<int> birdWatch = new List<int>();
 
-        /// <summary>The colour of the patch being outlined. Set by <see cref="OutlinePatch"/>.</summary>
-        Color watchStroke;
+        /// <summary>The colour of the patch being outlined, and of its glow this frame. Set by <see cref="OutlinePatch"/>.</summary>
+        Color watchStroke, watchGlow;
 
         /// <summary>
         /// Scouting birds, drawn under the units and over the ring markers.
@@ -2193,12 +2318,8 @@ namespace TilesSkirmish
         /// </summary>
         void DrawVanish(ref int used, Vector3 from, Vector3 to, float t, bool ownedByViewer)
         {
-            const float shroudUntil = 0.45f;
-
-            // Lighter than the Rogue's own cloth on purpose. The shroud is the one moment the
-            // ability is legible to anyone else, and drawn in the figure's own near-black it was
-            // a dark cloud over a dark unit standing on woods.
-            var shade = new Color(0.55f, 0.46f, 0.72f);
+            const float shroudUntil = ShroudUntil;
+            Color shade = ShadowShade;
 
             if (t < shroudUntil)
             {
@@ -2236,6 +2357,85 @@ namespace TilesSkirmish
             PaintAt(overlayRoot, puffSprite, ref used, to,
                 new Color(shade.r, shade.g, shade.b, 0.50f * (1f - j)), 7,
                 tileSize * (0.45f + j * 1.20f), 41f);
+        }
+
+        /// <summary>The beat by which the shroud has closed over a fighter going into hiding.</summary>
+        const float ShroudUntil = 0.45f;
+
+        /// <summary>How long the shadow takes to come off one leaving it, on the same clock.</summary>
+        const float UnveilFor = 0.50f;
+
+        /// <summary>
+        /// The shadow a hiding is drawn in, going on and coming off. Lighter than the Rogue's own
+        /// cloth on purpose: these are the two moments the ability is legible to anyone else, and
+        /// in the figure's own near-black it was a dark cloud over a dark unit standing on woods.
+        /// </summary>
+        static readonly Color ShadowShade = new Color(0.55f, 0.46f, 0.72f);
+
+        /// <summary>
+        /// How far the shadow has come off a fighter who left hiding in the turn now playing: 0
+        /// with it still on them, 1 once it is gone - and 1 for everyone who did not, so a caller
+        /// can use it without asking first.
+        ///
+        /// It starts with the playback and not with the blow that broke the hiding, because the
+        /// playback is when the figure is first drawn: the state a turn arrives with is the state
+        /// after it, so someone who struck out of the shadows is on the board from the first
+        /// frame. The one exception is a fighter who went in and was knocked straight back out
+        /// in a single turn, whose shroud has to close before it can lift.
+        /// </summary>
+        static float UnveilProgress(MatchController match, int index, bool playing)
+        {
+            if (!playing || !match.Marked(index, MatchController.MarkUnveiled)) return 1f;
+
+            SkillDef cast = ClassLibrary.Get(match.Units[index].Class)
+                .SkillAt(ClassLibrary.SkillSlot(ActionFor(match, index)));
+            float from = cast != null && cast.Kind == SkillKind.Vanish ? ShroudUntil : 0f;
+
+            if (match.ResolveT < from) return 1f;
+            return Mathf.InverseLerp(from, from + UnveilFor, match.ResolveT);
+        }
+
+        /// <summary>
+        /// The shadow coming off a fighter who has left hiding: the shroud that closed over them,
+        /// run backwards - the cloud opening out and thinning, the ring thrown wide.
+        ///
+        /// There was nothing here. A Rogue whose three turns ran out was simply standing there
+        /// again, and their own player's only cue was a figure a little more solid than it had
+        /// been - easy to miss, on the turn it matters most to know you can be seen.
+        ///
+        /// **Drawn on the figure, and only where the figure is drawn.** It asks <see cref="Drawn"/>
+        /// and follows the unit's own position, so it shows exactly to those the fighter has just
+        /// become visible to and marks no tile they could not already see them on. It is laid
+        /// over the figure rather than under it, and the figure comes up through it - see
+        /// RenderUnits - so what is seen is someone emerging and not a puff beside a unit.
+        /// </summary>
+        void RenderUnveils(MatchController match, FogOfWar fog, ref int used)
+        {
+            if (match.Phase != MatchPhase.Resolving || puffSprite == null) return;
+
+            float t = Mathf.Clamp01(match.ResolveT);
+
+            for (int i = 0; i < match.Units.Count; i++)
+            {
+                float k = UnveilProgress(match, i, true);
+                if (k >= 1f || !Drawn(match, fog, i, true)) continue;
+
+                Vector3 at = PositionFor(match, fog, i, ActionFor(match, i), t, true);
+                Color shade = ShadowShade;
+                float thin = 1f - k;
+
+                PaintAt(overlayRoot, puffSprite, ref used, at,
+                    new Color(shade.r, shade.g, shade.b, 0.80f * Mathf.Pow(thin, 1.3f)), 11,
+                    tileSize * (1.15f + k * 0.95f), -38f - k * 30f);
+
+                PaintAt(overlayRoot, puffSprite, ref used, at,
+                    new Color(shade.r, shade.g, shade.b, 0.95f * Mathf.Pow(thin, 1.7f)), 11,
+                    tileSize * (0.85f + k * 0.75f), k * 24f);
+
+                PaintAt(overlayRoot, burstSprite, ref used, at,
+                    new Color(shade.r, shade.g, shade.b, 0.60f * thin), 11,
+                    tileSize * (0.80f + (1f - thin * thin) * 1.15f), -k * 70f);
+            }
         }
 
         /// <summary>The wind-up on the staff, and the stroke that answers it.</summary>
@@ -2573,16 +2773,14 @@ namespace TilesSkirmish
         }
 
         /// <summary>
-        /// Ground a blast left burning: a glow on the tile and two ragged rows of flame from one
-        /// edge of it to the other, each tongue flickering on its own hash.
+        /// Ground a blast left burning: a glow on the tile and two trails of flame on it, each
+        /// tongue flickering on its own hash. What a tile of it looks like is
+        /// <see cref="PaintFire"/>'s.
         ///
-        /// Rows that reach the tile's edges, because burning tiles lie side by side and the fire
-        /// is one thing: three tongues standing round the middle of each read as a candle per
-        /// tile, with clear ground between them, and not as ground you cannot stand on. The rows
-        /// sit behind and before where a fighter stands and are drawn under them - a flame over a
-        /// unit hides the unit, which is the one thing on a burning tile worth seeing. **Only on
-        /// tiles the viewer can see**: a fire on ground the fog is holding reports that ground,
-        /// the same as the blast that lit it.
+        /// The trails sit behind and before where a fighter stands and are drawn under them - a
+        /// flame over a unit hides the unit, which is the one thing on a burning tile worth
+        /// seeing. **Only on tiles the viewer can see**: a fire on ground the fog is holding
+        /// reports that ground, the same as the blast that lit it.
         ///
         /// A fire lit this turn is in the state from the moment the turn resolves, a beat before
         /// the blast that lights it is drawn landing. <see cref="LitThisTurn"/> holds it back
@@ -2625,20 +2823,26 @@ namespace TilesSkirmish
             }
         }
 
-        /// <summary>How many tongues each of a burning tile's three layers carries.</summary>
-        const int FireRow = 6;
+        /// <summary>How many tongues each of a trail's three layers carries.</summary>
+        const int FireRow = 4;
+
+        /// <summary>Scatter keys one trail may use, so two trails on a tile never flicker in step.</summary>
+        const int FireKeys = 200;
 
         /// <summary>
-        /// One tile of fire: a white-hot bed along the ground and three banks of flame standing
-        /// on it, each lower and paler than the one behind - dark red tips at the back, orange
-        /// through the middle, yellow licking up off the bed.
+        /// One tile of fire: two short trails of it, one behind where a fighter stands and one
+        /// before, set off to opposite sides, under a glow that stays on the tile.
         ///
-        /// A body of fire rather than flames. It began as three tongues round the tile and then
-        /// two rows of them, and both were a count of candles: what makes fire read as fire is
-        /// that it is brightest and unbroken at the bottom and only comes apart at the top. So
-        /// the tongues are wide enough to overlap into one mass and share a base that runs
-        /// nearly to both edges of the tile - nearly, so the fire sits on its own tile and does
-        /// not lick over the next, while tiles side by side still read as a single line of it.
+        /// It was one body of fire from edge to edge along the bottom of the tile, built so that
+        /// tiles side by side read as a single line - and they did, as a bar across the foot of
+        /// each tile with the rest of the tile unlit, which is a burning skirting board and not
+        /// burning ground. Two trails at two heights put fire on the tile's area rather than
+        /// along its edge, and each stops well short of the sides, so a burning tile is plainly
+        /// that tile and a row of them is a row of fires.
+        ///
+        /// Each trail keeps what the single body had right - see <see cref="PaintFireTrail"/> -
+        /// and which side each leans to is the tile's own hash, so five tiles of one Fireball do
+        /// not repeat one arrangement.
         /// </summary>
         void PaintFire(int cell, float strength, ref int used)
         {
@@ -2646,59 +2850,89 @@ namespace TilesSkirmish
 
             float time = Time.time;
             Vector3 centre = CellToWorld(cell);
-            Vector3 foot = centre + new Vector3(0f, -0.34f, 0f) * tileSize;
 
+            // Lit ground under both. Wider than the fire and no wider than the tile is long:
+            // at 1.6 tiles it washed half of each neighbour, which read as them burning too.
             if (glowSprite != null)
-            {
                 PaintAt(overlayRoot, glowSprite, ref used, centre,
                     new Color(fireOuter.r, fireOuter.g, fireOuter.b,
-                        (0.36f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.6f, 0f);
+                        (0.40f + 0.08f * Mathf.Sin(time * 9f + cell)) * strength), 1, tileSize * 1.18f, 0f);
 
-                // The bed: wide, flat and nearly white, under everything standing on it.
-                PaintAt(overlayRoot, glowSprite, ref used, foot + new Vector3(0f, 0.10f, 0f) * tileSize,
-                    new Color(1f, 0.93f, 0.66f, 0.85f * strength), 8,
-                    new Vector2(tileSize * 1.22f, tileSize * 0.46f), 0f);
-            }
+            float side = Scatter(cell, 30) < 0.5f ? -1f : 1f;
+            float drift = (Scatter(cell, 31) - 0.5f) * 0.05f;
 
-            for (int layer = 0; layer < 3; layer++)
-            {
-                // Back to front: tall and red, then orange, then short and yellow.
-                Color tint = layer == 0 ? new Color(0.86f, 0.17f, 0.05f, 0.92f) : layer == 1 ? fireOuter : fireInner;
-                float tall = layer == 0 ? 0.68f : layer == 1 ? 0.52f : 0.34f;
-
-                for (int tongue = 0; tongue < FireRow; tongue++)
-                {
-                    int key = layer * FireRow + tongue;
-                    float phase = Scatter(cell, 40 + key) * Mathf.PI * 2f;
-                    float flick = 0.5f + 0.5f * Mathf.Sin(time * (7f + Scatter(cell, 60 + key) * 7f) + phase);
-                    float lean = Mathf.Sin(time * 3.7f + phase) * 12f + (Scatter(cell, 100 + key) - 0.5f) * 14f;
-
-                    // Evenly along the tile and then shaken off the spot. Each layer is shifted
-                    // half a step against the one behind it, so a gap in one is a peak in the next.
-                    float along = (tongue + 0.5f + (layer % 2) * 0.5f - 0.25f
-                                   + (Scatter(cell, 50 + key) - 0.5f) * 0.7f) / FireRow - 0.5f;
-
-                    float height = tileSize * tall * (0.62f + Scatter(cell, 80 + key) * 0.38f)
-                                   * (0.78f + flick * 0.32f) * strength;
-                    float wide = tileSize * (0.27f + Scatter(cell, 120 + key) * 0.09f);
-
-                    PaintAt(overlayRoot, flameSprite, ref used,
-                        foot + new Vector3(along * tileSize * 0.90f, height * 0.42f, 0f), tint, 8 + (layer > 0 ? 1 : 0),
-                        new Vector2(wide, height), lean);
-                }
-            }
+            // The far one first and smaller: it is further off, and the near one overlaps it.
+            // Offset and length together keep the outermost tongue inside the tile's own edge.
+            PaintFireTrail(cell, 0, centre + new Vector3(-side * 0.10f + drift, 0.07f, 0f) * tileSize,
+                0.42f, 0.74f, strength, ref used);
+            PaintFireTrail(cell, FireKeys, centre + new Vector3(side * 0.10f - drift, -0.30f, 0f) * tileSize,
+                0.46f, 0.88f, strength, ref used);
 
             // Sparks going up off it. Each climbs on its own clock and is gone at the top.
             if (glowSprite == null) return;
             for (int spark = 0; spark < 3; spark++)
             {
                 float life = Mathf.Repeat(time * (0.55f + Scatter(cell, 90 + spark) * 0.35f) + Scatter(cell, 93 + spark), 1f);
-                Vector3 at = centre + new Vector3((Scatter(cell, 96 + spark) - 0.5f) * 0.8f
-                    + Mathf.Sin(time * 3f + spark) * 0.04f, -0.1f + life * 0.85f, 0f) * tileSize;
+                Vector3 at = centre + new Vector3((Scatter(cell, 96 + spark) - 0.5f) * 0.6f
+                    + Mathf.Sin(time * 3f + spark) * 0.04f, -0.15f + life * 0.62f, 0f) * tileSize;
 
                 PaintAt(overlayRoot, glowSprite, ref used, at,
                     new Color(fireInner.r, fireInner.g, fireInner.b, (1f - life) * 0.9f * strength), 9,
                     tileSize * 0.09f, 0f);
+            }
+        }
+
+        /// <summary>
+        /// One trail of fire, <paramref name="span"/> tiles long with its foot at
+        /// <paramref name="foot"/>: a white-hot bed along the ground and three banks of flame
+        /// standing on it, each lower and paler than the one behind - dark red tips at the back,
+        /// orange through the middle, yellow licking up off the bed.
+        ///
+        /// A body of fire rather than flames. It began as three tongues round the tile, and that
+        /// was a count of candles: what makes fire read as fire is that it is brightest and
+        /// unbroken at the bottom and only comes apart at the top. So the tongues are wide
+        /// enough to overlap into one mass and share a base. <paramref name="size"/> scales the
+        /// whole of it, and <paramref name="keys"/> is this trail's own run of scatter keys.
+        /// </summary>
+        void PaintFireTrail(int cell, int keys, Vector3 foot, float span, float size, float strength, ref int used)
+        {
+            float time = Time.time;
+
+            // The bed: flat and nearly white, under everything standing on it.
+            if (glowSprite != null)
+                PaintAt(overlayRoot, glowSprite, ref used, foot + new Vector3(0f, 0.07f * size, 0f) * tileSize,
+                    new Color(1f, 0.93f, 0.66f, 0.85f * strength), 8,
+                    new Vector2(tileSize * span * 1.30f, tileSize * 0.34f * size), 0f);
+
+            for (int layer = 0; layer < 3; layer++)
+            {
+                // Back to front: tall and red, then orange, then short and yellow.
+                Color tint = layer == 0 ? new Color(0.86f, 0.17f, 0.05f, 0.92f) : layer == 1 ? fireOuter : fireInner;
+                float tall = (layer == 0 ? 0.62f : layer == 1 ? 0.48f : 0.31f) * size;
+
+                for (int tongue = 0; tongue < FireRow; tongue++)
+                {
+                    int key = keys + layer * FireRow + tongue;
+                    float phase = Scatter(cell, 40 + key) * Mathf.PI * 2f;
+                    float flick = 0.5f + 0.5f * Mathf.Sin(time * (7f + Scatter(cell, 60 + key) * 7f) + phase);
+                    float lean = Mathf.Sin(time * 3.7f + phase) * 12f + (Scatter(cell, 100 + key) - 0.5f) * 14f;
+
+                    // Evenly along the trail and then shaken off the spot. Each layer is shifted
+                    // half a step against the one behind it, so a gap in one is a peak in the next.
+                    float along = (tongue + 0.5f + (layer % 2) * 0.5f - 0.25f
+                                   + (Scatter(cell, 50 + key) - 0.5f) * 0.7f) / FireRow - 0.5f;
+
+                    // Lower towards the ends, so a trail tapers out rather than stopping square.
+                    float taper = 1f - 0.45f * Mathf.Abs(along) * 2f;
+
+                    float height = tileSize * tall * taper * (0.62f + Scatter(cell, 80 + key) * 0.38f)
+                                   * (0.78f + flick * 0.32f) * strength;
+                    float wide = tileSize * (0.24f + Scatter(cell, 120 + key) * 0.08f) * size;
+
+                    PaintAt(overlayRoot, flameSprite, ref used,
+                        foot + new Vector3(along * tileSize * span, height * 0.42f, 0f), tint, 8 + (layer > 0 ? 1 : 0),
+                        new Vector2(wide, height), lean);
+                }
             }
         }
 
@@ -3085,6 +3319,12 @@ namespace TilesSkirmish
                 float hidden = Mathf.Lerp(1f, floor, cover);
 
                 float vanished = unit.Hidden ? vanishedAlpha : 1f;
+
+                // Out of hiding this turn: the figure comes up through the shadow as it lifts -
+                // from nothing for an onlooker, and from the faded piece its own player has been
+                // steering - rather than standing there whole with a cloud going off it.
+                float unveiled = UnveilProgress(match, i, playing);
+                if (unveiled < 1f) vanished = Mathf.Lerp(isLocal ? vanishedAlpha : 0f, 1f, unveiled);
 
                 // Struck, and - if this is the turn it fell - going down. Both wait for the beat
                 // the blows land on: nothing about a figure should say what is about to hit it.

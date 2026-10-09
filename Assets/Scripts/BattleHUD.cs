@@ -837,7 +837,7 @@ namespace TilesSkirmish
 
             inspectTerrainIcon.sprite = skill.Icon;
             inspectTerrainIcon.enabled = skill.Icon != null;
-            inspectTerrainText.text = Ink.Bold(skill.Name) + "   " + ReadyLabel(me, slot);
+            inspectTerrainText.text = Ink.Bold(skill.Name) + StatusGap + ReadyLabel(me, slot);
 
             // The figures above the rule, in the order every skill gives them, and the description
             // below it - the same two pieces the character sheet shows, so the lobby and the
@@ -867,7 +867,7 @@ namespace TilesSkirmish
 
             inspectTerrainIcon.sprite = def.PassiveIcon;
             inspectTerrainIcon.enabled = def.PassiveIcon != null;
-            inspectTerrainText.text = Ink.Bold(def.PassiveName) + "   " + Ink.Loud(Ink.Good, "passive");
+            inspectTerrainText.text = Ink.Bold(def.PassiveName) + StatusGap + Status(Ink.Loud(Ink.Good, "passive"));
 
             inspectTraitsText.text = Ink.Tint(Ink.Mute, "Nothing to cast - it is always in effect.");
 
@@ -1138,7 +1138,7 @@ namespace TilesSkirmish
                 lines += "\n" + Ink.Loud(Ink.Relic, left <= 1 ? "Relic - end this turn here"
                              : "Relic - in " + left + " turns")
                          + Ink.Tint(Ink.Mute, "  ·  ") + Ink.Loud(Ink.Good, "+" + match.relicHeal)
-                         + Ink.Tint(Ink.Mute, " health, skills ready");
+                         + Ink.Tint(Ink.Mute, " health, refresh skills CD");
             }
 
             FireState fire = match.Fog == null || match.Fog.IsVisible(cell) ? match.FireAt(cell) : null;
@@ -1148,7 +1148,7 @@ namespace TilesSkirmish
                 lines += "\n" + Ink.Loud(yours ? Ink.Warn : Ink.Bad, yours ? "Your fire" : "Burning")
                          + "  " + Glossary.Stat(Glossary.Damage, Ink.Bad, fire.Damage.ToString())
                          + Ink.Tint(Ink.Mute, yours ? " to enemies" : string.Empty)
-                         + Ink.Tint(Ink.Mute, "  ·  " + (fire.Turns <= 1 ? "last turn" : fire.Turns + " turns left"));
+                         + "  " + Glossary.Stat(Glossary.Duration, Ink.Cool, fire.Turns.ToString());
             }
 
             return lines;
@@ -1267,11 +1267,42 @@ namespace TilesSkirmish
             return ready ? Color.white : new Color(0.45f, 0.45f, 0.50f, 0.8f);
         }
 
+        /// <summary>
+        /// Whether the skill in a slot can be cast, beside its name in the inspector: "ready", or
+        /// "On CD: 2 [hourglass]" - that it is cooling, and the turns that has left to run.
+        ///
+        /// The hourglass and not the clock, on purpose. The clock on the line below is the
+        /// skill's cooldown, the figure that never changes; this is a wait already under way,
+        /// counted down like a fire's turns left, and the two side by side under one picture
+        /// would be two different numbers both labelled "cooldown". It read "ready in 2", which
+        /// named the state it was not in.
+        /// </summary>
         static string ReadyLabel(UnitState unit, int slot)
         {
             int left = unit.Cooldowns[slot];
-            return left > 0 ? Ink.Tint(Ink.Warn, "ready in " + left) : Ink.Loud(Ink.Good, "ready");
+            if (left <= 0) return Status(Ink.Loud(Ink.Good, "ready"));
+
+            return Status(Ink.Tint(Ink.Warn, "On CD: ") + Ink.Loud(Ink.Warn, left.ToString())
+                          + "<space=0.2em>" + Ink.Tint(Ink.Warn, Glossary.Icon(Glossary.Duration)));
         }
+
+        /// <summary>
+        /// The word beside a skill's or a passive's name in the inspector, set smaller than the
+        /// name and kept in one piece.
+        ///
+        /// Smaller because it has to fit: the name's line is 218 units and at the name's own
+        /// size "Scouting Bird   ready in 3" was already a line and a word, with the figure
+        /// wrapped down onto the row of icons underneath - true of the three longest skill
+        /// names, and nobody had cast them and then looked. In one piece so that a name too
+        /// long even for this takes the whole label to the next line and not its last word.
+        /// </summary>
+        static string Status(string label)
+        {
+            return "<size=70%><nobr>" + label + "</nobr></size>";
+        }
+
+        /// <summary>The space between a name and its <see cref="Status"/>. Two, not three: the line has none to spare.</summary>
+        const string StatusGap = "  ";
 
         /// <summary>
         /// The unit panel's skill row: art only, with the turns left painted over anything still
@@ -1364,8 +1395,14 @@ namespace TilesSkirmish
                 ? ((RectTransform)skillTiles[1].root.transform).anchoredPosition.x - first.anchoredPosition.x
                 : first.sizeDelta.x + 6f;
 
+            // Centred on the skills' row, not hung from its top edge: the skills are framed and a
+            // little larger in the unit panel, and the passive beside them is neither. The two
+            // share an anchor and a pivot, so half the difference in height, taken the way the
+            // pivot grows, is the whole correction - and nothing at all in the bar on a phone,
+            // where they are one size.
             var tile = (RectTransform)passiveTile.root.transform;
-            tile.anchoredPosition = first.anchoredPosition + new Vector2(pitch * def.SkillCount, 0f);
+            float drop = (first.rect.height - tile.rect.height) * (0.5f - first.pivot.y);
+            tile.anchoredPosition = first.anchoredPosition + new Vector2(pitch * def.SkillCount, drop);
 
             var panel = tile.parent as RectTransform;
             if (LayoutVariants.IsPortrait || panel == null) return;

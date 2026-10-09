@@ -110,6 +110,33 @@ namespace TilesSkirmish
             if (Phase == MatchPhase.Planning) SubmitOrder(type, cell);
         }
 
+        /// <summary>
+        /// Picks an order and rests the aiming cursor on a tile without committing it, as the
+        /// arrow keys would - so the aim overlay can be photographed on a tile of the caller's
+        /// choosing rather than wherever the mouse happens to be over the Game view.
+        /// </summary>
+        public void SimAim(OrderType type, int cell)
+        {
+            SelectOrderType(type);
+            if (!HighlightCells.Contains(cell)) return;
+
+            CursorCell = cell;
+            CursorShown = true;
+            hud.Refresh();
+            RenderNow();
+        }
+
+        /// <summary>
+        /// Brings the turn's deadline to now, on the host. With <see cref="planningSeconds"/>
+        /// raised to minutes a moment can be set up and photographed without the clock running
+        /// out under it, and this is what then lets the turn go without waiting those minutes.
+        /// </summary>
+        public void SimEndPlanning()
+        {
+            if (Phase == MatchPhase.Planning && Photon.Pun.PhotonNetwork.IsMasterClient)
+                nextDeadline = Photon.Pun.PhotonNetwork.ServerTimestamp;
+        }
+
         /// <summary>Resolves one turn. False once the match is over, with nothing left to resolve.</summary>
         public bool SimStep()
         {

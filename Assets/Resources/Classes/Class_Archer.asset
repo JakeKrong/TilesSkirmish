@@ -41,8 +41,8 @@ MonoBehaviour:
     Sound: 5
   - Name: Scouting Bird
     Kind: 4
-    Text: Sent out seen or not, it watches through woods and crags until it is struck
-      down.
+    Text: Grants vision around where it lands, through woods and crags, until it is
+      struck down.
     Range: 4
     Radius: 2
     Shape: 0

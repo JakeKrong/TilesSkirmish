@@ -195,7 +195,12 @@ namespace TilesSkirmish
                 case MapTheme.Fens:
                     ScatterBlobs(ref rng, TerrainType.Forest, Mathf.Max(2, area / 65), 3, 7);
                     ScatterBlobs(ref rng, TerrainType.Rock, Mathf.Max(1, area / 140), 2, 3);
-                    ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(7, area / 20), 6, 12);
+                    // As many ponds as ever, each a little shorter. At 6 to 12 tiles apiece two of
+                    // them joined often enough to wall the field off with one ford in it: one map
+                    // in seven made you walk a quarter further than the distance, the worst nearly
+                    // twice as far, and that read as a field you could not get across. The count
+                    // is what makes it the Fens; the length is what made it a maze.
+                    ScatterBlobs(ref rng, TerrainType.Water, Mathf.Max(7, area / 20), 5, 10);
                     ScatterBlobs(ref rng, TerrainType.Ruins, Mathf.Max(2, area / 60), 1, 4);
                     break;
 

@@ -25,7 +25,9 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   `MatchController.RunTurn`, the call a live match resolves through, and counts what came out:
   `MatchSim.FreeForAll(1000, 1, false)` for class shares, match length and where matches end,
   `MatchSim.Duels(150, 1, false)` for the pairings, `MatchSim.Fields(3000, true)` for what the map
-  recipes grow. A thousand free-for-alls take about ten seconds. **Measure before and after any
+  recipes grow and how far the ground makes you walk (the *detour* - a share of water says how much
+  there is, not whether it is four ponds or one wall). A thousand free-for-alls take about ten
+  seconds. **Measure before and after any
   change to a rule or a class number** - a balance edit with no table behind it is a guess, and the
   tables in SETUP.md's *Balance* section are what the next edit is compared against. Bots are not
   people; it compares two versions of a rule, it does not rank the classes.
@@ -270,7 +272,8 @@ the client that has to *receive* the schedule can still act on all of it.
 Class stats live in `Assets/Resources/Classes/Class_*.asset`, not in C#, and each client reads its
 own copy — treat a balance change as a version bump. Terrain is rebuilt locally by every client from
 a broadcast seed through an xorshift32 PRNG (**not** `System.Random`, whose output is not guaranteed
-stable across runtimes).
+stable across runtimes) — so **a change to a map recipe is a version bump too**, and a worse one to
+miss: two builds in one room would be standing on different maps.
 
 ## Conventions
 

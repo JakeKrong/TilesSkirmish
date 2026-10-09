@@ -792,7 +792,7 @@ changes is how much of each there is and how it is laid.
 | --- | --- | --- |
 | **The Marches** | 81% open, 8% woods, 4% crag, 4% water, 2% ruins | The one recipe the game used to have |
 | **The Deepwood** | 35% woods | Short sight, and cover on almost every line |
-| **The Fens** | 22% water | You can see across it and cannot cross it; the dry ground between is where everyone meets |
+| **The Fens** | 20% water | You can see across it and cannot cross it; the dry ground between is where everyone meets |
 | **The Broken Keep** | 8% crag, 6% ruins | A walled ruin round the middle, a gate in each side - the last rings are fought inside it |
 | **The Crags** | 20% crag | Ridges that stop a shot dead; few lines are clear |
 
@@ -807,7 +807,28 @@ picture, not to repaint the terrain.
 recipe rarely cut the board in two, so it was left to luck. The Fens and the Crags make islands
 routinely, so `BattleMap.Connect` now joins every stretch of walkable ground to the largest by the
 shortest way between them - water becomes a ford of open ground, crag a breach of ruins. Over
-3,000 maps, none left ground cut off, and the least walkable (a Fens) still had 136 of 196 tiles.
+3,000 maps, none left ground cut off, and the least walkable (a Crags) still had 139 of 196 tiles.
+
+**Connected is not the same as crossable.** A ford guarantees a way and says nothing of how long it
+is, and the Fens as first written grew maps that played as mazes: two ponds joined into a wall, one
+ford in it, and the mist coming. `MatchSim.Fields` measures that as the **detour** - steps by the
+shortest path over steps as the crow flies, between tiles five or more apart, so 1.00 is a field
+you cross in a straight line - and counts a map at 1.25 or more as *winding*. The Fens' ponds were
+cut from 6-12 tiles of drunkard's walk to 5-10, and their number left alone (nine): the count is
+what makes it the Fens, and the length is what made it a maze.
+
+| The Fens, 615 maps | Ponds of 6-12 | Ponds of 5-10 (now) |
+| --- | --- | --- |
+| Water | 22.3% | 19.6% |
+| Least walkable map | 136 tiles | 141 tiles |
+| Detour, mean | 1.15 | 1.10 |
+| Detour, worst map | 1.94 | 1.69 |
+| Winding maps | 13.8% | 6.0% |
+
+Fewer ponds of the old length was the other way to do it. Eight left more water and more winding
+maps than this (20.1%, 7.6%); seven went further than was asked (17.9%, 4.4%) and did it by
+thinning the ponds out. The Crags are now the more winding field, at 7.7% (mean 1.11, worst 1.75),
+and nobody has complained of them. Every other field is at 1.02 or under.
 
 **The Keep is the one field with a plan** (`RaiseKeep`): a square of crag three tiles out from the
 middle, a gate of ruins in each side, a cleared yard with rubble in it. The mist closes on the
@@ -815,15 +836,8 @@ middle, so a wall there changes what the end *is* - nothing is shot through it, 
 are settled at the gates and in the yard, at arm's length. About one stone in four is missing or
 fallen, because a keep with four doors is four tiles everybody knows to aim at.
 
-No field hands a class the match. Wins by field over 2,000 bot free-for-alls:
-
-| Field | Knight | Archer | Mage | Rogue |
-| --- | --- | --- | --- | --- |
-| The Marches | 27.5% | 26.9% | 21.9% | 22.7% |
-| The Deepwood | 30.5% | 27.6% | 21.4% | 20.2% |
-| The Fens | 26.4% | 23.3% | 24.3% | 25.2% |
-| The Broken Keep | 26.4% | 30.6% | 23.8% | 18.6% |
-| The Crags | 30.2% | 26.0% | 18.9% | 24.8% |
+No field hands a class the match - the wins by field are under [Balance](#balance), with the rest
+of what the bots measure.
 
 ## Relics
 
@@ -2646,16 +2660,19 @@ of a rule under one consistent kind of play. It does not rank the classes.
 
 Free-for-alls, one of each of the four, two thousand matches a side:
 
-| | 0.4.0 | This build (0.5.0) |
+| | 0.4.0 | This build (0.5.1) |
 | --- | --- | --- |
-| Knight wins | 27.4% | 30.5% |
-| Archer wins | 29.9% | 21.0% |
-| Mage wins | 14.5% | 23.7% |
-| Rogue wins | 14.8% | 14.3% |
-| Nobody left standing | 13.5% | 10.7% |
-| Match length, turns | 25.1 | 25.3 |
+| Knight wins | 27.4% | 31.2% |
+| Archer wins | 29.9% | 21.1% |
+| Mage wins | 14.5% | 23.4% |
+| Rogue wins | 14.8% | 14.5% |
+| Nobody left standing | 13.5% | 9.9% |
+| Match length, turns | 25.1 | 25.4 |
 | First fall, turn | about 12 | 13.4 |
 | Ended before the last three rings | 15% | 16% |
+
+**0.5.1 is 0.5.0 with shorter ponds in the Fens** - a different map from the same seed, which is
+why it is a different version: two builds in one hall would be standing on different ground.
 
 **What this build has over 0.4.0 is relics, the five battlefields, burning ground and Riposte, and
 two fixes to the bots. Every class number is 0.4.0's.** The fire is what moved the Mage; nothing
@@ -2667,23 +2684,35 @@ By battlefield, the same two thousand:
 
 | Field | Knight | Archer | Mage | Rogue |
 | --- | --- | --- | --- | --- |
-| The Marches | 29.3% | 24.5% | 20.8% | 13.1% |
-| The Deepwood | 37.6% | 17.4% | 19.0% | 10.7% |
-| The Fens | 25.5% | 21.6% | 26.4% | 17.8% |
-| The Broken Keep | 31.2% | 23.0% | 25.7% | 9.9% |
-| The Crags | 28.5% | 18.7% | 26.5% | 19.4% |
+| The Marches | 30.1% | 23.7% | 20.5% | 13.6% |
+| The Deepwood | 36.7% | 18.1% | 18.8% | 11.4% |
+| The Fens | 28.1% | 22.4% | 25.7% | 18.0% |
+| The Broken Keep | 33.2% | 22.5% | 25.1% | 9.7% |
+| The Crags | 27.8% | 19.2% | 26.8% | 19.2% |
 
-With the Warlock as a fifth: Knight 27.0%, Mage 19.7%, Archer 16.8%, Rogue 12.9%, Warlock 12.2%.
+**Shortening the Fens' ponds moved no class.** On the same two thousand seeds its row was 26.9%,
+21.4%, 26.0%, 17.3% before and is the one above after; a match there runs half a turn longer (23.3
+to 23.8) and fewer end with nobody standing. The other four rows are the same matches to the
+decimal, as they should be - a recipe is only read on its own field. See
+[Battlefields](#battlefields) for what the change was for, which was the walking and not the wins.
+
+With the Warlock as a fifth: Knight 27.0%, Mage 19.7%, Archer 16.8%, Rogue 12.9%, Warlock 12.2%
+(measured before the Fens changed, and not again).
 
 The duels - the row's share of matches with a winner:
 
 | | Knight | Archer | Mage | Rogue | Warlock |
 | --- | --- | --- | --- | --- | --- |
-| Knight | - | 66% | 25% | 74% | 88% |
-| Archer | 34% | - | 51% | 20% | 46% |
-| Mage | 75% | 49% | - | 60% | 65% |
-| Rogue | 26% | 80% | 40% | - | 77% |
-| Warlock | 12% | 54% | 35% | 23% | - |
+| Knight | - | 68% | 23% | 75% | 84% |
+| Archer | 32% | - | 47% | 18% | 46% |
+| Mage | 77% | 53% | - | 56% | 63% |
+| Rogue | 25% | 82% | 44% | - | 78% |
+| Warlock | 16% | 54% | 37% | 22% | - |
+
+That table is from after the Fens changed. Before it the Knight's row read 66, 25, 74, 88, and the
+largest move anywhere is four points (Archer against Mage, 51 to 47; Mage against Rogue, 60 to 56).
+About thirty of a pairing's 150 matches are fought in the Fens, so four points is six of those
+going the other way on a different map - not a finding about either class.
 
 The two bot fixes are worth two or three points a class: with both switched off the same matches
 come out Knight 33.0%, Mage 20.4%, Archer 19.9%, Rogue 16.8%. See [Bots](#bots) for what they are.

@@ -37,6 +37,16 @@ Android keeps the app below the cutout, so every screen is clear of it without a
 cutouts exist. The Device Simulator does not apply this Android setting, so it still shows the top
 row under the notch.
 
+**A phone runs at sixty frames a second** (`ScreenSetup.PhoneFrameRate`). Nothing used to ask, and
+what Unity gives a phone that does not ask is thirty, to save battery - it ignores the quality
+level's vSync there, so the *Medium* level Android builds with made no difference. Thirty shows on
+a camera that follows a fighter and on a playback of a second and a bit. Sixty rather than the
+screen's own rate, because the board redraws every frame and a 120Hz phone would spend the battery
+twice over on a turn-based game. It is set for Android and iOS players only, by a compile-time
+test: `Application.isMobilePlatform` is also true for the web build opened in a phone's browser, and
+a web build given any target but the default is taken off `requestAnimationFrame` and put on a
+timer. The desktop and web builds already follow the display, and are not touched.
+
 ### Regenerating the art
 
 **TilesSkirmish > Regenerate Art and Audio** repaints the procedural sprites in `Assets/Art` and

@@ -730,7 +730,11 @@ namespace TilesSkirmish
                 HideSkillTiles();
 
                 SetOrderButtons(false);
-                orderHintText.text = string.Empty;
+
+                // The fallen watch the same clock, and it drops for them too.
+                orderHintText.text = match.CalledEarly && !resolving
+                    ? Ink.Tint(Ink.Mute, "Every order is in.")
+                    : string.Empty;
             }
             else
             {
@@ -764,9 +768,17 @@ namespace TilesSkirmish
                 else if (match.OrderLocked)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Order set: ")
                                          + Ink.Loud(Ink.Good, OrderName(def, match.PendingType))
-                                         + Ink.Tint(Ink.Mute, compact
-                                             ? ". Pick again to change it."
-                                             : ".  Waiting for the turn - pick again to change it.");
+                                         // Called early, this is the one line that says why the
+                                         // clock has just dropped to a second. The narrow row has
+                                         // room for that or for how to change an order, and how to
+                                         // change one was on it until a moment ago.
+                                         + (match.CalledEarly
+                                             ? Ink.Tint(Ink.Mute, compact ? ". " : ".  ")
+                                               + Ink.Tint(Ink.Warn, "Every order is in")
+                                               + Ink.Tint(Ink.Mute, compact ? "." : " - pick again to change it.")
+                                             : Ink.Tint(Ink.Mute, compact
+                                                 ? ". Pick again to change it."
+                                                 : ".  Waiting for the turn - pick again to change it."));
                 else if (match.HighlightCells.Count > 0)
                     orderHintText.text = Ink.Tint(Ink.Mute, "Aiming ")
                                          + Ink.Loud(Ink.Warn, OrderName(def, match.PendingType))

@@ -43,6 +43,10 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   `planningSeconds = 600` before `RequestStart()`, aim with `SimAim(order, cell)` - which rests
   the cursor on a tile without committing - and let the turn go with `SimEndPlanning()`. An aim or
   a pop-up raised and photographed in the same snippet is in the picture.
+  An order that is *given* (`SimOrder`) lets the turn go by itself a second later: yours is the
+  only order a room of bots waits for, so the turn is called early. Set `allInSeconds` long as
+  well to hold that second, or to 0 to switch the rule off. To make a bot strike on a chosen turn,
+  stand it beside you and write your own `Hp` low - at full health it sidesteps as often as not.
   **To look at the portrait layout**, make the Game view a phone before entering play mode -
   `PlayModeWindow.SetCustomRenderingResolution(1080, 2400, "Phone")`, and `1080, 1920` for the
   shortest one - and put it back to `1920, 1080` afterwards; it is the owner's Game view.
@@ -271,6 +275,13 @@ still in flight, and schedules playback to begin that long in the future. The tw
 — input closes exactly when the clock does, which is what makes the grace a network allowance
 rather than extra thinking time. Anything scheduled off this deadline has the same trap: ask whether
 the client that has to *receive* the schedule can still act on all of it.
+
+**A turn ends sooner by moving that deadline, never by resolving ahead of it.** With every order in,
+`CallTheTurnEarly` stamps a nearer deadline and tells the room (`NetEvent.TurnCalledEarly`, which
+names its turn so a stale one cannot close the next window). Resolving on the spot is less code and
+breaks two things at once: the result lands on clients still counting down, and whoever committed
+last locks everyone else's order, which the bar says can be changed until the clock runs out. The
+deadline only ever moves nearer.
 
 Class stats live in `Assets/Resources/Classes/Class_*.asset`, not in C#, and each client reads its
 own copy — treat a balance change as a version bump. Terrain is rebuilt locally by every client from

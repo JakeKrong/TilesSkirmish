@@ -76,6 +76,9 @@ unit panel, which already show the art, the cooldown and the key.
 | **Skill R** | A second ability, if the class has one. Its tile is hidden if it does not. |
 | **Hold** | Recover 2 HP. |
 
+The turn does not sit out its clock once everybody has chosen: with every order in, the clock drops
+to a second and the turn goes. See [When every order is in](#when-every-order-is-in).
+
 Resolution order is fixed: guards → movement → attacks and blasts → shoves → burning ground →
 zone damage → deaths → scouts → the relic. Damage is pooled and applied at the end, so a
 unit that dies this turn still lands its blow. Birds are placed last so a scout cast into a tile
@@ -1222,7 +1225,8 @@ xorshift32 PRNG (not `System.Random`) so the map is byte-identical everywhere.
 ## Knobs
 
 - Turn length, map size, zone pacing and the final safe radius (`finalZoneRadius`) → the **Match**
-  object in the Game scene. `botsOnlyPlanningSeconds` is the shorter window once only bots stand.
+  object in the Game scene. `botsOnlyPlanningSeconds` is the shorter window once only bots stand,
+  and `allInSeconds` is what the clock drops to once every order is in (0 leaves it alone).
 - How often a relic can be taken, how far ahead it is foretold and what it gives (`relicEveryTurns`,
   `relicWarmTurns`, `relicHeal` - 0 for the first fields none) → the **Match** object too. The
   lobby's guide quotes them from its own copy.
@@ -2118,6 +2122,54 @@ who had fallen and were watching it finish. It is a dark pill rather than bare t
 over the board's top row. Built by `Rebuild Unit Panel` (`BotsNotice`), shown by
 `BattleHUD.UpdateBotsNotice`.
 
+### When every order is in
+
+Once everyone a person is steering has given an order, the clock drops to `allInSeconds` (1s) and
+the turn resolves when that runs out. Five seconds is sized for the hardest decision of a match and
+most turns do not hold one: against a hall of bots, everything after your own click was a wait on
+a clock nobody was using.
+
+**The deadline is moved; the turn is not resolved ahead of it.** `MatchController.CallTheTurnEarly`
+stamps a new `nextDeadline` on the host and sends it to the room as `NetEvent.TurnCalledEarly`,
+and everything downstream of the deadline goes on exactly as it did - input closes when the clock
+does, the host listens one [allowance](#one-latency-allowance-budgeted-at-both-ends) past it, and
+`WatchTheHost` measures a stalled host from it. Resolving on the spot would have been less code and
+wrong twice over:
+
+- Every client derives its clock from the deadline, so a result that arrived ahead of it would
+  land on screens still counting down - input cut off mid-aim, with nothing having said why.
+- An order can be given again until the clock runs out, and the order bar says so. Resolved the
+  instant the last order landed, whoever committed last would lock everybody else's in. The second
+  that is left is the same second for everyone.
+
+| | Rule |
+| --- | --- |
+| Waited for | every living fighter with a person behind it who is still in the room |
+| Not waited for | bots, who choose as the turn resolves; the fallen; and anyone who has walked out, whose fighter falls at the resolve anyway |
+| Only bots standing | never called early - that turn has `botsOnlyPlanningSeconds`, and it is that knob's to set |
+| Less than `allInSeconds` left already | nothing happens. The clock is only ever moved nearer |
+| An order changed inside the second | stands, and does not win the window back - or one player picking again and again could hold the turn open |
+| The turn after a host takeover | the new host holds only its own order, so it is called early only if the others give theirs again |
+
+It is asked every frame on the host rather than as each order arrives (`EveryOrderIsIn`), for the
+reason `KeepTheDoor` is: an order landing is one of the moments that can settle it, somebody
+leaving the room is another, and that list is the kind that grows.
+
+**The event names its turn.** It carries the turn number beside the deadline, and a client applies
+it only while planning that turn. The room can change hands between its being sent and its
+landing, and a deadline from the turn before, applied to the one after, would close a planning
+window that had only just opened.
+
+**The screen says so**, for the reason it says when only bots are left - a clock that jumps without
+a word reads as the game having broken. The order hint becomes *"Order set: Hold. Every order is
+in - pick again to change it."*, a phone's narrower row drops the second half, and the fallen, whose
+hint is otherwise empty, are told *"Every order is in."* The timer bar is still measured against
+the whole window, so it drops to a fifth and drains from there.
+
+Nothing about it is in the turn payload, so a client on the build before simply has the result
+arrive while its clock still shows time, and a host on the build before never calls a turn early.
+The board cannot disagree either way - only that second of the clock.
+
 ## Tile inspector
 
 The panel under your unit describes whatever the pointer is over - or, while aiming by keyboard,
@@ -2781,7 +2833,10 @@ takes to run, so anything that only exists for a third of a second - which is ev
 board - could otherwise only be caught by luck. For a moment that has to be *held* rather than
 caught - an aim, a pop-up - raise `planningSeconds` to minutes before the muster, put the cursor
 where it is wanted with `SimAim(order, cell)`, and let the turn go with `SimEndPlanning()` when
-the photograph is taken. A change of text or layout has to be looked at this way: the How to Play
+the photograph is taken. An order that is *given* (`SimOrder`) no longer needs letting go: yours is
+the only order a room of bots waits for, so the turn is [called early](#when-every-order-is-in) and
+resolves a second later - raise `allInSeconds` as well to hold that second open. A change of text
+or layout has to be looked at this way: the How to Play
 pages do not shrink their text, and two of them ran on under the page buttons before anyone opened
 them.
 

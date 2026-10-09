@@ -38,6 +38,12 @@ namespace TilesSkirmish
                  "choose a first move went mostly on the first two.")]
         public float openingGraceSeconds = 2f;
 
+        [Tooltip("What is left on the clock once everyone a person is steering has given an order. " +
+                 "A window nobody is using was the longest part of most turns. The second that " +
+                 "remains is for changing your mind - an order can be given again until the clock " +
+                 "runs out - and it only ever shortens a turn. 0 leaves the clock alone.")]
+        public float allInSeconds = 1f;
+
         public float resolveSeconds = 1.15f;
         public float warnAtSeconds = 2f;
         public int zoneShrinkEveryTurns = 3;
@@ -308,6 +314,13 @@ namespace TilesSkirmish
 
         /// <summary>Absolute Photon ServerTimestamp (ms) at which the next turn resolves.</summary>
         int nextDeadline;
+
+        /// <summary>
+        /// The turn being planned was called early: every order was in, and the clock was cut to
+        /// <see cref="allInSeconds"/>. The HUD says so, for the reason it says when only bots are
+        /// left - a clock that jumps without a word reads as the game having broken.
+        /// </summary>
+        public bool CalledEarly { get; private set; }
 
         /// <summary>Set once per stall so the room asks to take over once, not once a frame.</summary>
         bool takeoverAsked;
@@ -638,9 +651,79 @@ namespace TilesSkirmish
 
             Redraw();
 
-            if (PhotonNetwork.IsMasterClient && msLeft <= -latencyAllowanceMs) ResolveTurn();
+            if (PhotonNetwork.IsMasterClient)
+            {
+                CallTheTurnEarly(msLeft);
+                if (msLeft <= -latencyAllowanceMs) ResolveTurn();
+            }
 
             WatchTheHost();
+        }
+
+        /// <summary>
+        /// Cuts the planning window to <see cref="allInSeconds"/> once nobody is still choosing.
+        /// Host only.
+        ///
+        /// The deadline is moved rather than the turn resolved on the spot, and both halves of
+        /// that matter. Every client derives its clock from the deadline, so a turn resolved
+        /// ahead of it would arrive on screens still counting down - input cut off mid-aim, with
+        /// nothing having said why. And an order can be given again until the clock runs out, so
+        /// resolving the instant the last one landed would let whoever committed last lock
+        /// everybody else's in. The second that is left is the same second for everyone, and the
+        /// host still listens one allowance past it, exactly as it does past a full window.
+        ///
+        /// Asked every frame rather than as each order arrives, for the reason KeepTheDoor is: an
+        /// order landing is one of the moments that can settle it, someone walking out of the
+        /// room is another, and the list is the kind that grows.
+        ///
+        /// It only ever moves the deadline nearer. An order changed inside the second does not
+        /// win the window back, or one player picking again and again could hold the turn open.
+        /// </summary>
+        void CallTheTurnEarly(int msLeft)
+        {
+            int allInMs = Mathf.RoundToInt(allInSeconds * 1000f);
+            if (CalledEarly || allInMs <= 0 || msLeft <= allInMs) return;
+
+            // Stamped from the server's clock, like every deadline - see ClockReady.
+            if (!ClockReady || !EveryOrderIsIn()) return;
+
+            CalledEarly = true;
+            nextDeadline = PhotonNetwork.ServerTimestamp + allInMs;
+
+            PhotonNetwork.RaiseEvent(NetEvent.TurnCalledEarly, new object[] { TurnNumber, nextDeadline },
+                new RaiseEventOptions { Receivers = ReceiverGroup.Others }, SendOptions.SendReliable);
+
+            hud.Refresh();
+        }
+
+        /// <summary>
+        /// Whether everyone a person is steering has given an order this turn.
+        ///
+        /// Bots are not waited for - they choose as the turn resolves - and neither are the
+        /// fallen, who have nothing to give. Someone who has walked out of the room is not waited
+        /// for either: their fighter falls at the resolve (<see cref="DropDepartedPlayers"/>), and
+        /// a window held open for an order that cannot come is the wait this exists to remove.
+        ///
+        /// False with no person standing at all. That turn already has its own short window
+        /// (<see cref="botsOnlyPlanningSeconds"/>), and it is that knob's to set.
+        ///
+        /// Read off <see cref="submittedOrders"/>, which only the host fills - and which a host
+        /// that has just taken the room over holds only its own order in, so the turn after a
+        /// takeover is called early only if the orders are given again.
+        /// </summary>
+        bool EveryOrderIsIn()
+        {
+            bool anyone = false;
+            for (int i = 0; i < Units.Count; i++)
+            {
+                int actor = Units[i].ActorNumber;
+                if (!Units[i].Alive || BotRoster.IsBot(actor)) continue;
+
+                anyone = true;
+                if (PhotonNetwork.CurrentRoom.GetPlayer(actor) == null) continue;
+                if (!submittedOrders.ContainsKey(actor)) return false;
+            }
+            return anyone;
         }
 
         /// <summary>
@@ -1717,6 +1800,22 @@ namespace TilesSkirmish
                     }
                     break;
 
+                case NetEvent.TurnCalledEarly:
+                {
+                    // The turn it was called on travels with it, and only that turn is cut short.
+                    // The room can change hands between this being sent and its landing, and a
+                    // deadline from the turn before, applied to the one after, would close a
+                    // planning window that had only just opened.
+                    var data = (object[])photonEvent.CustomData;
+                    if (Phase == MatchPhase.Planning && (int)data[0] == TurnNumber)
+                    {
+                        nextDeadline = (int)data[1];
+                        CalledEarly = true;
+                        hud.Refresh();
+                    }
+                    break;
+                }
+
                 case NetEvent.TurnResult:
                     ApplyTurnResult((object[])photonEvent.CustomData);
                     break;
@@ -2050,6 +2149,7 @@ namespace TilesSkirmish
             TurnMarks = null;
 
             submittedOrders.Clear();
+            CalledEarly = false;
             bots.Forget();
             HitCells.Clear();
             HighlightCells.Clear();
@@ -4068,6 +4168,7 @@ namespace TilesSkirmish
             Log = ReadLog(log);
 
             submittedOrders.Clear();
+            CalledEarly = false;
             HighlightCells.Clear();
             CursorCell = -1;
             CursorShown = false;

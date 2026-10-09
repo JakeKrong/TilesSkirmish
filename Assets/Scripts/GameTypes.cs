@@ -526,6 +526,9 @@ namespace TilesSkirmish
         public const byte SubmitOrder = 13;
         public const byte TurnResult = 14;
         public const byte MatchOver = 15;
+
+        /// <summary>Every order is in and the host has cut the planning window short: the turn it is for, and its new deadline.</summary>
+        public const byte TurnCalledEarly = 16;
     }
 
     public struct Order

@@ -155,6 +155,7 @@ MonoBehaviour:
   planningSeconds: 5
   botsOnlyPlanningSeconds: 1
   openingGraceSeconds: 2
+  allInSeconds: 1
   resolveSeconds: 1.15
   warnAtSeconds: 2
   zoneShrinkEveryTurns: 3

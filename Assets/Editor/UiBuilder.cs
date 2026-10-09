@@ -1394,6 +1394,11 @@ public static partial class UiBuilder
             RectTransform value = Place(row, names[i] + "Value", valueX[i], -1f, valueW[i], 22f,
                 topLeft, topLeft);
             Label(value, body, 16, "", TextAlignmentOptions.Left, StatInk);
+
+            // A figure never breaks. These boxes are cut close on purpose, and a number a hair
+            // too long for one wrapped at its stroke - "20" over "/20" - where running a unit
+            // past the box would not have shown at all.
+            value.GetComponent<TMP_Text>().textWrappingMode = TextWrappingModes.NoWrap;
         }
 
         row.gameObject.SetActive(false);

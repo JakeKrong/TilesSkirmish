@@ -360,6 +360,12 @@ public static class MatchSim
     /// battlefield comes up, how much of it is each kind of ground, the least walkable map of
     /// each, and how many left ground cut off from the rest (which must be none). With
     /// <paramref name="samples"/>, one map of each drawn in letters.
+    ///
+    /// **The detour is how far the ground makes you walk**: steps by the shortest path over
+    /// steps as the crow flies, between tiles five or more apart. 1.00 is a field you cross in
+    /// a straight line. A share of water says how much there is; this says what it does, which
+    /// is the thing a player means by "cannot get anywhere" - a fifth of a board in water can
+    /// be four ponds or one wall with a single ford in it.
     /// </summary>
     public static string Fields(int seeds, bool samples)
     {
@@ -369,6 +375,9 @@ public static class MatchSim
         var share = new long[themes, 5];
         var cutOff = new int[themes];
         var fewest = new int[themes];
+        var detour = new double[themes];
+        var worstDetour = new float[themes];
+        var winding = new int[themes];
         var sample = new string[themes];
         var reach = new List<int>();
         for (int t = 0; t < themes; t++) fewest[t] = int.MaxValue;
@@ -392,6 +401,11 @@ public static class MatchSim
             map.ReachableCells(first, map.CellCount, reach);
             if (reach.Count + 1 != walkable) cutOff[t]++;
 
+            float walk = Detour(map);
+            detour[t] += walk;
+            worstDetour[t] = Mathf.Max(worstDetour[t], walk);
+            if (walk >= WindingDetour) winding[t]++;
+
             if (samples && sample[t] == null) sample[t] = Draw(map);
         }
 
@@ -403,13 +417,73 @@ public static class MatchSim
             for (int k = 0; k < kinds.Length; k++)
                 sb.Append(kinds[k]).Append(' ')
                   .Append((100f * share[t, k] / Mathf.Max(1, maps[t] * size * size)).ToString("0.0")).Append("%  ");
-            sb.Append("fewest walkable ").Append(fewest[t]).Append("  cut off ").Append(cutOff[t]).Append('\n');
+            sb.Append("fewest walkable ").Append(fewest[t])
+              .Append("  detour ").Append((detour[t] / Mathf.Max(1, maps[t])).ToString("0.00"))
+              .Append(" (worst ").Append(worstDetour[t].ToString("0.00"))
+              .Append(", ").Append((100f * winding[t] / Mathf.Max(1, maps[t])).ToString("0.0")).Append("% winding)")
+              .Append("  cut off ").Append(cutOff[t]).Append('\n');
             if (samples) sb.Append(sample[t]).Append('\n');
         }
 
         string report = sb.ToString();
         Debug.Log(report);
         return report;
+    }
+
+    /// <summary>A map whose paths run this much longer than its distances counts as winding.</summary>
+    const float WindingDetour = 1.25f;
+
+    /// <summary>
+    /// Steps walked over steps flown, summed over every pair of walkable tiles five or more
+    /// apart - nearer than that and one pond in the way doubles the figure. From every third
+    /// tile rather than all of them: a third of the pairs say the same thing in a third of the
+    /// time.
+    /// </summary>
+    static float Detour(BattleMap map)
+    {
+        var steps = new int[map.CellCount];
+        var queue = new Queue<int>();
+        long walked = 0, flown = 0;
+
+        for (int from = 0; from < map.CellCount; from += 3)
+        {
+            if (!map.IsPassable(from)) continue;
+
+            for (int i = 0; i < steps.Length; i++) steps[i] = -1;
+            steps[from] = 0;
+            queue.Clear();
+            queue.Enqueue(from);
+
+            while (queue.Count > 0)
+            {
+                int at = queue.Dequeue();
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int x = map.X(at) + dx, y = map.Y(at) + dy;
+                        if ((dx == 0 && dy == 0) || !map.InBounds(x, y)) continue;
+
+                        int next = map.Index(x, y);
+                        if (steps[next] >= 0 || !map.IsPassable(next)) continue;
+
+                        steps[next] = steps[at] + 1;
+                        queue.Enqueue(next);
+                    }
+            }
+
+            for (int to = 0; to < map.CellCount; to++)
+            {
+                if (steps[to] < 0) continue;
+
+                int straight = Mathf.Max(Mathf.Abs(map.X(from) - map.X(to)), Mathf.Abs(map.Y(from) - map.Y(to)));
+                if (straight < 5) continue;
+
+                walked += steps[to];
+                flown += straight;
+            }
+        }
+
+        return flown == 0 ? 1f : walked / (float)flown;
     }
 
     /// <summary>A map in letters, top row first: . open, f woods, # crag, ~ water, r ruins.</summary>

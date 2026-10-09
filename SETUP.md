@@ -37,6 +37,16 @@ Android keeps the app below the cutout, so every screen is clear of it without a
 cutouts exist. The Device Simulator does not apply this Android setting, so it still shows the top
 row under the notch.
 
+**A phone runs at sixty frames a second** (`ScreenSetup.PhoneFrameRate`). Nothing used to ask, and
+what Unity gives a phone that does not ask is thirty, to save battery - it ignores the quality
+level's vSync there, so the *Medium* level Android builds with made no difference. Thirty shows on
+a camera that follows a fighter and on a playback of a second and a bit. Sixty rather than the
+screen's own rate, because the board redraws every frame and a 120Hz phone would spend the battery
+twice over on a turn-based game. It is set for Android and iOS players only, by a compile-time
+test: `Application.isMobilePlatform` is also true for the web build opened in a phone's browser, and
+a web build given any target but the default is taken off `requestAnimationFrame` and put on a
+timer. The desktop and web builds already follow the display, and are not touched.
+
 ### Regenerating the art
 
 **TilesSkirmish > Regenerate Art and Audio** repaints the procedural sprites in `Assets/Art` and
@@ -792,7 +802,7 @@ changes is how much of each there is and how it is laid.
 | --- | --- | --- |
 | **The Marches** | 81% open, 8% woods, 4% crag, 4% water, 2% ruins | The one recipe the game used to have |
 | **The Deepwood** | 35% woods | Short sight, and cover on almost every line |
-| **The Fens** | 22% water | You can see across it and cannot cross it; the dry ground between is where everyone meets |
+| **The Fens** | 20% water | You can see across it and cannot cross it; the dry ground between is where everyone meets |
 | **The Broken Keep** | 8% crag, 6% ruins | A walled ruin round the middle, a gate in each side - the last rings are fought inside it |
 | **The Crags** | 20% crag | Ridges that stop a shot dead; few lines are clear |
 
@@ -807,7 +817,28 @@ picture, not to repaint the terrain.
 recipe rarely cut the board in two, so it was left to luck. The Fens and the Crags make islands
 routinely, so `BattleMap.Connect` now joins every stretch of walkable ground to the largest by the
 shortest way between them - water becomes a ford of open ground, crag a breach of ruins. Over
-3,000 maps, none left ground cut off, and the least walkable (a Fens) still had 136 of 196 tiles.
+3,000 maps, none left ground cut off, and the least walkable (a Crags) still had 139 of 196 tiles.
+
+**Connected is not the same as crossable.** A ford guarantees a way and says nothing of how long it
+is, and the Fens as first written grew maps that played as mazes: two ponds joined into a wall, one
+ford in it, and the mist coming. `MatchSim.Fields` measures that as the **detour** - steps by the
+shortest path over steps as the crow flies, between tiles five or more apart, so 1.00 is a field
+you cross in a straight line - and counts a map at 1.25 or more as *winding*. The Fens' ponds were
+cut from 6-12 tiles of drunkard's walk to 5-10, and their number left alone (nine): the count is
+what makes it the Fens, and the length is what made it a maze.
+
+| The Fens, 615 maps | Ponds of 6-12 | Ponds of 5-10 (now) |
+| --- | --- | --- |
+| Water | 22.3% | 19.6% |
+| Least walkable map | 136 tiles | 141 tiles |
+| Detour, mean | 1.15 | 1.10 |
+| Detour, worst map | 1.94 | 1.69 |
+| Winding maps | 13.8% | 6.0% |
+
+Fewer ponds of the old length was the other way to do it. Eight left more water and more winding
+maps than this (20.1%, 7.6%); seven went further than was asked (17.9%, 4.4%) and did it by
+thinning the ponds out. The Crags are now the more winding field, at 7.7% (mean 1.11, worst 1.75),
+and nobody has complained of them. Every other field is at 1.02 or under.
 
 **The Keep is the one field with a plan** (`RaiseKeep`): a square of crag three tiles out from the
 middle, a gate of ruins in each side, a cleared yard with rubble in it. The mist closes on the
@@ -815,15 +846,8 @@ middle, so a wall there changes what the end *is* - nothing is shot through it, 
 are settled at the gates and in the yard, at arm's length. About one stone in four is missing or
 fallen, because a keep with four doors is four tiles everybody knows to aim at.
 
-No field hands a class the match. Wins by field over 2,000 bot free-for-alls:
-
-| Field | Knight | Archer | Mage | Rogue |
-| --- | --- | --- | --- | --- |
-| The Marches | 27.5% | 26.9% | 21.9% | 22.7% |
-| The Deepwood | 30.5% | 27.6% | 21.4% | 20.2% |
-| The Fens | 26.4% | 23.3% | 24.3% | 25.2% |
-| The Broken Keep | 26.4% | 30.6% | 23.8% | 18.6% |
-| The Crags | 30.2% | 26.0% | 18.9% | 24.8% |
+No field hands a class the match - the wins by field are under [Balance](#balance), with the rest
+of what the bots measure.
 
 ## Relics
 
@@ -2033,6 +2057,46 @@ extra time on the first round"* - sometimes being whenever the last match had go
 Anything else `BeginMatch` reads off `Units` has the same trap, for the reason `BroadcastState`
 already sends no marks or tallies on turn 0.
 
+### The muster waits for the clock
+
+**For the first second in a room there is no server clock to read.** Every room is a fresh
+connection to a game server, and `PhotonNetwork.ServerTimestamp` is zero until that server's
+timestamp has come back over it - one round trip on UDP, and on a WebSocket (the web build, and the
+editor while its build target is WebGL) whenever the next ping carries it. Traced in the editor from
+the moment of joining:
+
+| | Before | Now |
+| --- | --- | --- |
+| The hall is on screen, its button live | 602ms, clock 0 | 422ms, clock 0 |
+| *Call the Muster* pressed at once | deadline stamped `0 + 7000` | muster owed; the hall says *"The muster is called..."* |
+| The server's clock arrives | 917ms, reading 1,243,157,079 | 930ms |
+| | turn 0 is a billion ms overdue and resolves on the spot | the muster is called, 7ms later |
+| The first turn resolves | 1.1s after joining, nobody having moved | about 7.2s after the muster: the opening window and one allowance |
+
+That is the report *"entering the hall and quickly pressing start, the timer sometimes goes up to an
+absurd amount"*. Whether the opening turn came out a billion milliseconds overdue or weeks away
+depended on the sign of that server's tick count, which wraps every 49 days - so one server skipped
+the first turn and another showed a countdown in the millions of seconds, and *sometimes* was
+whichever the room landed on, and whether the button was pressed inside the gap. The trace is the
+first of those. The second is the same subtraction against a server whose count has gone negative,
+and was not caught in the act.
+
+`MatchController.ClockReady` is the test - offline, or a timestamp that is not zero - and it is
+asked at both ends:
+
+- **The host does not stamp a deadline without a clock.** `BeginMatch` called too early sets
+  `MusterOwed` and returns; `Update` calls it the frame the clock can be read, having checked again
+  that this is still the host and there are still two to fight. The hall's button goes quiet and
+  its hint says the muster was heard, or the wait reads as a press that missed.
+- **Nobody derives a countdown without one.** `MsUntilDeadline` holds the phase at its start - a
+  full window, or a playback not yet begun - until the clock arrives, then snaps to the true time.
+  That is the client who walked in a moment before somebody else called the muster. It matters
+  beyond the readout: a deadline that looks long past is exactly what `WatchTheHost` takes a dead
+  host for, and a client with no clock would have asked for the room.
+
+Anything new that stamps or reads the deadline goes through those two, never `ServerTimestamp`
+directly.
+
 ### When only bots are left
 
 Once every unit still standing is a bot, the planning window drops from `planningSeconds` to
@@ -2606,16 +2670,19 @@ of a rule under one consistent kind of play. It does not rank the classes.
 
 Free-for-alls, one of each of the four, two thousand matches a side:
 
-| | 0.4.0 | This build (0.5.0) |
+| | 0.4.0 | This build (0.5.1) |
 | --- | --- | --- |
-| Knight wins | 27.4% | 30.5% |
-| Archer wins | 29.9% | 21.0% |
-| Mage wins | 14.5% | 23.7% |
-| Rogue wins | 14.8% | 14.3% |
-| Nobody left standing | 13.5% | 10.7% |
-| Match length, turns | 25.1 | 25.3 |
+| Knight wins | 27.4% | 31.2% |
+| Archer wins | 29.9% | 21.1% |
+| Mage wins | 14.5% | 23.4% |
+| Rogue wins | 14.8% | 14.5% |
+| Nobody left standing | 13.5% | 9.9% |
+| Match length, turns | 25.1 | 25.4 |
 | First fall, turn | about 12 | 13.4 |
 | Ended before the last three rings | 15% | 16% |
+
+**0.5.1 is 0.5.0 with shorter ponds in the Fens** - a different map from the same seed, which is
+why it is a different version: two builds in one hall would be standing on different ground.
 
 **What this build has over 0.4.0 is relics, the five battlefields, burning ground and Riposte, and
 two fixes to the bots. Every class number is 0.4.0's.** The fire is what moved the Mage; nothing
@@ -2627,23 +2694,35 @@ By battlefield, the same two thousand:
 
 | Field | Knight | Archer | Mage | Rogue |
 | --- | --- | --- | --- | --- |
-| The Marches | 29.3% | 24.5% | 20.8% | 13.1% |
-| The Deepwood | 37.6% | 17.4% | 19.0% | 10.7% |
-| The Fens | 25.5% | 21.6% | 26.4% | 17.8% |
-| The Broken Keep | 31.2% | 23.0% | 25.7% | 9.9% |
-| The Crags | 28.5% | 18.7% | 26.5% | 19.4% |
+| The Marches | 30.1% | 23.7% | 20.5% | 13.6% |
+| The Deepwood | 36.7% | 18.1% | 18.8% | 11.4% |
+| The Fens | 28.1% | 22.4% | 25.7% | 18.0% |
+| The Broken Keep | 33.2% | 22.5% | 25.1% | 9.7% |
+| The Crags | 27.8% | 19.2% | 26.8% | 19.2% |
 
-With the Warlock as a fifth: Knight 27.0%, Mage 19.7%, Archer 16.8%, Rogue 12.9%, Warlock 12.2%.
+**Shortening the Fens' ponds moved no class.** On the same two thousand seeds its row was 26.9%,
+21.4%, 26.0%, 17.3% before and is the one above after; a match there runs half a turn longer (23.3
+to 23.8) and fewer end with nobody standing. The other four rows are the same matches to the
+decimal, as they should be - a recipe is only read on its own field. See
+[Battlefields](#battlefields) for what the change was for, which was the walking and not the wins.
+
+With the Warlock as a fifth: Knight 27.0%, Mage 19.7%, Archer 16.8%, Rogue 12.9%, Warlock 12.2%
+(measured before the Fens changed, and not again).
 
 The duels - the row's share of matches with a winner:
 
 | | Knight | Archer | Mage | Rogue | Warlock |
 | --- | --- | --- | --- | --- | --- |
-| Knight | - | 66% | 25% | 74% | 88% |
-| Archer | 34% | - | 51% | 20% | 46% |
-| Mage | 75% | 49% | - | 60% | 65% |
-| Rogue | 26% | 80% | 40% | - | 77% |
-| Warlock | 12% | 54% | 35% | 23% | - |
+| Knight | - | 68% | 23% | 75% | 84% |
+| Archer | 32% | - | 47% | 18% | 46% |
+| Mage | 77% | 53% | - | 56% | 63% |
+| Rogue | 25% | 82% | 44% | - | 78% |
+| Warlock | 16% | 54% | 37% | 22% | - |
+
+That table is from after the Fens changed. Before it the Knight's row read 66, 25, 74, 88, and the
+largest move anywhere is four points (Archer against Mage, 51 to 47; Mage against Rogue, 60 to 56).
+About thirty of a pairing's 150 matches are fought in the Fens, so four points is six of those
+going the other way on a different map - not a finding about either class.
 
 The two bot fixes are worth two or three points a class: with both switched off the same matches
 come out Knight 33.0%, Mage 20.4%, Archer 19.9%, Rogue 16.8%. See [Bots](#bots) for what they are.
@@ -3215,10 +3294,17 @@ every phone.
 | --- | --- | --- |
 | 0 | 64 | Top bar, in two rows: turn and Leave, then the alive count and the safe radius |
 | 64 | 6 | Timer rail |
-| 76 | 76 | Your fighter, as one strip: art, name, and health, strength, damage and sight on a row |
-| 160 | 170 | The inspector, in two columns - the tile on the left, the occupant or a skill's description on the right |
-| 338 | the rest | **The board's gap** (`BoardArea`) |
-| 128 from the bottom | 128 | The order bar: the hint and the Log button, then Move, Attack, Hold, both skills and the passive in one row of 66px squares |
+| 76 | 170 | The inspector, in two columns - the tile on the left, the occupant or a skill's description on the right |
+| 254 | the rest | **The board's gap** (`BoardArea`) |
+| 212 from the bottom | 128 | The order bar: the hint and the Log button, then Move, Attack, Hold, the skills and the passive in one centred row of 66px squares |
+| 80 from the bottom | 76 | Your fighter, as one strip: art, name, and health, strength, damage and sight on a row |
+
+**What you are looking at is above the board, and what you are is below it.** Your fighter's strip
+used to sit between the timer and the inspector - the one panel that does not change, between the
+two read every turn. It went to the bottom edge, under the orders, after a playtest on a phone. The
+board's gap is the same 466 units shorter than the screen that it was; only which side of it each
+panel is on has changed. The order bar is a band and the strip a framed panel drawn before it, so
+the two are placed clear of each other rather than the strip inside the band.
 
 **The inspector sits side by side** because a phone has width to spare and no height; stacked, the
 occupant pushed the panel two rows down the board.
@@ -3238,6 +3324,14 @@ Three things make the content fit:
   onto the list under it. The worst cases are a crag in the mist (14.4) and Wayward Bolt (about 14).
   On a wide screen none of it applies and the panel grows as before.
 
+**A figure never breaks across lines.** The occupant's four numbers sit in boxes cut close to their
+digits, because it is the drawn gap that groups an icon with its number. In portrait the health box
+was 38 wide. At full health a Knight's figure measures 35.3, a Warlock's 36.0, a Rogue's 37.2, an
+Archer's 37.9 - and a Mage's *20/20* 39.8, a nought being wider than a 2, a 3 or a 4. So
+hers alone broke at the stroke and read as 20 over /20. The box is 46 now, and the four values are
+set never to wrap (`BuildInspectStats`), in both shapes: a number a unit too long for its box runs a
+unit past it, which nobody sees, where wrapping it is the first thing anybody sees.
+
 The board's gap does not move with what is inspected: a viewport that jumped with every tile would
 be worse than any of this.
 
@@ -3246,6 +3340,15 @@ is at the bottom and these are buttons. They move together: `ShowPassiveTile` sl
 along from the first skill tile's position, which only means anything while the two share a parent.
 The order buttons become squares with their glyph above a centred name, and drop the key from their
 caption in portrait - `Move` rather than `Move  [Q]`.
+
+**The row is centred on what it shows.** It was laid out from the bar's left edge with a slot for
+every tile a class could have, which is six - three orders, two skills, a passive. No class has
+six: it is two skills, or a skill and a passive. So every row stopped a slot short of the right
+edge and sat 36 units left of the middle. The tiles now hang from the middle of the bar, placed as
+a row of five, and `BattleHUD.CentreOrderRow` moves them along for whatever is really showing -
+five for every class today, six if one is ever given both, and three for the fallen and for anyone
+watching, whose skills are put away. It moves every skill tile, shown or not, because
+`ShowPassiveTile` reads the row's pitch off the first two.
 
 **The log is a drawer.** On a wide screen it keeps its column; on a tall one it is shut until the Log
 button opens it, over the board above the order bar. It shuts from its own Close button, the Log

@@ -40,13 +40,18 @@ public static partial class UiBuilder
 
     // ================================================================ the battle screen
 
-    // Heights down the screen, from the top edge. The board takes whatever is left between the
-    // inspector's resting height and the order bar.
+    // Heights down the screen from the top edge, and up it from the bottom one. The board takes
+    // whatever is left between the inspector and the order bar.
+    //
+    // What you are looking at is above the board and what you are is below it: the match's own
+    // strip, then the inspector - a tile, whoever stands on it, a skill - then the board, the
+    // orders, and your fighter along the bottom edge. Your fighter used to sit between the timer
+    // and the inspector, which put the one panel that never changes in the middle of the two
+    // that are read every turn, and the inspector 84 units further from the top than it needed
+    // to be.
     const float TopBarHeight = 64f;
     const float TimerHeight = 6f;
-    const float SelfTop = 76f;
-    const float SelfHeight = 76f;
-    const float InspectTop = SelfTop + SelfHeight + 8f;
+    const float InspectTop = TopBarHeight + TimerHeight + 6f;
 
     /// <summary>
     /// The inspector's fixed height on a phone. It used to rest at 132 and grow past it, and since
@@ -71,11 +76,37 @@ public static partial class UiBuilder
     /// </summary>
     const float InspectTextFoot = 16f;
     const float BoardTop = InspectTop + InspectRest + 8f;
-    const float OrderBarHeight = 128f;
 
-    /// <summary>Order bar slots: Move, Attack, Hold, both skills, the passive.</summary>
+    // Up from the bottom edge: your fighter's strip, then the order bar on top of it. The bar is
+    // a band and the strip a framed panel drawn before it, so the two must not overlap - the
+    // band would be drawn over the strip.
+    const float SelfFoot = 4f;
+    const float SelfHeight = 76f;
+    const float OrderBarFoot = SelfFoot + SelfHeight + 4f;
+    const float OrderBarHeight = 128f;
+    const float BoardFoot = OrderBarFoot + OrderBarHeight;
+
+    /// <summary>
+    /// Order bar slots: Move, Attack, Hold, the skills, the passive. Placed from the middle of
+    /// the bar, as a row of <see cref="RestingSlots"/>, and BattleHUD.CentreOrderRow moves them
+    /// along for whatever the class in play really shows.
+    /// </summary>
     const float SlotSize = 66f;
     const float SlotPitch = 72f;
+
+    /// <summary>
+    /// How many slots the row is centred on at rest: three orders and two more, which is every
+    /// class today - two skills, or a skill and a passive. It was laid out from the left edge for
+    /// the six a class with both would show, so with five the row stopped a slot short of the
+    /// right edge and read as leaning left.
+    /// </summary>
+    const int RestingSlots = 5;
+
+    /// <summary>Where slot <paramref name="index"/> of the resting row sits, from the middle of the bar.</summary>
+    static float SlotX(int index)
+    {
+        return (index - (RestingSlots - 1) * 0.5f) * SlotPitch;
+    }
 
     static void PortraitGame()
     {
@@ -112,6 +143,7 @@ public static partial class UiBuilder
         var top = new Vector2(0f, 1f);
         var topRight = new Vector2(1f, 1f);
         var bottomLeft = new Vector2(0f, 0f);
+        var bottomCentre = new Vector2(0.5f, 0f);
         var bottomRight = new Vector2(1f, 0f);
 
         // ---- top bar: two rows, because four readouts and a button do not fit across 450
@@ -129,10 +161,11 @@ public static partial class UiBuilder
 
         rec.Put(battle, "TimerTrack", 0f, -TopBarHeight, 0f, TimerHeight, top, topRight);
 
-        // ---- your fighter, as one strip: art, name, then the four numbers on a single row. The
-        // header and rules go - a strip this short is plainly one thing and needs no title.
+        // ---- your fighter, as one strip along the bottom edge: art, name, then the four numbers
+        // on a single row. The header and rules go - a strip this short is plainly one thing and
+        // needs no title.
         Transform self = battle.Find("SelfPanel");
-        rec.Put(battle, "SelfPanel", 0f, -SelfTop, -Gutter * 2f, SelfHeight, top, topRight);
+        rec.Put(battle, "SelfPanel", 0f, SelfFoot, -Gutter * 2f, SelfHeight, bottomLeft, bottomRight);
         rec.Hide(self, "Header");
         rec.Hide(self, "HeaderRule");
         rec.Hide(self, "StatRule");
@@ -148,9 +181,10 @@ public static partial class UiBuilder
         rec.Put(self, "SightIcon", 324f, -44f, 20f, 20f, top, top);
         rec.Put(self, "SightValue", 348f, -43f, 60f, 24f, top, top);
 
-        // ---- the inspector, full width under it. BattleHUD keeps its top edge and grows it to fit,
-        // and works that out from a centred pivot - so the pivot is put back to the centre after
-        // Place has matched it to the top anchor, and the position moved to keep the same top.
+        // ---- the inspector, full width under the timer. BattleHUD keeps its top edge and sets
+        // its height, and works that out from a centred pivot - so the pivot is put back to the
+        // centre after Place has matched it to the top anchor, and the position moved to keep the
+        // same top.
         Transform inspect = battle.Find("InspectPanel");
         RectTransform inspectRt = rec.Put(battle, "InspectPanel", 0f, -InspectTop, -Gutter * 2f, InspectRest, top, topRight);
         if (inspectRt != null)
@@ -172,37 +206,44 @@ public static partial class UiBuilder
         rec.Put(inspect, "UnitIcon", InspectRightX, -42f, 32f, 32f, top, top);
         rec.Put(inspect, "Unit", InspectRightX + 34f, -40f, rightWidth, InspectRest - 40f - InspectTextFoot, top, top);
 
-        // The occupant's four numbers, pulled closer so the row fits the right column.
+        // The occupant's four numbers, pulled closer so the row fits the right column. Health has
+        // room to spare: at 38 it held every class's full health but a Mage's - "20/20" measures
+        // 39.8, a nought being wider than the digits the others have - which broke at the stroke
+        // and read as 20 over /20 on two lines.
         Transform stats = inspect.Find("UnitStats");
-        rec.Put(inspect, "UnitStats", InspectRightX, -110f, 188f, 22f, top, top);
+        rec.Put(inspect, "UnitStats", InspectRightX, -110f, 196f, 22f, top, top);
         string[] statNames = { "Hp", "Strength", "Damage", "Range" };
-        float[] iconX = { 0f, 60f, 104f, 146f };
-        float[] valueX = { 20f, 80f, 124f, 166f };
-        float[] valueW = { 38f, 22f, 20f, 22f };
+        float[] iconX = { 0f, 68f, 110f, 152f };
+        float[] valueX = { 20f, 88f, 130f, 172f };
+        float[] valueW = { 46f, 20f, 20f, 22f };
         for (int i = 0; i < statNames.Length; i++)
         {
             rec.Put(stats, statNames[i] + "Icon", iconX[i], 0f, 20f, 20f, top, top);
             rec.Put(stats, statNames[i] + "Value", valueX[i], -1f, valueW[i], 22f, top, top);
         }
 
-        // ---- the board's gap: everything between the inspector at rest and the order bar
-        rec.Put(battle, "BoardArea", 0f, (OrderBarHeight - BoardTop) * 0.5f, 0f, -(BoardTop + OrderBarHeight),
+        // ---- the board's gap: everything between the inspector and the order bar
+        rec.Put(battle, "BoardArea", 0f, (BoardFoot - BoardTop) * 0.5f, 0f, -(BoardTop + BoardFoot),
             Vector2.zero, Vector2.one);
         rec.Put(battle, "BotsNotice", 0f, -BoardTop - 6f, 400f, 26f, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
 
-        // ---- the order bar along the bottom, in thumb reach: Move, Attack, Hold, the skills and
+        // ---- the order bar under the board, in thumb reach: Move, Attack, Hold, the skills and
         // the passive in one row, the hint and the log's button above it
-        rec.Put(battle, "OrderBar", 0f, 0f, 0f, OrderBarHeight, bottomLeft, bottomRight);
+        rec.Put(battle, "OrderBar", 0f, OrderBarFoot, 0f, OrderBarHeight, bottomLeft, bottomRight);
         rec.Put(bar, "OrderHint", Gutter, -8f, 330f, 34f, top, top);
         rec.Put(bar, "LogButton", -Gutter, -8f, 84f, 32f, topRight, topRight, Visibility.Shown);
         rec.Put(bar.Find("LogButton"), "Label", 0f, 0f, -12f, -6f, Vector2.zero, Vector2.one);
 
         // Square in portrait: the order's glyph on top and its name under it, where landscape lays
         // the two side by side. BattleHUD centres the caption and drops the key from it.
+        //
+        // The whole row hangs from the middle of the bar, so each x is a distance from the
+        // centre line. That is what lets BattleHUD.CentreOrderRow centre it on a different
+        // number of slots without knowing how wide the bar is.
         string[] orders = { "MoveButton", "AttackButton", "WaitButton" };
         for (int i = 0; i < orders.Length; i++)
         {
-            rec.Put(bar, orders[i], Gutter + i * SlotPitch, 14f, SlotSize, SlotSize, bottomLeft, bottomLeft);
+            rec.Put(bar, orders[i], SlotX(i), 14f, SlotSize, SlotSize, bottomCentre, bottomCentre);
             Transform button = bar.Find(orders[i]);
             if (button == null) continue;
 
@@ -215,14 +256,14 @@ public static partial class UiBuilder
         // passive along from the first skill tile's position, which only means anything when the
         // two share a parent.
         for (int slot = 0; slot < TilesSkirmish.ClassLibrary.MaxSkills; slot++)
-            rec.Put(self, "SkillTile" + slot, Gutter + (orders.Length + slot) * SlotPitch, 14f, SlotSize, SlotSize,
-                bottomLeft, bottomLeft, Visibility.Keep, bar);
-        rec.Put(self, "PassiveTile", Gutter + (orders.Length + TilesSkirmish.ClassLibrary.MaxSkills) * SlotPitch, 14f,
-            SlotSize, SlotSize, bottomLeft, bottomLeft, Visibility.Keep, bar);
+            rec.Put(self, "SkillTile" + slot, SlotX(orders.Length + slot), 14f, SlotSize, SlotSize,
+                bottomCentre, bottomCentre, Visibility.Keep, bar);
+        rec.Put(self, "PassiveTile", SlotX(orders.Length + TilesSkirmish.ClassLibrary.MaxSkills), 14f,
+            SlotSize, SlotSize, bottomCentre, bottomCentre, Visibility.Keep, bar);
 
         // ---- the log, as a drawer over the board above the bar. BattleHUD opens and shuts it.
         const float drawerHeight = 470f;
-        rec.Put(battle, "LogPanel", 0f, OrderBarHeight + 8f, -Gutter * 2f, drawerHeight, bottomLeft, bottomRight);
+        rec.Put(battle, "LogPanel", 0f, BoardFoot + 8f, -Gutter * 2f, drawerHeight, bottomLeft, bottomRight);
         rec.Put(log, "LogText", 16f, -41f, PortraitReference.x - Gutter * 2f - 32f, drawerHeight - 55f, top, top);
         rec.Put(log, "CloseButton", -8f, -4f, 76f, 26f, topRight, topRight, Visibility.Shown);
         rec.Put(log.Find("CloseButton"), "Label", 0f, 0f, -12f, -4f, Vector2.zero, Vector2.one);

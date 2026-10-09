@@ -690,16 +690,22 @@ namespace TilesSkirmish
 
             rosterText.text = builder.ToString();
 
+            // A muster called in the first moment of a new room waits on the server's clock, for
+            // less than a second. The button goes quiet and the hint says it was heard, or the
+            // wait reads as a press that missed and gets pressed again.
+            bool owed = match.MusterOwed;
             bool enough = BotRoster.Combatants(room) >= 2;
-            startButton.interactable = enough;
+            startButton.interactable = enough && !owed;
             if (fillBotsToggle != null) fillBotsToggle.SetIsOnWithoutNotify(fills);
             if (addBotButton != null) addBotButton.interactable = BotRoster.CanAdd(room);
             if (removeBotButton != null) removeBotButton.interactable = !fills && bots.Length > 0;
 
             // No key hints here, as in the lobby: the keys still work, the hall just doesn't list them.
-            startHintText.text = enough
-                ? Ink.Tint(Ink.Mute, "Anyone may call the muster.")
-                : Ink.Tint(Ink.Warn, "At least two combatants are needed - add a bot to fight alone.");
+            startHintText.text = owed
+                ? Ink.Tint(Ink.Good, "The muster is called...")
+                : enough
+                    ? Ink.Tint(Ink.Mute, "Anyone may call the muster.")
+                    : Ink.Tint(Ink.Warn, "At least two combatants are needed - add a bot to fight alone.");
         }
 
         void RefreshBattle()
@@ -1353,7 +1359,48 @@ namespace TilesSkirmish
                     tile.cooldown.text = Ink.Loud(Ink.Warn, me.Cooldowns[slot].ToString());
             }
 
+            // Before the passive, which is placed from where the skill tiles have ended up.
+            CentreOrderRow(def.SkillCount + (def.Passive != PassiveKind.None ? 1 : 0));
             ShowPassiveTile(def);
+        }
+
+        /// <summary>
+        /// Centres the phone's order row on what it is showing: Move, Attack and Hold, and
+        /// <paramref name="extra"/> tiles after them - the class's skills and its passive.
+        ///
+        /// The row was laid out from the bar's left edge with a slot for every tile a class could
+        /// have, which is six. No class has six - two skills, or a skill and a passive - so every
+        /// row stopped a slot short of the right edge and sat 36 units left of the middle.
+        ///
+        /// Rebuild Portrait Layout hangs every tile in the row from the middle of the bar, so an
+        /// x here is a distance from the centre line and the bar's width never comes into it.
+        /// Every skill tile is moved, shown or not: ShowPassiveTile reads the row's pitch off the
+        /// first two, and one left behind would have it measure the gap this just opened.
+        /// Landscape is left alone - its three buttons are centred in the scene and its tiles
+        /// live in the unit panel.
+        /// </summary>
+        void CentreOrderRow(int extra)
+        {
+            if (!LayoutVariants.IsPortrait || moveButton == null || attackButton == null || waitButton == null) return;
+
+            var move = (RectTransform)moveButton.transform;
+            var attack = (RectTransform)attackButton.transform;
+            float pitch = attack.anchoredPosition.x - move.anchoredPosition.x;
+            float x = -(2 + extra) * 0.5f * pitch;
+
+            SlideTo(move, x);
+            SlideTo(attack, x + pitch);
+            SlideTo((RectTransform)waitButton.transform, x + pitch * 2f);
+
+            if (skillTiles == null) return;
+            for (int slot = 0; slot < skillTiles.Length; slot++)
+                if (skillTiles[slot] != null && skillTiles[slot].root != null)
+                    SlideTo((RectTransform)skillTiles[slot].root.transform, x + pitch * (3 + slot));
+        }
+
+        static void SlideTo(RectTransform rect, float x)
+        {
+            rect.anchoredPosition = new Vector2(x, rect.anchoredPosition.y);
         }
 
         /// <summary>
@@ -1425,6 +1472,10 @@ namespace TilesSkirmish
                     skillTiles[i].root.SetActive(false);
 
             if (passiveTile != null && passiveTile.root != null) passiveTile.root.SetActive(false);
+
+            // Three buttons and nothing after them, so the fallen and the watching see a centred
+            // row too rather than the left three of five.
+            CentreOrderRow(0);
         }
 
         /// <summary>

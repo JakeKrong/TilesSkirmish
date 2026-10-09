@@ -25,7 +25,9 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   `MatchController.RunTurn`, the call a live match resolves through, and counts what came out:
   `MatchSim.FreeForAll(1000, 1, false)` for class shares, match length and where matches end,
   `MatchSim.Duels(150, 1, false)` for the pairings, `MatchSim.Fields(3000, true)` for what the map
-  recipes grow. A thousand free-for-alls take about ten seconds. **Measure before and after any
+  recipes grow and how far the ground makes you walk (the *detour* - a share of water says how much
+  there is, not whether it is four ponds or one wall). A thousand free-for-alls take about ten
+  seconds. **Measure before and after any
   change to a rule or a class number** - a balance edit with no table behind it is a guess, and the
   tables in SETUP.md's *Balance* section are what the next edit is compared against. Bots are not
   people; it compares two versions of a rule, it does not rank the classes.
@@ -41,6 +43,9 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   `planningSeconds = 600` before `RequestStart()`, aim with `SimAim(order, cell)` - which rests
   the cursor on a tile without committing - and let the turn go with `SimEndPlanning()`. An aim or
   a pop-up raised and photographed in the same snippet is in the picture.
+  **To look at the portrait layout**, make the Game view a phone before entering play mode -
+  `PlayModeWindow.SetCustomRenderingResolution(1080, 2400, "Phone")`, and `1080, 1920` for the
+  shortest one - and put it back to `1920, 1080` afterwards; it is the owner's Game view.
 - **`MatchSim.Trace(seed, classes, turns)`** writes one bot match out turn by turn with the fog
   lifted, and with a fourth argument every order the bots weighed on that turn beside its score.
   **When a table says bots lose a pairing, read a trace before moving a number**: twice in one
@@ -249,6 +254,15 @@ involved, which is what lets parts of the scenes be rebuilt from script.
 The subtraction is plain `int` arithmetic on purpose — the timestamp wraps and two's-complement
 wrap-around cancels in the difference. Don't "fix" it with a cast or a long.
 
+**That clock reads zero for the first second in a room.** Every room is a new connection to a game
+server, and `ServerTimestamp` is 0 until the server's timestamp comes back over it - with the hall
+already on screen and its button live. A muster called in that gap stamped the opening deadline
+from zero, and the first turn either resolved the instant the clock arrived or counted down from
+millions of seconds, depending on the sign of that server's tick count. So nothing stamps a deadline
+without asking `MatchController.ClockReady` (the muster waits - `MusterOwed`), and nothing reads one
+except through `MsUntilDeadline`, which holds the phase at its start until there is a clock. A
+deadline that looks long past is also what `WatchTheHost` takes a dead host for.
+
 A shared deadline keeps clients in step and, left alone, **pays for it by eating the front of every
 animation** — a client learns the turn resolved a hop late and derives a beat already that far
 along, so playback starts part-way through rather than late. `latencyAllowanceMs` is one hop of
@@ -261,7 +275,8 @@ the client that has to *receive* the schedule can still act on all of it.
 Class stats live in `Assets/Resources/Classes/Class_*.asset`, not in C#, and each client reads its
 own copy — treat a balance change as a version bump. Terrain is rebuilt locally by every client from
 a broadcast seed through an xorshift32 PRNG (**not** `System.Random`, whose output is not guaranteed
-stable across runtimes).
+stable across runtimes) — so **a change to a map recipe is a version bump too**, and a worse one to
+miss: two builds in one room would be standing on different maps.
 
 ## Conventions
 

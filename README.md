@@ -1,7 +1,7 @@
 # TilesSkirmish
 
-A medieval battle royale played on a grid, for two to eight players over the network — tuned
-around four.
+A medieval battle royale played on a grid, for two to eight players over the network (balance tuned
+around four).
 
 ### ▶ [Play it in your browser on Unity Play](https://play.unity.com/en/games/f9266c93-c829-419b-b5c9-d2837f2068b1/tilesskirmish)
 
@@ -27,7 +27,7 @@ original to this project, but not what a finished game would use. The skill illu
 provenance is only partly confirmed, and anything still unconfirmed has to be replaced rather than
 credited before any real publication. [CREDITS.md](CREDITS.md) tracks this file by file.
 
-**Development is AI-assisted**, and that is half the point: the code is written and maintained with
+**Development is AI-assisted**, and that is half the point: the code is written and maintained with the help of
 Claude Code, and the project exists both to build something fun and to find out first-hand what
 these tools are and are not good for. The other half is learning Unity — the engine, the networking
 and the design decisions are things I am here to understand, not to route around. I am not arguing
@@ -38,7 +38,7 @@ can explain.
 **And the part I actually care about:** making games should start from creative ideation and the
 drive to build the thing, not from a job offer. You do not need permission from a triple-A studio
 to begin. The tools that put an engine, a renderer and a network layer within reach of one person
-in a bedroom are worth something precisely because of that — not because they write code for you,
+in a bedroom are worth something precisely because of that, not because they write code for you,
 but because they lower the wall between having an idea and having it running. If this repository is
 useful to anyone, I hope it is as evidence that you can just start.
 

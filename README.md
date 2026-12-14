@@ -1,16 +1,53 @@
 # TilesSkirmish
 
-![The battle screen mid-turn: a Knight aiming an attack, the Sword Cleave passive lighting the three tiles the blow will carry into, the tile inspector reading out the Archer standing on the aimed tile, and four seconds left on the turn clock](Docs/screenshot-battle.png)
-
 A medieval battle royale played on a grid, for two to eight players over the network — tuned
 around four.
+
+### ▶ [Play it in your browser on Unity Play](https://play.unity.com/en/games/f9266c93-c829-419b-b5c9-d2837f2068b1/tilesskirmish)
+
+That is where the latest build lives. Nothing to install — open it, pick a class, and call the
+muster once someone else is in the hall with you.
+
+![One turn playing out: a Rogue vanishing into Shadowstep, the Knight's cleave landing, a fireball crossing the board, and the battle log filling in with what everyone did at once](Docs/turn.gif)
 
 Everyone meets in one hall, picks a class, and any player can call the muster once two are present.
 The match then runs on a **five-second turn**: you choose one order, the clock runs out, and
 everyone's order resolves *at the same time*. You are never reacting to what someone just did — you
 are guessing what they are about to do, and finding out together.
 
+## Status, art and AI
+
+**This is a learning project.** It is built to be finished rather than to be shipped, and it is
+played by a handful of friends. There is no release plan, no store page and no support.
+
+**Every art and audio asset is placeholder**, including the parts that look deliberate. The sprites
+in `Assets/Art` and all fifteen sound effects are generated procedurally by a seeded editor script —
+original to this project, but not what a finished game would use. The skill illustrations in
+`Assets/Art/Skills` are **external, mostly AI-generated, and some taken from online sources**; their
+provenance is only partly confirmed, and anything still unconfirmed has to be replaced rather than
+credited before any real publication. [CREDITS.md](CREDITS.md) tracks this file by file.
+
+**Development is AI-assisted**, and that is half the point: the code is written and maintained with
+Claude Code, and the project exists both to build something fun and to find out first-hand what
+these tools are and are not good for. The other half is learning Unity — the engine, the networking
+and the design decisions are things I am here to understand, not to route around. I am not arguing
+that AI should take over game development or replace developers, and I am not handing a
+programmer's responsibility to it, my own included. Every rule in this game is one I decided on and
+can explain.
+
+**And the part I actually care about:** making games should start from creative ideation and the
+drive to build the thing, not from a job offer. You do not need permission from a triple-A studio
+to begin. The tools that put an engine, a renderer and a network layer within reach of one person
+in a bedroom are worth something precisely because of that — not because they write code for you,
+but because they lower the wall between having an idea and having it running. If this repository is
+useful to anyone, I hope it is as evidence that you can just start.
+
 ## What is in it
+
+![Aiming an attack: the reachable tiles outlined in red, the Sword Cleave passive lighting the three tiles the blow will carry into, and the inspector reading out the Archer standing on the aimed tile](Docs/screenshot-battle.png)
+
+*Aiming, with Sword Cleave showing the three tiles the blow carries into and the inspector reading
+out what is standing on the aimed tile.*
 
 **Simultaneous turns, resolved in a fixed order.** Guards, then movement, then attacks and blasts,
 then shoves, burning ground, the zone, deaths, scouts, and the relic. Damage is pooled and applied
@@ -90,45 +127,32 @@ Assets/Scenes/     Lobby.unity and Game.unity, committed as source
 Nothing needs generating before a first run. See [SETUP.md](SETUP.md#running-it) for Android builds
 and for regenerating the art.
 
-## Disclosures
+## Known limits
 
-**This is a learning project.** It is built to be finished rather than to be shipped, and it is
-played by a handful of invited friends. There is no release, no store page and no support.
-
-**Every art and audio asset is placeholder**, and that includes the parts that look deliberate. The
-sprites in `Assets/Art` and all fifteen sound effects are generated procedurally by a seeded editor
-script — original to this project, but not what a finished game would use. The skill illustrations
-in `Assets/Art/Skills` are **external, mostly AI-generated, and some taken from online sources**;
-their provenance is only partly confirmed, and anything still unconfirmed has to be replaced rather
-than credited before any publication. [CREDITS.md](CREDITS.md) tracks this file by file.
-
-**Third-party assets ship under their own licences.** Cinzel and Alegreya are under the SIL Open
-Font License 1.1, with the licence text beside each font. The menu backdrop is CC0 from OpenGameArt
-(Vinrax). Photon PUN 2 is under the Photon SDK licence, and TextMeshPro's essential resources are
-under the Unity Companion License. None of these are ours to relicense.
-
-**Development is AI-assisted, and that is half the point.** The codebase is written and maintained
-with Claude Code; `CLAUDE.md` is the guidance file those sessions work from, and commits are
-co-authored accordingly. The project exists to do two things at once — build something fun, and
-find out first-hand what these tools are and are not good for. Learning Unity is the other half:
-the engine, the networking and the design decisions are things I am here to understand, not to
-route around.
-
-So, to be unambiguous about what this is not: **I am not arguing that AI should take over game
-development, or replace developers.** I am not outsourcing a programmer's responsibility to it —
-including my own. Every rule in this game is one I decided on and can explain, and every design
-document here exists because I wanted to be able to answer *why* rather than *what the tool
-produced*. This is one person learning an engine and experimenting with a new way of working, and
-nothing in it should be read as a claim about how games ought to be built.
+These are properties of the build as it stands, not bugs to report.
 
 **Fog of war is presentation-side.** The master broadcasts full match state and each client declines
 to draw what it should not see, so a modified client could see through the fog. That is fine among
 friends and unfit for ranked or competitive play. Server-filtered per-player state is the fix, and
 it has not been built.
 
-**Class numbers are not versioned across clients.** Each build reads its own copy of the class
-assets and its own map recipes, so two players only agree on the rules — and on the terrain they are
-standing on — if they are running the same build. Treat any balance or map change as a version bump.
+**Two clients only agree if they are the same build.** Class stats are read from each build's own
+copy of `Class_*.asset`, and terrain is rebuilt locally from a broadcast seed rather than
+transmitted — so a balance change or a map-recipe change makes two builds disagree about the rules
+*and* about the ground underfoot. Both are version bumps, and the mismatch is silent.
+
+**If the host stops getting frames, the turn stops.** The master client is an elected player, not a
+server. The room now takes the job off a host that has gone quiet rather than waiting forever, but
+a headless referee is the only real fix and there is not one.
+
+**Late joiners spectate** until the next match rather than dropping in.
+
+## Licensing
+
+**Third-party assets ship under their own licences.** Cinzel and Alegreya are under the SIL Open
+Font License 1.1, with the licence text beside each font. The menu backdrop is CC0 from OpenGameArt
+(Vinrax). Photon PUN 2 is under the Photon SDK licence, and TextMeshPro's essential resources are
+under the Unity Companion License. None of these are mine to relicense.
 
 **There is no licence file in this repository**, so no rights are granted to anyone by default.
-That is a decision that has not been made rather than a position.
+That is a decision I have not made yet rather than a position.

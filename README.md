@@ -1,6 +1,6 @@
 # TilesSkirmish
 
-![A turn resolving: a fireball blooming on the Archer, a bolt called down from above, a Rogue closing on a guarding Knight, and a scouting bird over the woods](Assets/Art/Guide/guide_battle.png)
+![The battle screen mid-turn: a Knight aiming an attack, the Sword Cleave passive lighting the three tiles the blow will carry into, the tile inspector reading out the Archer standing on the aimed tile, and four seconds left on the turn clock](Docs/screenshot-battle.png)
 
 A medieval battle royale played on a grid, for two to eight players over the network — tuned
 around four.
@@ -107,8 +107,19 @@ Font License 1.1, with the licence text beside each font. The menu backdrop is C
 (Vinrax). Photon PUN 2 is under the Photon SDK licence, and TextMeshPro's essential resources are
 under the Unity Companion License. None of these are ours to relicense.
 
-**Development is AI-assisted.** The codebase is written and maintained with Claude Code; `CLAUDE.md`
-is the guidance file that session works from, and commits are co-authored accordingly.
+**Development is AI-assisted, and that is half the point.** The codebase is written and maintained
+with Claude Code; `CLAUDE.md` is the guidance file those sessions work from, and commits are
+co-authored accordingly. The project exists to do two things at once — build something fun, and
+find out first-hand what these tools are and are not good for. Learning Unity is the other half:
+the engine, the networking and the design decisions are things I am here to understand, not to
+route around.
+
+So, to be unambiguous about what this is not: **I am not arguing that AI should take over game
+development, or replace developers.** I am not outsourcing a programmer's responsibility to it —
+including my own. Every rule in this game is one I decided on and can explain, and every design
+document here exists because I wanted to be able to answer *why* rather than *what the tool
+produced*. This is one person learning an engine and experimenting with a new way of working, and
+nothing in it should be read as a claim about how games ought to be built.
 
 **Fog of war is presentation-side.** The master broadcasts full match state and each client declines
 to draw what it should not see, so a modified client could see through the fog. That is fine among

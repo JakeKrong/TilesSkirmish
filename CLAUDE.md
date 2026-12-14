@@ -42,7 +42,11 @@ nothing under `Assets` defines a test assembly). Verification is done through th
   A snippet takes longer to arrive than a planning window lasts, so to *hold* a moment set
   `planningSeconds = 600` before `RequestStart()`, aim with `SimAim(order, cell)` - which rests
   the cursor on a tile without committing - and let the turn go with `SimEndPlanning()`. An aim or
-  a pop-up raised and photographed in the same snippet is in the picture.
+  a pop-up raised and photographed in the same snippet is in the picture. That hold costs the
+  picture its header, though - ten minutes on the turn clock is the one thing in a screenshot that
+  says it was staged - so call `SimShowClock(4.2f)` in the *same* snippet as the shot: it brings
+  the deadline back to a real reading, and the turn going a few seconds later no longer matters
+  because the capture already took that frame.
   An order that is *given* (`SimOrder`) lets the turn go by itself a second later: yours is the
   only order a room of bots waits for, so the turn is called early. Set `allInSeconds` long as
   well to hold that second, or to 0 to switch the rule off. To make a bot strike on a chosen turn,

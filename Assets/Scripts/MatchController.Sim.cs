@@ -137,6 +137,23 @@ namespace TilesSkirmish
                 nextDeadline = Photon.Pun.PhotonNetwork.ServerTimestamp;
         }
 
+        /// <summary>
+        /// Brings a held deadline back to <paramref name="seconds"/> away, so the clock in the
+        /// corner reads like a real turn again.
+        ///
+        /// The hold that <see cref="planningSeconds"/> buys costs a photograph its header: a
+        /// moment set up over several snippets is photographed with ten minutes showing, which is
+        /// the one thing in the picture that says it was staged. Call this in the *same* snippet
+        /// as the shot - the capture takes that frame, so the turn going a few seconds later no
+        /// longer matters. Nothing here lies about the clock: the deadline really does move, and
+        /// the turn really does resolve when it says it will.
+        /// </summary>
+        public void SimShowClock(float seconds)
+        {
+            if (Phase == MatchPhase.Planning && Photon.Pun.PhotonNetwork.IsMasterClient)
+                nextDeadline = Photon.Pun.PhotonNetwork.ServerTimestamp + Mathf.RoundToInt(seconds * 1000f);
+        }
+
         /// <summary>Resolves one turn. False once the match is over, with nothing left to resolve.</summary>
         public bool SimStep()
         {
